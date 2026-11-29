@@ -1,5 +1,5 @@
 import { getServerSession } from '@/lib/auth/session';
-import { getLocalStore } from '@/lib/store/marketplace-store';
+import { repository } from '@/lib/db/supabase-repository';
 import { HostBookingsClient } from './host-bookings-client';
 import { redirect } from 'next/navigation';
 
@@ -11,8 +11,7 @@ export default async function HostBookingsPage() {
     redirect('/login');
   }
 
-  const store = getLocalStore();
-  const bookings = store.getBookingsByProvider(session.user.id);
+  const bookings = await repository.getBookingsByProvider(session.user.id);
 
   return <HostBookingsClient bookings={bookings} />;
 }

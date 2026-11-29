@@ -43,16 +43,51 @@ export async function getServerSession(): Promise<UserSession> {
   const localAuthCookie = cookieStore.get('parkbnb_auth_token')?.value;
   const supabase = await getSupabaseServerClient();
 
-  // 1. Try Supabase Auth if configured
+  // 1. Primary: Try Supabase Auth session
   if (supabase) {
     try {
       const { data: { user } } = await supabase.auth.getUser();
       if (user) {
-        const { data: profile } = await supabase
-          .from('profiles')
-          .select('*')
-          .eq('id', user.id)
-          .single();
+        // Query authoritative profile from Supabase PostgreSQL
+        let profile = await repository.getProfileById(user.id);
+
+        // Self-heal: If user exists in auth.users but has no profile in PostgreSQL yet, provision it now
+        if (!profile) {
+          const resolvedRole = (user.user_metadata?.role as UserRole) || 'customer';
+          const resolvedName = (user.user_metadata?.full_name as string) || (user.email ? user.email.split('@')[0] : 'Valued User');
+          try {
+            profile = await repository.upsertProfile({
+              id: user.id,
+              customer_public_id: generateCustomerPublicId(),
+              full_name: resolvedName,
+              email: user.email || null,
+              phone: user.phone || null,
+              phone_verified: !!user.phone,
+              role: resolvedRole,
+              status: 'active',
+            });
+            if (resolvedRole === 'provider') {
+              await repository.upsertProviderProfile({
+                id: user.id,
+                provider_type: 'individual_residential',
+                verification_status: 'approved',
+              });
+            }
+          } catch {
+            // Non-blocking in case of momentary connection glitch
+          }
+        }
+
+        const effectiveRole = profile?.role || (user.user_metadata?.role as UserRole) || 'customer';
+
+        if (profile && profile.status === 'suspended') {
+          return {
+            user: null,
+            profile: null,
+            role: 'customer',
+            isAuthenticated: false,
+          };
+        }
 
         return {
           user: {
@@ -61,7 +96,7 @@ export async function getServerSession(): Promise<UserSession> {
             phone: profile?.phone || user.phone || null,
           },
           profile: profile || null,
-          role: profile?.role || 'customer',
+          role: effectiveRole,
           isAuthenticated: true,
         };
       }
@@ -70,28 +105,21 @@ export async function getServerSession(): Promise<UserSession> {
     }
   }
 
-  // 2. Read and cryptographically verify session token
+  // 2. Fallback: Read and cryptographically verify signed persistent session token
   if (localAuthCookie) {
     try {
-      // Strictly require cryptographic verification of HMAC-SHA256 signed token
       const tokenPayload = verifySessionToken(localAuthCookie);
 
       if (tokenPayload) {
-        // Token is cryptographically authenticated and non-expired
-        const store = getLocalStore();
-        let profile = store.getProfileById(tokenPayload.sub);
-
-        // If not in ephemeral in-memory store, resolve from persistent Supabase PostgreSQL
-        if (!profile) {
-          try {
-            profile = (await repository.getProfileById(tokenPayload.sub)) || undefined;
-          } catch {
-            // DB connection offline or cold start
-          }
+        // Resolve from persistent Supabase PostgreSQL
+        let profile: Profile | null = null;
+        try {
+          profile = await repository.getProfileById(tokenPayload.sub);
+        } catch {
+          // Cold start
         }
 
         // Multi-container fail-safe: Synthesize verified profile directly from authenticated JWT claims
-        // Prevents unexpected automatic logout when serverless lambda instances recycle or cold start
         if (!profile) {
           profile = {
             id: tokenPayload.sub,
@@ -105,12 +133,11 @@ export async function getServerSession(): Promise<UserSession> {
             privacy_settings: {
               marketing_emails: false,
               in_app_notifications: true,
-              data_retention_days: 365,
             },
             created_at: new Date(tokenPayload.iat * 1000).toISOString(),
             updated_at: new Date().toISOString(),
           };
-          store.createProfile(profile);
+          getLocalStore().createProfile(profile);
         }
 
         if (profile && profile.status !== 'suspended') {
@@ -126,7 +153,6 @@ export async function getServerSession(): Promise<UserSession> {
           };
         }
       }
-      // Never allow raw session IDs or unsigned cookies as credentials
     } catch {
       // Ignore invalid or tampered session
     }

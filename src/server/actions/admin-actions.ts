@@ -413,6 +413,15 @@ export async function verifySpaceAction(params: {
     is_active: params.status === 'approved',
   });
 
+  try {
+    await repository.updateParkingSpace(params.spaceId, {
+      status: params.status,
+      is_active: params.status === 'approved',
+    });
+  } catch (err: any) {
+    console.warn('[Admin] Failed to update space status in database:', err.message);
+  }
+
   store.recordAuditLog({
     operator_email: session.profile?.email || 'admin@parkbnb.in',
     action: `SPACE_${params.status.toUpperCase()}`,
@@ -445,6 +454,12 @@ export async function toggleSpaceActiveAction(spaceId: string) {
 
   const newActive = !space.is_active;
   store.updateSpace(spaceId, { is_active: newActive });
+
+  try {
+    await repository.updateParkingSpace(spaceId, { is_active: newActive });
+  } catch (err: any) {
+    console.warn('[Admin] Failed to toggle space active in database:', err.message);
+  }
 
   store.recordAuditLog({
     operator_email: session.profile?.email || 'admin@parkbnb.in',
@@ -479,6 +494,16 @@ export async function updateSpacePricingAction(params: {
     ...params,
     operatorEmail: session.profile?.email || 'admin@parkbnb.in',
   });
+
+  try {
+    await repository.updateParkingSpace(params.spaceId, {
+      hourly_rate: Number(params.hourlyRate),
+      daily_rate: params.dailyRate ? Number(params.dailyRate) : null,
+      monthly_rate: params.monthlyRate ? Number(params.monthlyRate) : null,
+    });
+  } catch (err: any) {
+    console.warn('[Admin] Failed to update space pricing in database:', err.message);
+  }
 
   if (!updated) {
     return { error: 'Space not found.' };

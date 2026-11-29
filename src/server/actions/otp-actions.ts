@@ -5,6 +5,7 @@ import { cookies } from 'next/headers';
 import { getLocalStore } from '@/lib/store/marketplace-store';
 import { repository } from '@/lib/db/supabase-repository';
 import { getSupabaseServerClient } from '@/lib/supabase/server';
+import { getSupabaseServiceRoleClient } from '@/lib/supabase/service-role';
 import { getServerSession } from '@/lib/auth/session';
 import { signSessionToken, hashOtp, verifyOtpHash } from '@/lib/auth/session-token';
 import { generateCustomerPublicId } from '@/lib/privacy/customer-privacy';
@@ -190,13 +191,47 @@ export async function verifyOtpAction(params: {
   if (!profile) {
     // Brand new customer: Create verified customer profile
     isNewCustomer = true;
-    const userId = crypto.randomUUID();
+    let userId: string = '';
+    const email = customerDetails?.email?.trim() || `${cleanPhone}@phone.parkbnb.in`;
+    const fullName = customerDetails?.fullName?.trim() || 'Valued Guest';
+
+    // Ensure user exists in Supabase Auth so foreign key profiles_id_fkey is satisfied
+    const adminClient = getSupabaseServiceRoleClient();
+    if (adminClient) {
+      try {
+        const { data: authCreated, error: authErr } = await adminClient.auth.admin.createUser({
+          email,
+          phone: `+91${cleanPhone}`,
+          email_confirm: true,
+          phone_confirm: true,
+          user_metadata: { full_name: fullName, role: 'customer' },
+        });
+        if (!authErr && authCreated?.user?.id) {
+          userId = authCreated.user.id;
+        } else if (authErr) {
+          const { data: userList } = await adminClient.auth.admin.listUsers();
+          const existingAuthUser = userList?.users?.find(
+            u => u.email?.toLowerCase() === email.toLowerCase() || (u.phone && cleanPhoneNumber(u.phone) === cleanPhone)
+          );
+          if (existingAuthUser) {
+            userId = existingAuthUser.id;
+          }
+        }
+      } catch (err) {
+        console.warn('[OTP Auth] Supabase admin user creation note:', err);
+      }
+    }
+
+    if (!userId) {
+      userId = crypto.randomUUID();
+    }
+
     const publicId = generateCustomerPublicId();
     const newProfile: Profile = {
       id: userId,
       customer_public_id: publicId,
-      full_name: customerDetails?.fullName?.trim() || 'Valued Guest',
-      email: customerDetails?.email?.trim() || `${cleanPhone}@phone.parkbnb.in`,
+      full_name: fullName,
+      email,
       phone: cleanPhone,
       phone_verified: true,
       phone_verified_at: new Date().toISOString(),

@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { getLocalStore } from '@/lib/store/marketplace-store';
+import { repository } from '@/lib/db/supabase-repository';
 import { SpaceDetailClient } from './space-detail-client';
 import { Car, ArrowLeft } from 'lucide-react';
 
@@ -11,8 +11,7 @@ export default async function SpacePage({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
-  const store = getLocalStore();
-  const space = store.getSpaceById(slug);
+  const space = await repository.getSpaceById(slug);
 
   if (!space) {
     return (

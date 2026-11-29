@@ -1,5 +1,5 @@
 import { getServerSession } from '@/lib/auth/session';
-import { getLocalStore } from '@/lib/store/marketplace-store';
+import { repository } from '@/lib/db/supabase-repository';
 import { HostSpacesClient } from './host-spaces-client';
 import { redirect } from 'next/navigation';
 
@@ -11,8 +11,7 @@ export default async function HostSpacesPage() {
     redirect('/login');
   }
 
-  const store = getLocalStore();
-  const spaces = store.getSpacesByProvider(session.user.id);
+  const spaces = await repository.getSpacesByProvider(session.user.id);
 
   return <HostSpacesClient spaces={spaces} />;
 }

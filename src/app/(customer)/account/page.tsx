@@ -1,8 +1,10 @@
 import Link from 'next/link';
 import { getServerSession } from '@/lib/auth/session';
-import { getLocalStore } from '@/lib/store/marketplace-store';
+import { repository } from '@/lib/db/supabase-repository';
 import { Car, Calendar, MapPin, ArrowRight, ShieldCheck, Plus, Lock, UserCheck } from 'lucide-react';
 import { redirect } from 'next/navigation';
+
+export const dynamic = 'force-dynamic';
 
 export default async function CustomerDashboardPage() {
   const session = await getServerSession();
@@ -10,9 +12,8 @@ export default async function CustomerDashboardPage() {
     redirect('/login');
   }
 
-  const store = getLocalStore();
-  const customerBookings = store.getBookingsByCustomer(session.user.id);
-  const customerVehicles = store.getVehiclesByCustomer(session.user.id);
+  const customerBookings = await repository.getBookingsByCustomer(session.user.id);
+  const customerVehicles = await repository.getVehiclesByCustomer(session.user.id);
   const profile = session.profile;
 
   const nextBooking = customerBookings.find(b => b.status === 'confirmed' || b.status === 'active');

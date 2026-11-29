@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { getServerSession } from '@/lib/auth/session';
-import { getLocalStore } from '@/lib/store/marketplace-store';
+import { repository } from '@/lib/db/supabase-repository';
 import { Building, DollarSign, Calendar, ShieldCheck, ArrowRight, Plus, Lock } from 'lucide-react';
 import { redirect } from 'next/navigation';
 
@@ -12,10 +12,9 @@ export default async function HostDashboardPage() {
     redirect('/login');
   }
 
-  const store = getLocalStore();
-  const provider = store.getProviderProfile(session.user.id);
-  const hostSpaces = store.getSpacesByProvider(session.user.id);
-  const hostBookings = store.getBookingsByProvider(session.user.id);
+  const provider = await repository.getProviderProfile(session.user.id);
+  const hostSpaces = await repository.getSpacesByProvider(session.user.id);
+  const hostBookings = await repository.getBookingsByProvider(session.user.id);
 
   const eligibleBookings = hostBookings.filter(b => b.status === 'confirmed' || b.status === 'completed' || b.status === 'active');
   const totalGrossRevenue = eligibleBookings.reduce((sum, b) => sum + b.total_amount, 0);

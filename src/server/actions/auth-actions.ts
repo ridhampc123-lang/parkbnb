@@ -36,36 +36,30 @@ export async function loginAction(formData: FormData) {
         password,
       });
       if (!error && data?.user) {
-        authenticatedProfile = store.getProfileByEmail(email) || {
-          id: data.user.id,
-          customer_public_id: generateCustomerPublicId(),
-          email,
-          full_name: (data.user.user_metadata?.full_name as string) || email.split('@')[0],
-          role: (data.user.user_metadata?.role as any) || 'customer',
-          status: 'active',
-          phone: data.user.phone || null,
-          phone_verified: !!data.user.phone,
-          created_at: data.user.created_at || new Date().toISOString(),
-          updated_at: new Date().toISOString(),
-        };
+        authenticatedProfile = (await repository.getProfileById(data.user.id)) || (await repository.getProfileByEmail(email));
+        if (!authenticatedProfile) {
+          authenticatedProfile = await repository.upsertProfile({
+            id: data.user.id,
+            customer_public_id: generateCustomerPublicId(),
+            email,
+            full_name: (data.user.user_metadata?.full_name as string) || email.split('@')[0],
+            role: (data.user.user_metadata?.role as any) || 'customer',
+            status: 'active',
+            phone: data.user.phone || null,
+            phone_verified: !!data.user.phone,
+            created_at: data.user.created_at || new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+          });
+        }
       } else if (error) {
-        console.info(`[Auth] Supabase signIn note: ${error.message}. Checking local verified credentials.`);
+        console.info(`[Auth] Supabase signIn note: ${error.message}. Checking database verified credentials.`);
       }
     } catch (err) {
       console.warn('[Auth] Supabase signIn exception:', err);
     }
   }
 
-  // 2. Verify with cryptographically hashed credential store (scrypt constant-time verification)
-  if (!authenticatedProfile) {
-    const { verified, profile } = store.verifyUserCredentials(email, password);
-    if (verified && profile) {
-      authenticatedProfile = profile;
-    }
-  }
-
-  // 3. Resilient serverless fallback: Check persistent Supabase PostgreSQL database profile credentials
-  // This guarantees login works reliably across ephemeral, multi-container Vercel serverless functions
+  // 2. Verify with persistent Supabase PostgreSQL database profile credentials (or store cache)
   if (!authenticatedProfile) {
     try {
       const dbProfile = await repository.getProfileByEmail(email);
@@ -77,6 +71,14 @@ export async function loginAction(formData: FormData) {
       }
     } catch (err) {
       console.warn('[Auth] Database fallback profile query note:', err);
+    }
+  }
+
+  // 3. Fallback: Check local credential cache
+  if (!authenticatedProfile) {
+    const { verified, profile } = store.verifyUserCredentials(email, password);
+    if (verified && profile) {
+      authenticatedProfile = profile;
     }
   }
 

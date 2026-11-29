@@ -235,7 +235,12 @@ export async function createSpaceAction(formData: FormData) {
   store.createProperty(property);
   store.createSpace(space);
 
-  await repository.createParkingSpace(space);
+  try {
+    await repository.createParkingSpace(space);
+  } catch (err: any) {
+    console.error('[Space Action] Failed to save space to database:', err);
+    return { error: err?.message || 'Failed to save parking space to database. Please try again.' };
+  }
 
   // Record Admin Audit Log
   await repository.recordAuditLog({
@@ -383,6 +388,13 @@ export async function hostDeleteSpaceAction(spaceId: string) {
   }
 
   store.deleteSpace(spaceId);
+
+  try {
+    await repository.deleteParkingSpace(spaceId);
+  } catch (err: any) {
+    console.error('[Space Action] Failed to delete space from database:', err);
+    return { error: err?.message || 'Failed to delete parking space from database.' };
+  }
 
   store.recordAuditLog({
     operator_email: session.profile?.email || 'host@parkbnb.in',

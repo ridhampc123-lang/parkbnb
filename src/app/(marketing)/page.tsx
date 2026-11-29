@@ -1,10 +1,11 @@
 import Link from 'next/link';
 import { Search, MapPin, Calendar, Clock, ShieldCheck, ArrowRight, CheckCircle2, Building, Car, Sparkles, AlertCircle } from 'lucide-react';
-import { getLocalStore } from '@/lib/store/marketplace-store';
+import { repository } from '@/lib/db/supabase-repository';
 
-export default function HomePage() {
-  const store = getLocalStore();
-  const approvedSpaces = store.getApprovedPublicSpaces();
+export const dynamic = 'force-dynamic';
+
+export default async function HomePage() {
+  const approvedSpaces = await repository.getApprovedSpaces();
 
   return (
     <div className="flex flex-col min-h-screen pb-20 md:pb-0">

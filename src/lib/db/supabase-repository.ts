@@ -130,6 +130,27 @@ export class SupabaseRepository {
     return getLocalStore().getProfileByPhone(cleanPhone) || null;
   }
 
+  async getAllProfiles(): Promise<Profile[]> {
+    const supabase = await this.getClient();
+    if (supabase) {
+      try {
+        const { data, error } = await supabase
+          .from('profiles')
+          .select('*')
+          .order('created_at', { ascending: false });
+
+        if (!error && data) {
+          const profiles = data as Profile[];
+          profiles.forEach(p => getLocalStore().createProfile(p));
+          return profiles;
+        }
+      } catch (e) {
+        console.warn('[Repository] getAllProfiles error:', e);
+      }
+    }
+    return getLocalStore().getAllProfiles();
+  }
+
   /**
    * Authoritatively upserts a customer or provider profile into Supabase PostgreSQL.
    * Resilient to unmigrated schema columns: gracefully retries with standard columns on PGRST204.
@@ -273,7 +294,7 @@ export class SupabaseRepository {
     const supabase = await this.getClient();
     if (supabase) {
       try {
-        await supabase.from('provider_profiles').upsert({
+        const payload: Record<string, unknown> = {
           id: mergedProvider.id,
           provider_type: mergedProvider.provider_type,
           business_name: mergedProvider.business_name,
@@ -287,12 +308,25 @@ export class SupabaseRepository {
           bank_account_number: mergedProvider.bank_account_number,
           bank_account_holder: mergedProvider.bank_account_holder,
           bank_ifsc_code: mergedProvider.bank_ifsc_code,
-          upi_id: mergedProvider.upi_id,
-          payout_preference: mergedProvider.payout_preference,
           updated_at: mergedProvider.updated_at,
-        });
+        };
+        if (mergedProvider.owner_public_id) payload.owner_public_id = mergedProvider.owner_public_id;
+        if (mergedProvider.upi_id) payload.upi_id = mergedProvider.upi_id;
+        if (mergedProvider.payout_preference) payload.payout_preference = mergedProvider.payout_preference;
+
+        let { error: provErr } = await supabase.from('provider_profiles').upsert(payload);
+        if (provErr && provErr.code === 'PGRST204') {
+          // Self-heal: unmigrated upi_id / payout_preference
+          delete payload.upi_id;
+          delete payload.payout_preference;
+          const retry = await supabase.from('provider_profiles').upsert(payload);
+          provErr = retry.error;
+        }
+        if (provErr) {
+          console.warn('[Repository] upsertProviderProfile error:', provErr.message);
+        }
       } catch (err) {
-        console.warn('[Repository] upsertProviderProfile error:', err);
+        console.warn('[Repository] upsertProviderProfile threw:', err);
       }
     }
 
@@ -337,7 +371,7 @@ export class SupabaseRepository {
     const supabase = await this.getClient();
     if (supabase) {
       try {
-        const query = supabase
+        let query = supabase
           .from('parking_spaces')
           .select(`
             *,
@@ -345,13 +379,24 @@ export class SupabaseRepository {
             photos:parking_space_photos (*)
           `)
           .eq('status', 'approved')
-          .eq('is_active', true);
+          .eq('is_active', true)
+          .order('created_at', { ascending: false });
 
         const { data, error } = await query;
-        if (!error && data && data.length > 0) {
-          const spaces = data as unknown as ParkingSpace[];
-          // Populate local store cache
+        if (!error && data) {
+          let spaces = data as unknown as ParkingSpace[];
           spaces.forEach(s => getLocalStore().createSpace(s));
+          if (filters) {
+            if (filters.city) {
+              spaces = spaces.filter(s => s.property?.city?.toLowerCase() === filters.city!.toLowerCase());
+            }
+            if (filters.area) {
+              spaces = spaces.filter(s => s.property?.area?.toLowerCase().includes(filters.area!.toLowerCase()));
+            }
+            if (filters.vehicleType) {
+              spaces = spaces.filter(s => !s.vehicle_types || s.vehicle_types.includes(filters.vehicleType!));
+            }
+          }
           return spaces;
         }
       } catch (e) {
@@ -381,8 +426,10 @@ export class SupabaseRepository {
           `)
           .order('created_at', { ascending: false });
 
-        if (!error && data && data.length > 0) {
-          return data as unknown as ParkingSpace[];
+        if (!error && data) {
+          const spaces = data as unknown as ParkingSpace[];
+          spaces.forEach(s => getLocalStore().createSpace(s));
+          return spaces;
         }
       } catch (e) {
         console.warn('[Repository] getAllSpaces error:', e);
@@ -407,7 +454,9 @@ export class SupabaseRepository {
           .single();
 
         if (!error && data) {
-          return data as unknown as ParkingSpace;
+          const space = data as unknown as ParkingSpace;
+          getLocalStore().createSpace(space);
+          return space;
         }
       } catch (e) {
         console.warn('[Repository] getSpaceById error:', e);
@@ -428,10 +477,13 @@ export class SupabaseRepository {
             property:properties (*),
             photos:parking_space_photos (*)
           `)
-          .eq('provider_id', validProviderId);
+          .eq('provider_id', validProviderId)
+          .order('created_at', { ascending: false });
 
-        if (!error && data && data.length > 0) {
-          return data as unknown as ParkingSpace[];
+        if (!error && data) {
+          const spaces = data as unknown as ParkingSpace[];
+          spaces.forEach(s => getLocalStore().createSpace(s));
+          return spaces;
         }
       } catch (e) {
         console.warn('[Repository] getSpacesByProvider error:', e);
@@ -469,11 +521,15 @@ export class SupabaseRepository {
     if (supabase) {
       try {
         // 1. Ensure provider profile exists in Supabase PostgreSQL
-        await supabase.from('provider_profiles').upsert({
+        const provPayload: Record<string, unknown> = {
           id: validProviderId,
           provider_type: 'individual_residential',
           verification_status: 'approved',
-        });
+        };
+        if (normalizedSpace.owner_public_id) {
+          provPayload.owner_public_id = normalizedSpace.owner_public_id;
+        }
+        await supabase.from('provider_profiles').upsert(provPayload);
 
         // 2. Ensure property exists in Supabase PostgreSQL
         if (normalizedSpace.property) {
@@ -495,7 +551,6 @@ export class SupabaseRepository {
 
           let { error: propErr } = await supabase.from('properties').upsert(propPayload);
           if (propErr && propErr.code === 'PGRST204') {
-            // Self-healing: if google_maps_link or landmark unmigrated in schema cache, strip and retry
             delete propPayload.google_maps_link;
             delete propPayload.landmark;
             const retry = await supabase.from('properties').upsert(propPayload);
@@ -529,6 +584,15 @@ export class SupabaseRepository {
           status: normalizedSpace.status || 'submitted',
           is_active: normalizedSpace.is_active ?? false,
         };
+        if (normalizedSpace.vehicle_types) {
+          spacePayload.vehicle_types = normalizedSpace.vehicle_types;
+        }
+        if (normalizedSpace.space_public_id) {
+          spacePayload.space_public_id = normalizedSpace.space_public_id;
+        }
+        if (normalizedSpace.owner_public_id) {
+          spacePayload.owner_public_id = normalizedSpace.owner_public_id;
+        }
 
         let { data, error } = await supabase
           .from('parking_spaces')
@@ -537,7 +601,6 @@ export class SupabaseRepository {
           .single();
 
         if (error && error.code === 'PGRST204') {
-          // Self-healing: strip unmigrated columns and retry
           delete spacePayload.google_maps_link;
           delete spacePayload.landmark;
           const retry = await supabase
@@ -550,10 +613,11 @@ export class SupabaseRepository {
         }
 
         if (error) {
-          console.warn('[Repository] createParkingSpace error:', error.message);
+          console.error('[Repository] createParkingSpace error:', error.message);
+          throw new Error(`Failed to save parking space: ${error.message}`);
         }
 
-        // 3. Insert photos into parking_space_photos
+        // 4. Insert photos into parking_space_photos
         if (normalizedSpace.photos && normalizedSpace.photos.length > 0) {
           for (const photo of normalizedSpace.photos) {
             await supabase.from('parking_space_photos').upsert({
@@ -566,11 +630,12 @@ export class SupabaseRepository {
           }
         }
 
-        if (!error && data) {
+        if (data) {
           return { ...normalizedSpace, ...data };
         }
-      } catch (e) {
-        console.warn('[Repository] createParkingSpace threw:', e);
+      } catch (e: any) {
+        console.error('[Repository] createParkingSpace threw:', e);
+        throw e;
       }
     }
 
@@ -594,15 +659,51 @@ export class SupabaseRepository {
         delete payload.photos;
         delete payload.vehicle_types;
 
-        await supabase
+        const { data, error } = await supabase
           .from('parking_spaces')
           .update(payload)
-          .eq('id', validId);
-      } catch (e) {
-        console.warn('[Repository] updateParkingSpace error:', e);
+          .eq('id', validId)
+          .select()
+          .single();
+
+        if (error) {
+          console.error('[Repository] updateParkingSpace error:', error.message);
+          throw new Error(`Failed to update parking space: ${error.message}`);
+        }
+        if (data) {
+          return { ...(updated || {}), ...data } as ParkingSpace;
+        }
+      } catch (e: any) {
+        console.error('[Repository] updateParkingSpace threw:', e);
+        throw e;
       }
     }
     return updated || null;
+  }
+
+  async deleteParkingSpace(id: string): Promise<boolean> {
+    const validId = ensureValidUuid(id);
+    const store = getLocalStore();
+    store.deleteSpace(validId);
+
+    const supabase = await this.getClient();
+    if (supabase) {
+      try {
+        const { error } = await supabase
+          .from('parking_spaces')
+          .delete()
+          .eq('id', validId);
+
+        if (error) {
+          console.error('[Repository] deleteParkingSpace error:', error.message);
+          throw new Error(`Failed to delete parking space: ${error.message}`);
+        }
+      } catch (e: any) {
+        console.error('[Repository] deleteParkingSpace threw:', e);
+        throw e;
+      }
+    }
+    return true;
   }
 
   // -------------------------------------------------------------
@@ -610,11 +711,6 @@ export class SupabaseRepository {
   // -------------------------------------------------------------
 
   async getVehiclesByCustomer(customerId: string): Promise<CustomerVehicle[]> {
-    const localVehicles = getLocalStore().getVehiclesByCustomer(customerId);
-    if (localVehicles && localVehicles.length > 0) {
-      return localVehicles;
-    }
-
     const validCustomerId = ensureValidUuid(customerId);
     const supabase = await this.getClient();
     if (supabase) {
@@ -625,7 +721,7 @@ export class SupabaseRepository {
           .eq('customer_id', validCustomerId)
           .order('created_at', { ascending: false });
 
-        if (!error && data && data.length > 0) {
+        if (!error && data) {
           const vehicles = data as CustomerVehicle[];
           vehicles.forEach(v => getLocalStore().createVehicle(v));
           return vehicles;
@@ -634,7 +730,7 @@ export class SupabaseRepository {
         console.warn('[Repository] getVehiclesByCustomer error:', e);
       }
     }
-    return localVehicles;
+    return getLocalStore().getVehiclesByCustomer(customerId);
   }
 
   async createVehicle(vehicle: CustomerVehicle): Promise<CustomerVehicle> {
@@ -751,8 +847,10 @@ export class SupabaseRepository {
           .eq('customer_id', validCustomerId)
           .order('created_at', { ascending: false });
 
-        if (!error && data && data.length > 0) {
-          return data as unknown as Booking[];
+        if (!error && data) {
+          const bookings = data as unknown as Booking[];
+          bookings.forEach(b => getLocalStore().createBooking(b));
+          return bookings;
         }
       } catch (e) {
         console.warn('[Repository] getBookingsByCustomer error:', e);
@@ -776,8 +874,10 @@ export class SupabaseRepository {
           .eq('provider_id', validProviderId)
           .order('created_at', { ascending: false });
 
-        if (!error && data && data.length > 0) {
-          return data as unknown as Booking[];
+        if (!error && data) {
+          const bookings = data as unknown as Booking[];
+          bookings.forEach(b => getLocalStore().createBooking(b));
+          return bookings;
         }
       } catch (e) {
         console.warn('[Repository] getBookingsByProvider error:', e);

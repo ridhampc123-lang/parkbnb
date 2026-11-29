@@ -1,7 +1,9 @@
 import { getServerSession } from '@/lib/auth/session';
-import { getLocalStore } from '@/lib/store/marketplace-store';
+import { repository } from '@/lib/db/supabase-repository';
 import { redirect } from 'next/navigation';
 import { VehiclesClient } from './vehicles-client';
+
+export const dynamic = 'force-dynamic';
 
 export default async function VehiclesPage() {
   const session = await getServerSession();
@@ -9,8 +11,7 @@ export default async function VehiclesPage() {
     redirect('/login');
   }
 
-  const store = getLocalStore();
-  const vehicles = store.getVehiclesByCustomer(session.user.id);
+  const vehicles = await repository.getVehiclesByCustomer(session.user.id);
 
   return <VehiclesClient initialVehicles={vehicles} />;
 }
