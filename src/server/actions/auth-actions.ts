@@ -7,10 +7,11 @@ import { revalidatePath } from 'next/cache';
 import { getServerSession } from '@/lib/auth/session';
 import { loginSchema, registerSchema } from '@/lib/validation/schemas';
 import { getSupabaseServerClient } from '@/lib/supabase/server';
+import { getSupabaseServiceRoleClient } from '@/lib/supabase/service-role';
 import { getLocalStore } from '@/lib/store/marketplace-store';
 import { repository } from '@/lib/db/supabase-repository';
 import { Profile, ProviderProfile, CustomerVehicle, VehicleType } from '@/types/database';
-import { signSessionToken, hashPassword } from '@/lib/auth/session-token';
+import { signSessionToken, hashPassword, verifyPassword } from '@/lib/auth/session-token';
 import { generateCustomerPublicId, generateOwnerPublicId } from '@/lib/privacy/customer-privacy';
 import { verifyOtpAction } from './otp-actions';
 
@@ -63,12 +64,29 @@ export async function loginAction(formData: FormData) {
     }
   }
 
-  // 3. Reject if credentials do not match with clear, actionable warnings
+  // 3. Resilient serverless fallback: Check persistent Supabase PostgreSQL database profile credentials
+  // This guarantees login works reliably across ephemeral, multi-container Vercel serverless functions
   if (!authenticatedProfile) {
-    const existingProfile = store.getProfileByEmail(email);
+    try {
+      const dbProfile = await repository.getProfileByEmail(email);
+      if (dbProfile?.password_hash && dbProfile?.password_salt) {
+        if (verifyPassword(password, dbProfile.password_hash, dbProfile.password_salt)) {
+          authenticatedProfile = dbProfile;
+          store.createProfile(dbProfile);
+        }
+      }
+    } catch (err) {
+      console.warn('[Auth] Database fallback profile query note:', err);
+    }
+  }
+
+  // 4. Reject if credentials do not match with clear, actionable warnings
+  if (!authenticatedProfile) {
+    const existingProfile = store.getProfileByEmail(email) || (await repository.getProfileByEmail(email));
     if (existingProfile) {
       const cred = store.getAuthCredential(email);
-      if (!cred || !cred.passwordHash) {
+      const hasPassword = Boolean(cred?.passwordHash || existingProfile.password_hash);
+      if (!hasPassword) {
         return {
           error: 'This account was created via Mobile OTP without a password. Please use Mobile OTP Sign In, or set a password below to continue.',
           code: 'NO_PASSWORD_SET',
@@ -91,6 +109,7 @@ export async function loginAction(formData: FormData) {
   const cookieStore = await cookies();
   const { token } = signSessionToken({
     sub: authenticatedProfile.id,
+    email: authenticatedProfile.email || email,
     phone: authenticatedProfile.phone,
     name: authenticatedProfile.full_name,
     role: authenticatedProfile.role,
@@ -119,7 +138,7 @@ export async function registerAction(formData: FormData) {
   }
 
   const store = getLocalStore();
-  const existing = store.getProfileByEmail(email);
+  const existing = store.getProfileByEmail(email) || (await repository.getProfileByEmail(email));
   if (existing) {
     return { error: 'An account with this email address already exists. Please sign in.' };
   }
@@ -155,23 +174,55 @@ export async function registerAction(formData: FormData) {
     }
   }
 
-  // 1. Attempt Supabase signup in parallel if configured
+  // 1. Attempt Supabase user creation with auto-confirmation if service role key is available
   let supabaseUserId: string | null = null;
-  const supabase = await getSupabaseServerClient();
-  if (supabase) {
+  const adminClient = getSupabaseServiceRoleClient();
+  if (adminClient) {
     try {
-      const { data } = await supabase.auth.signUp({
+      const { data: adminCreated, error: adminErr } = await adminClient.auth.admin.createUser({
         email,
         password,
-        options: {
-          data: { full_name, role },
-        },
+        email_confirm: true,
+        user_metadata: { full_name, role },
       });
-      if (data?.user?.id) {
-        supabaseUserId = data.user.id;
+      if (!adminErr && adminCreated?.user?.id) {
+        supabaseUserId = adminCreated.user.id;
+      } else if (adminErr) {
+        console.info('[Auth] Service role admin createUser note:', adminErr.message);
+        // If already in auth.users, update password and mark confirmed
+        const { data: userList } = await adminClient.auth.admin.listUsers();
+        const existingAuthUser = userList?.users?.find(u => u.email?.toLowerCase() === email);
+        if (existingAuthUser) {
+          await adminClient.auth.admin.updateUserById(existingAuthUser.id, {
+            password,
+            email_confirm: true,
+            user_metadata: { full_name, role },
+          });
+          supabaseUserId = existingAuthUser.id;
+        }
       }
     } catch (err) {
-      console.warn('[Auth] Supabase signUp non-blocking notice:', err);
+      console.warn('[Auth] Service role admin auth exception:', err);
+    }
+  }
+
+  if (!supabaseUserId) {
+    const supabase = await getSupabaseServerClient();
+    if (supabase) {
+      try {
+        const { data } = await supabase.auth.signUp({
+          email,
+          password,
+          options: {
+            data: { full_name, role },
+          },
+        });
+        if (data?.user?.id) {
+          supabaseUserId = data.user.id;
+        }
+      } catch (err) {
+        console.warn('[Auth] Supabase signUp non-blocking notice:', err);
+      }
     }
   }
 
@@ -192,7 +243,7 @@ export async function registerAction(formData: FormData) {
     createdAt: new Date().toISOString(),
   });
 
-  // 4. Save Customer/Host Profile
+  // 4. Save Customer/Host Profile with persistent password hash in database
   const newProfile: Profile = {
     id: userId,
     customer_public_id: customerPublicId,
@@ -202,6 +253,8 @@ export async function registerAction(formData: FormData) {
     phone_verified: false,
     role,
     status: 'active',
+    password_hash: hash,
+    password_salt: salt,
     created_at: new Date().toISOString(),
     updated_at: new Date().toISOString(),
   };
@@ -229,6 +282,7 @@ export async function registerAction(formData: FormData) {
   const cookieStore = await cookies();
   const { token } = signSessionToken({
     sub: userId,
+    email,
     phone: phone || null,
     name: full_name,
     role,

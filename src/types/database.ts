@@ -45,6 +45,8 @@ export interface Profile {
   role: UserRole;
   avatar_url?: string | null;
   status?: 'active' | 'suspended' | 'deleted';
+  password_hash?: string | null;
+  password_salt?: string | null;
   preferred_vehicle_id?: string | null;
   notification_preferences?: {
     sms: boolean;

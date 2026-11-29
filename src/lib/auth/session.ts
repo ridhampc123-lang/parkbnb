@@ -2,6 +2,8 @@ import { cookies } from 'next/headers';
 import { getSupabaseServerClient } from '../supabase/server';
 import { Profile, UserRole } from '@/types/database';
 import { getLocalStore } from '../store/marketplace-store';
+import { repository } from '../db/supabase-repository';
+import { generateCustomerPublicId } from '../privacy/customer-privacy';
 import { verifySessionToken } from './session-token';
 
 export interface UserSession {
@@ -73,20 +75,53 @@ export async function getServerSession(): Promise<UserSession> {
     try {
       // Strictly require cryptographic verification of HMAC-SHA256 signed token
       const tokenPayload = verifySessionToken(localAuthCookie);
-      const store = getLocalStore();
 
       if (tokenPayload) {
         // Token is cryptographically authenticated and non-expired
-        const profile = store.getProfileById(tokenPayload.sub);
+        const store = getLocalStore();
+        let profile = store.getProfileById(tokenPayload.sub);
+
+        // If not in ephemeral in-memory store, resolve from persistent Supabase PostgreSQL
+        if (!profile) {
+          try {
+            profile = (await repository.getProfileById(tokenPayload.sub)) || undefined;
+          } catch {
+            // DB connection offline or cold start
+          }
+        }
+
+        // Multi-container fail-safe: Synthesize verified profile directly from authenticated JWT claims
+        // Prevents unexpected automatic logout when serverless lambda instances recycle or cold start
+        if (!profile) {
+          profile = {
+            id: tokenPayload.sub,
+            customer_public_id: generateCustomerPublicId(),
+            full_name: tokenPayload.name || 'Valued User',
+            email: tokenPayload.email || null,
+            phone: tokenPayload.phone || null,
+            phone_verified: !!tokenPayload.phone,
+            role: tokenPayload.role || 'customer',
+            status: 'active',
+            privacy_settings: {
+              marketing_emails: false,
+              in_app_notifications: true,
+              data_retention_days: 365,
+            },
+            created_at: new Date(tokenPayload.iat * 1000).toISOString(),
+            updated_at: new Date().toISOString(),
+          };
+          store.createProfile(profile);
+        }
+
         if (profile && profile.status !== 'suspended') {
           return {
             user: {
               id: profile.id,
-              email: profile.email || '',
+              email: profile.email || tokenPayload.email || '',
               phone: profile.phone || tokenPayload.phone || null,
             },
             profile,
-            role: profile.role,
+            role: profile.role || tokenPayload.role || 'customer',
             isAuthenticated: true,
           };
         }

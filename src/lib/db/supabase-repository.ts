@@ -148,6 +148,8 @@ export class SupabaseRepository {
       role: profile.role || existing?.role || 'customer',
       avatar_url: profile.avatar_url || existing?.avatar_url || null,
       status: profile.status || existing?.status || 'active',
+      password_hash: profile.password_hash || existing?.password_hash || null,
+      password_salt: profile.password_salt || existing?.password_salt || null,
       privacy_settings: profile.privacy_settings || existing?.privacy_settings || {
         marketing_emails: false,
         in_app_notifications: true,
@@ -162,7 +164,7 @@ export class SupabaseRepository {
     const supabase = await this.getClient();
     if (supabase) {
       try {
-        // Attempt full insert with all privacy fields
+        // Attempt full insert with all privacy and persistent credential fields
         const { error } = await supabase.from('profiles').upsert({
           id: mergedProfile.id,
           customer_public_id: mergedProfile.customer_public_id,
@@ -174,6 +176,8 @@ export class SupabaseRepository {
           role: mergedProfile.role,
           avatar_url: mergedProfile.avatar_url,
           status: mergedProfile.status,
+          password_hash: mergedProfile.password_hash,
+          password_salt: mergedProfile.password_salt,
           privacy_settings: mergedProfile.privacy_settings,
           updated_at: mergedProfile.updated_at,
         });
@@ -293,6 +297,32 @@ export class SupabaseRepository {
     }
 
     return mergedProvider;
+  }
+
+  async getProviderProfile(id: string): Promise<ProviderProfile | null> {
+    const store = getLocalStore();
+    const existing = store.getProviderProfile(id);
+    if (existing) return existing;
+
+    const supabase = await this.getClient();
+    if (supabase) {
+      try {
+        const { data, error } = await supabase
+          .from('provider_profiles')
+          .select('*')
+          .eq('id', id)
+          .single();
+
+        if (!error && data) {
+          const provider = data as ProviderProfile;
+          store.saveProviderProfile(provider);
+          return provider;
+        }
+      } catch (e) {
+        console.warn('[Repository] getProviderProfile error:', e);
+      }
+    }
+    return null;
   }
 
   // -------------------------------------------------------------

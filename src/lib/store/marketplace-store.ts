@@ -1206,16 +1206,24 @@ class MarketplaceStore {
   }
 
   public verifyUserCredentials(email: string, password: string): { verified: boolean; profile?: Profile } {
-    const cred = this.credentials.get(email.toLowerCase().trim());
-    if (!cred) {
-      return { verified: false };
+    const cleanEmail = email.toLowerCase().trim();
+    const cred = this.credentials.get(cleanEmail);
+    if (cred) {
+      const isMatch = verifyPassword(password, cred.passwordHash, cred.salt);
+      if (isMatch) {
+        const profile = this.profiles.get(cred.userId) || this.getProfileByEmail(cleanEmail);
+        return { verified: true, profile };
+      }
     }
-    const isMatch = verifyPassword(password, cred.passwordHash, cred.salt);
-    if (!isMatch) {
-      return { verified: false };
+    // Also verify against database-synced profiles containing password_hash and password_salt
+    const profile = this.getProfileByEmail(cleanEmail);
+    if (profile?.password_hash && profile?.password_salt) {
+      const isMatch = verifyPassword(password, profile.password_hash, profile.password_salt);
+      if (isMatch) {
+        return { verified: true, profile };
+      }
     }
-    const profile = this.profiles.get(cred.userId) || this.getProfileByEmail(email);
-    return { verified: true, profile };
+    return { verified: false };
   }
 
   public getProfileById(id: string): Profile | undefined {
@@ -1743,7 +1751,24 @@ class MarketplaceStore {
   // PARKING OWNER & HOST MANAGEMENT (Providers)
   // =============================================================
   public getProviderProfile(id: string): ProviderProfile | undefined {
-    return this.providerProfiles.get(id);
+    let provider = this.providerProfiles.get(id);
+    if (!provider) {
+      const profile = this.profiles.get(id);
+      if (profile && (profile.role === 'provider' || profile.role === 'admin' || profile.role === 'super_admin')) {
+        provider = {
+          id,
+          owner_public_id: generateOwnerPublicId(),
+          provider_type: 'individual_residential',
+          verification_status: 'draft',
+          bank_account_holder: profile.full_name,
+          payout_preference: 'bank_transfer',
+          created_at: profile.created_at || new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        };
+        this.providerProfiles.set(id, provider);
+      }
+    }
+    return provider;
   }
 
   public getProviderByOwnerPublicId(publicId: string): ProviderProfile | undefined {

@@ -5,10 +5,11 @@ import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { getServerSession } from '@/lib/auth/session';
 import { getLocalStore, UniversalLookupResult } from '@/lib/store/marketplace-store';
+import { repository } from '@/lib/db/supabase-repository';
 import { getSupabaseServerClient } from '@/lib/supabase/server';
 import { VerificationStatus, PlatformSettings, UserRole } from '@/types/database';
 import { hasPermission, isStaffRole } from '@/lib/auth/rbac';
-import { signSessionToken } from '@/lib/auth/session-token';
+import { signSessionToken, verifyPassword } from '@/lib/auth/session-token';
 
 // -------------------------------------------------------------
 // DEDICATED ADMIN / STAFF AUTHENTICATION ACTION
@@ -92,6 +93,7 @@ export async function adminLoginAction(prevState: { error?: string } | null, for
 
         const { token } = signSessionToken({
           sub: data.user.id,
+          email: email,
           phone: (currentProfile as any)?.phone || '',
           name: currentProfile?.full_name || 'Staff Member',
           role: userRole || 'admin',
@@ -115,7 +117,24 @@ export async function adminLoginAction(prevState: { error?: string } | null, for
   }
 
   // 2. Cryptographic staff credential verification (scrypt hash + salt)
-  const { verified, profile: verifiedProfile } = store.verifyUserCredentials(email, password);
+  let { verified, profile: verifiedProfile } = store.verifyUserCredentials(email, password);
+
+  // 3. Fallback to Supabase database profile if running on fresh/different serverless lambda container
+  if (!verified || !verifiedProfile) {
+    try {
+      const dbProfile = await repository.getProfileByEmail(email);
+      if (dbProfile && isStaffRole(dbProfile.role) && dbProfile.password_hash && dbProfile.password_salt) {
+        if (verifyPassword(password, dbProfile.password_hash, dbProfile.password_salt)) {
+          verified = true;
+          verifiedProfile = dbProfile;
+          store.createProfile(dbProfile);
+        }
+      }
+    } catch (e) {
+      console.warn('[AdminAuth] DB fallback query notice:', e);
+    }
+  }
+
   if (verified && verifiedProfile && isStaffRole(verifiedProfile.role)) {
     if (verifiedProfile.status === 'suspended') {
       return { error: 'Account Suspended: Contact Super Administrator for assistance.' };
@@ -123,6 +142,7 @@ export async function adminLoginAction(prevState: { error?: string } | null, for
 
     const { token } = signSessionToken({
       sub: verifiedProfile.id,
+      email: verifiedProfile.email || email,
       phone: verifiedProfile.phone,
       name: verifiedProfile.full_name,
       role: verifiedProfile.role,

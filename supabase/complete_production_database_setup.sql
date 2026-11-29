@@ -124,6 +124,8 @@ ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS customer_public_id text UNI
 ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS phone_verified_at timestamptz;
 ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS notification_preferences jsonb DEFAULT '{"sms": true, "whatsapp": true, "email": false}'::jsonb;
 ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS preferred_vehicle_id uuid;
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS password_hash text;
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS password_salt text;
 ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS last_active_at timestamptz DEFAULT now();
 ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS risk_score integer DEFAULT 0;
 ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS privacy_settings jsonb NOT NULL DEFAULT '{"marketing_emails": false, "in_app_notifications": true}'::jsonb;

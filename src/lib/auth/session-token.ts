@@ -3,6 +3,7 @@ import { UserRole } from '@/types/database';
 
 export interface SessionPayload {
   sub: string; // User ID
+  email?: string | null;
   phone?: string | null;
   name?: string;
   role: UserRole;
@@ -55,6 +56,7 @@ export function signSessionToken(
 
   const fullPayload: SessionPayload = {
     sub: payload.sub,
+    email: payload.email || null,
     phone: payload.phone || null,
     name: payload.name || '',
     role: payload.role,

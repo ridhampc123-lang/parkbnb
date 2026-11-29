@@ -253,6 +253,7 @@ export async function verifyOtpAction(params: {
   const cookieStore = await cookies();
   const { token } = signSessionToken({
     sub: finalProfile.id,
+    email: finalProfile.email || `${cleanPhone}@phone.parkbnb.in`,
     phone: cleanPhone,
     name: finalProfile.full_name,
     role: finalProfile.role,
