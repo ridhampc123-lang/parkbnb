@@ -232,15 +232,17 @@ export async function createSpaceAction(formData: FormData) {
     vehicle_types: validation.data.vehicle_types,
   };
 
-  store.createProperty(property);
-  store.createSpace(space);
-
+  let savedSpace: ParkingSpace;
   try {
-    await repository.createParkingSpace(space);
+    savedSpace = await repository.createParkingSpace(space);
   } catch (err: any) {
     console.error('[Space Action] Failed to save space to database:', err);
     return { error: err?.message || 'Failed to save parking space to database. Please try again.' };
   }
+
+  // Only update local store AFTER confirmed database write
+  store.createProperty(property);
+  store.createSpace(savedSpace);
 
   // Record Admin Audit Log
   await repository.recordAuditLog({

@@ -1,6 +1,7 @@
 import { getServerSession } from '@/lib/auth/session';
 import { redirect } from 'next/navigation';
 import { isStaffRole } from '@/lib/auth/rbac';
+import { repository } from '@/lib/db/supabase-repository';
 import { getLocalStore } from '@/lib/store/marketplace-store';
 import { getSupabaseConfigStatus } from '@/lib/supabase/config';
 import { AdminSidebar } from '@/components/layout/admin-sidebar';
@@ -20,8 +21,8 @@ export default async function AdminLayout({
     redirect('/admin/login');
   }
 
+  const metrics = await repository.getAdminMetrics();
   const store = getLocalStore();
-  const metrics = store.getAdminMetrics();
   const settings = store.getPlatformSettings();
   const dbStatus = getSupabaseConfigStatus();
 

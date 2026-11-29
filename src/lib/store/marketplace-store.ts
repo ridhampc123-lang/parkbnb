@@ -179,7 +179,7 @@ class MarketplaceStore {
   // -------------------------------------------------------------
   public saveToDisk(): void {
     if (typeof window !== 'undefined') return;
-    if ((process.env.NODE_ENV === 'test' || process.argv.some(a => a.includes('--test'))) && !process.env.PARKBNB_STORE_FILE) {
+    if ((process.env.NODE_ENV === 'test' || process.argv.some(a => a.includes('test'))) && !process.env.PARKBNB_STORE_FILE) {
       return;
     }
     try {
@@ -278,7 +278,7 @@ class MarketplaceStore {
 
   public loadFromDisk(): void {
     if (typeof window !== 'undefined') return;
-    if ((process.env.NODE_ENV === 'test' || process.argv.some(a => a.includes('--test'))) && !process.env.PARKBNB_STORE_FILE) {
+    if ((process.env.NODE_ENV === 'test' || process.argv.some(a => a.includes('test'))) && !process.env.PARKBNB_STORE_FILE) {
       return;
     }
     try {
@@ -288,23 +288,37 @@ class MarketplaceStore {
       if (!raw || raw.trim().length === 0) return;
       const data = JSON.parse(raw);
 
+      const isTestRunner = process.env.NODE_ENV === 'test' || (typeof process !== 'undefined' && process.argv.some(a => a.includes('--test')));
+
       if (Array.isArray(data.profiles)) {
         for (const [k, v] of data.profiles) {
+          if (!isTestRunner && typeof k === 'string' && k.startsWith('usr-host-')) {
+            continue;
+          }
           this.profiles.set(k, v);
         }
       }
       if (Array.isArray(data.providerProfiles)) {
         for (const [k, v] of data.providerProfiles) {
+          if (!isTestRunner && typeof k === 'string' && k.startsWith('usr-host-')) {
+            continue;
+          }
           this.providerProfiles.set(k, v);
         }
       }
       if (Array.isArray(data.properties)) {
         for (const [k, v] of data.properties) {
+          if (!isTestRunner && typeof k === 'string' && (k.startsWith('prop-') || k.startsWith('prop_'))) {
+            continue;
+          }
           this.properties.set(k, v);
         }
       }
       if (Array.isArray(data.spaces)) {
         for (const [k, v] of data.spaces) {
+          if (!isTestRunner && typeof k === 'string' && (k.startsWith('spc-') || k.startsWith('spc_'))) {
+            continue;
+          }
           this.spaces.set(k, v);
         }
       }

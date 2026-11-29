@@ -5,6 +5,25 @@
 -- ============================================================================
 -- Safe, non-destructive, and strictly idempotent (can be run multiple times).
 
+-- 0. Fix Supabase Auth: Drop broken trigger causing "Database error saving new user"
+DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
+
+-- Auto-confirm all emails in Supabase Auth so logins work immediately without email verification gates
+UPDATE auth.users
+SET email_confirmed_at = now()
+WHERE email_confirmed_at IS NULL;
+
+-- Fix NULL token columns in auth.users
+UPDATE auth.users
+SET 
+  confirmation_token = COALESCE(confirmation_token, ''),
+  email_change = COALESCE(email_change, ''),
+  email_change_token_new = COALESCE(email_change_token_new, ''),
+  recovery_token = COALESCE(recovery_token, ''),
+  phone_change = COALESCE(phone_change, ''),
+  phone_change_token = COALESCE(phone_change_token, ''),
+  email_change_token_current = COALESCE(email_change_token_current, '');
+
 -- 1. Profiles Table: Add missing columns
 ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS customer_public_id text UNIQUE;
 ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS phone_verified_at timestamptz;

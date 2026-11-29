@@ -402,16 +402,7 @@ export async function verifySpaceAction(params: {
     return { error: 'Forbidden: Listing Verification authorization required.' };
   }
 
-  const store = getLocalStore();
-  const space = store.getSpaceById(params.spaceId);
-  if (!space) {
-    return { error: 'Space not found.' };
-  }
-
-  store.updateSpace(params.spaceId, {
-    status: params.status,
-    is_active: params.status === 'approved',
-  });
+  const space = await repository.getSpaceById(params.spaceId) || getLocalStore().getSpaceById(params.spaceId);
 
   try {
     await repository.updateParkingSpace(params.spaceId, {
@@ -419,15 +410,22 @@ export async function verifySpaceAction(params: {
       is_active: params.status === 'approved',
     });
   } catch (err: any) {
-    console.warn('[Admin] Failed to update space status in database:', err.message);
+    console.error('[Admin] Failed to update space status in database:', err);
+    return { error: `Failed to update space in database: ${err.message}` };
   }
 
-  store.recordAuditLog({
+  const store = getLocalStore();
+  store.updateSpace(params.spaceId, {
+    status: params.status,
+    is_active: params.status === 'approved',
+  });
+
+  await repository.recordAuditLog({
     operator_email: session.profile?.email || 'admin@parkbnb.in',
     action: `SPACE_${params.status.toUpperCase()}`,
     category: 'space',
-    target_id: space.id,
-    target_name: space.title,
+    target_id: params.spaceId,
+    target_name: space?.title || 'Parking Space',
     details: params.rejectionReason || `Staff updated space status to ${params.status}.`,
   });
 

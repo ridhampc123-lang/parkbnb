@@ -1,4 +1,4 @@
-import { getLocalStore } from '@/lib/store/marketplace-store';
+import { repository } from '@/lib/db/supabase-repository';
 import { AdminDashboardClient } from './admin-dashboard-client';
 import { getServerSession } from '@/lib/auth/session';
 import { redirect } from 'next/navigation';
@@ -12,8 +12,7 @@ export default async function AdminDashboardPage() {
     redirect('/admin/login');
   }
 
-  const store = getLocalStore();
-  const metrics = store.getAdminMetrics();
+  const metrics = await repository.getAdminMetrics();
 
   return (
     <div className="p-6 md:p-8">
