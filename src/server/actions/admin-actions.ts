@@ -7,9 +7,10 @@ import { getServerSession } from '@/lib/auth/session';
 import { getLocalStore, UniversalLookupResult } from '@/lib/store/marketplace-store';
 import { repository } from '@/lib/db/supabase-repository';
 import { getSupabaseServerClient } from '@/lib/supabase/server';
+import { getSupabaseServiceRoleClient } from '@/lib/supabase/service-role';
 import { VerificationStatus, PlatformSettings, UserRole } from '@/types/database';
 import { hasPermission, isStaffRole } from '@/lib/auth/rbac';
-import { signSessionToken, verifyPassword } from '@/lib/auth/session-token';
+import { signSessionToken, verifyPassword, hashPassword } from '@/lib/auth/session-token';
 
 // -------------------------------------------------------------
 // DEDICATED ADMIN / STAFF AUTHENTICATION ACTION
@@ -144,7 +145,7 @@ export async function adminLoginAction(prevState: { error?: string } | null, for
       let dbProfile = await repository.getProfileByEmail(email);
       if (!dbProfile && adminClient) {
         const { data: userList } = await adminClient.auth.admin.listUsers();
-        const existingUser = userList?.users?.find(u => u.email?.toLowerCase() === email);
+        const existingUser = userList?.users?.find((u: any) => u.email?.toLowerCase() === email);
         const adminId = existingUser?.id || '518fda95-5693-423b-b63b-9b689eeb31e6';
         const { hash, salt } = hashPassword(password);
         dbProfile = await repository.upsertProfile({

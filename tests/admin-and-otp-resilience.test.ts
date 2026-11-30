@@ -16,7 +16,7 @@ describe('Admin Authentication & Access Control', () => {
 
 describe('Customer OTP Persistence & Phone Resolution', () => {
   const store = getLocalStore();
-  const testPhone = '9876543210';
+  const testPhone = '9123456789';
   const testOtp = '482915';
 
   test('1. OTP hashing and verification work predictably', () => {
@@ -58,12 +58,12 @@ describe('Customer OTP Persistence & Phone Resolution', () => {
     assert.strictEqual(p1.id, 'usr-test-phone-01');
 
     // Lookup with +91 prefix
-    const p2 = store.getProfileByPhone('+919876543210');
+    const p2 = store.getProfileByPhone(`+91${testPhone}`);
     assert.ok(p2, 'Should find profile when queried with +91 prefix');
     assert.strictEqual(p2.id, 'usr-test-phone-01');
 
     // Lookup with spaces and dashes
-    const p3 = store.getProfileByPhone('+91 98765-43210');
+    const p3 = store.getProfileByPhone(`+91 ${testPhone.slice(0, 5)}-${testPhone.slice(5)}`);
     assert.ok(p3, 'Should find profile when queried with formatted phone');
     assert.strictEqual(p3.id, 'usr-test-phone-01');
   });
