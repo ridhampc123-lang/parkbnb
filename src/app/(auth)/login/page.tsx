@@ -87,7 +87,11 @@ export default function LoginPage() {
       }
       setLoading(false);
     } else if (result?.success) {
-      if (result.role === 'admin' || result.role === 'super_admin') {
+      const params = new URLSearchParams(window.location.search);
+      const redirectTarget = params.get('redirect');
+      if (redirectTarget && redirectTarget.startsWith('/')) {
+        window.location.href = redirectTarget;
+      } else if (result.role === 'admin' || result.role === 'super_admin') {
         window.location.href = '/admin';
       } else if (result.role === 'provider') {
         window.location.href = '/host';
@@ -147,7 +151,11 @@ export default function LoginPage() {
     if (result.error) {
       setError(result.error);
     } else if (result.success) {
-      if (result.role === 'admin' || result.role === 'super_admin') {
+      const params = new URLSearchParams(window.location.search);
+      const redirectTarget = params.get('redirect');
+      if (redirectTarget && redirectTarget.startsWith('/')) {
+        window.location.href = redirectTarget;
+      } else if (result.role === 'admin' || result.role === 'super_admin') {
         window.location.href = '/admin';
       } else if (result.role === 'provider') {
         window.location.href = '/host';

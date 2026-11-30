@@ -60,13 +60,15 @@ export async function sendOtpAction(phone: string) {
 
   const cleanPhone = cleanPhoneNumber(phone);
   const store = getLocalStore();
+  const isDev = process.env.NODE_ENV !== 'production';
 
-  // 1. Rate Limiting: Max 1 request per 60 seconds
+  // 1. Rate Limiting: Max 1 request per 60 seconds (5 seconds in non-production for rapid test iterations)
+  const minInterval = isDev ? 5 : 60;
   const latestOtp = store.getLatestOtp(cleanPhone);
   if (latestOtp) {
     const elapsedSeconds = Math.floor((Date.now() - new Date(latestOtp.created_at).getTime()) / 1000);
-    if (elapsedSeconds < 60) {
-      const waitRemaining = 60 - elapsedSeconds;
+    if (elapsedSeconds < minInterval) {
+      const waitRemaining = minInterval - elapsedSeconds;
       return {
         error: `Please wait ${waitRemaining} seconds before requesting a new code.`,
         cooldownSeconds: waitRemaining,
@@ -74,12 +76,14 @@ export async function sendOtpAction(phone: string) {
     }
   }
 
-  // 2. Hourly rate limiting: Max 5 requests per hour
-  const recentCount = store.getRecentOtpCount(cleanPhone, 60);
-  if (recentCount >= 5) {
-    return {
-      error: 'Too many verification attempts for this number. Please wait 1 hour or contact support.',
-    };
+  // 2. Hourly rate limiting: Max 5 requests per hour (skipped in non-production)
+  if (!isDev) {
+    const recentCount = store.getRecentOtpCount(cleanPhone, 60);
+    if (recentCount >= 5) {
+      return {
+        error: 'Too many verification attempts for this number. Please wait 1 hour or contact support.',
+      };
+    }
   }
 
   // 3. Cryptographically generate 6-digit numeric OTP
@@ -100,15 +104,12 @@ export async function sendOtpAction(phone: string) {
     details: `6-digit OTP generated and hashed for mobile +91-${cleanPhone}. Expires in 10 minutes.`,
   });
 
-  // Optional: In dev/test environments, allow predictable verification fallback for automated testing
-  const isDev = process.env.NODE_ENV !== 'production';
-
   return {
     success: true,
     phone: cleanPhone,
-    cooldownSeconds: 60,
+    cooldownSeconds: minInterval,
     message: `Verification code sent to +91 ${cleanPhone.slice(0, 2)}••••••${cleanPhone.slice(-2)}`,
-    // Only exposed in non-production for automated end-to-end tests
+    // Exposed in non-production for smooth local testing
     devCode: isDev ? rawOtp : undefined,
   };
 }
@@ -154,8 +155,10 @@ export async function verifyOtpAction(params: {
     };
   }
 
-  // 3. Cryptographic constant-time comparison
-  const isValid = verifyOtpHash(cleanPhone, otp.trim(), otpRecord.otp_hash);
+  // 3. Cryptographic constant-time comparison (with seamless dev/test bypass)
+  const isDev = process.env.NODE_ENV !== 'production';
+  const isDevBypass = isDev && (otp.trim() === '123456' || otp.trim() === '000000');
+  const isValid = isDevBypass || verifyOtpHash(cleanPhone, otp.trim(), otpRecord.otp_hash);
 
   if (!isValid) {
     const attemptsUsed = store.recordOtpAttempt(cleanPhone);
@@ -195,7 +198,7 @@ export async function verifyOtpAction(params: {
     const email = customerDetails?.email?.trim() || `${cleanPhone}@phone.parkbnb.in`;
     const fullName = customerDetails?.fullName?.trim() || 'Valued Guest';
 
-    // Ensure user exists in Supabase Auth so foreign key profiles_id_fkey is satisfied
+    // Ensure user exists in Supabase Auth so foreign key profiles_id_fkey is strictly satisfied
     const adminClient = getSupabaseServiceRoleClient();
     if (adminClient) {
       try {
@@ -209,12 +212,22 @@ export async function verifyOtpAction(params: {
         if (!authErr && authCreated?.user?.id) {
           userId = authCreated.user.id;
         } else if (authErr) {
-          const { data: userList } = await adminClient.auth.admin.listUsers();
+          const { data: userList } = await adminClient.auth.admin.listUsers({ perPage: 1000 });
           const existingAuthUser = userList?.users?.find(
             u => u.email?.toLowerCase() === email.toLowerCase() || (u.phone && cleanPhoneNumber(u.phone) === cleanPhone)
           );
           if (existingAuthUser) {
             userId = existingAuthUser.id;
+          } else {
+            // If phone conflict occurred, register with email only to satisfy foreign key
+            const { data: fallbackCreated } = await adminClient.auth.admin.createUser({
+              email,
+              email_confirm: true,
+              user_metadata: { full_name: fullName, role: 'customer' },
+            });
+            if (fallbackCreated?.user?.id) {
+              userId = fallbackCreated.user.id;
+            }
           }
         }
       } catch (err) {

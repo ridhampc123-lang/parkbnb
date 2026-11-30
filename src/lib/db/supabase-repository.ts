@@ -133,6 +133,7 @@ export class SupabaseRepository {
 
   async getProfileByPhone(phone: string): Promise<Profile | null> {
     const cleanPhone = phone.replace(/\D/g, '').slice(-10);
+    if (!cleanPhone) return null;
     const config = getSupabaseConfigStatus();
     const supabase = await this.getClient();
     if (supabase) {
@@ -140,13 +141,17 @@ export class SupabaseRepository {
         const { data, error } = await supabase
           .from('profiles')
           .select('*')
-          .eq('phone', cleanPhone)
-          .single();
+          .or(`phone.eq.${cleanPhone},phone.eq.+91${cleanPhone},phone.ilike.%${cleanPhone}`)
+          .limit(1);
 
-        if (!error && data) {
-          const profile = data as Profile;
+        if (!error && data && data.length > 0) {
+          const profile = data[0] as Profile;
           getLocalStore().createProfile(profile);
           return profile;
+        }
+
+        if (!error && data && data.length === 0) {
+          return null;
         }
 
         if (error && error.code === 'PGRST116') {

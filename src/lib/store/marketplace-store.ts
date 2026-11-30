@@ -200,6 +200,7 @@ class MarketplaceStore {
         holds: Array.from(this.holds.entries()),
         bookings: Array.from(this.bookings.entries()),
         credentials: Array.from(this.credentials.entries()),
+        otps: Array.from(this.otps.entries()),
         notifications: Array.from(this.notifications.entries()),
         availabilityBlocks: Array.from(this.availabilityBlocks.entries()),
         refundRecords: Array.from(this.refundRecords.entries()),
@@ -293,6 +294,11 @@ class MarketplaceStore {
       if (Array.isArray(data.credentials)) {
         for (const [k, v] of data.credentials) {
           this.credentials.set(k, v);
+        }
+      }
+      if (Array.isArray(data.otps)) {
+        for (const [k, v] of data.otps) {
+          this.otps.set(k, v);
         }
       }
       if (Array.isArray(data.notifications)) {
@@ -1362,6 +1368,7 @@ class MarketplaceStore {
     const list = this.otps.get(cleanPhone) || [];
     list.unshift(record);
     this.otps.set(cleanPhone, list);
+    this.saveToDisk();
     return record;
   }
 
@@ -1376,6 +1383,7 @@ class MarketplaceStore {
     const list = this.otps.get(cleanPhone) || [];
     if (list.length > 0) {
       list[0].attempts += 1;
+      this.saveToDisk();
       return list[0].attempts;
     }
     return 0;
@@ -1386,6 +1394,7 @@ class MarketplaceStore {
     const list = this.otps.get(cleanPhone) || [];
     if (list.length > 0) {
       list[0].verified_at = new Date().toISOString();
+      this.saveToDisk();
     }
   }
 

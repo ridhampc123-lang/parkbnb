@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "saved_at": "2026-11-30T06:29:42.129Z",
+  "saved_at": "2026-11-30T07:18:35.735Z",
   "profiles": [
     [
       "usr-admin-system-01",
@@ -21,16 +21,31 @@
       "518fda95-5693-423b-b63b-9b689eeb31e6",
       {
         "id": "518fda95-5693-423b-b63b-9b689eeb31e6",
-        "customer_public_id": "PBN-C-FBYKARXU",
         "full_name": "ParkBnB Master Admin",
         "email": "admin@parkbnb.in",
         "phone": "9876543210",
         "phone_verified": true,
         "role": "super_admin",
-        "status": "active",
         "avatar_url": null,
         "created_at": "2026-11-21T15:30:02.099808+00:00",
-        "updated_at": "2026-11-26T02:20:13.24+00:00"
+        "updated_at": "2026-11-26T02:20:13.24+00:00",
+        "customer_public_id": "PBN-C-3DG4MXMB",
+        "phone_verified_at": null,
+        "status": "active",
+        "privacy_settings": {
+          "marketing_emails": false,
+          "in_app_notifications": true
+        },
+        "notification_preferences": {
+          "sms": true,
+          "email": false,
+          "whatsapp": true
+        },
+        "preferred_vehicle_id": null,
+        "last_active_at": "2026-11-26T07:56:44.104163+00:00",
+        "risk_score": 0,
+        "password_hash": "61cf839dbdd2393968cb0037529e0abb259493ef78697e0867227ace93093025f83d26b42c304b370b843c0d60d4b4cdd11392792b6f1decd0324c782b096c53",
+        "password_salt": "9d5ff55a7ff8b76c5ca7a58e9cba2b0c"
       }
     ],
     [
@@ -47,6 +62,22 @@
         "avatar_url": null,
         "created_at": "2026-11-30T05:49:28.703865+00:00",
         "updated_at": "2026-11-30T05:49:28.585+00:00"
+      }
+    ],
+    [
+      "8c8ea401-98f3-4fc1-8a54-1ab483e75ed7",
+      {
+        "id": "8c8ea401-98f3-4fc1-8a54-1ab483e75ed7",
+        "customer_public_id": "PBN-C-PHXCLL78",
+        "full_name": "Rahul Patel",
+        "email": "rahul@gmail.com",
+        "phone": "9874563215",
+        "phone_verified": false,
+        "role": "provider",
+        "status": "active",
+        "avatar_url": null,
+        "created_at": "2026-11-30T07:03:31.529931+00:00",
+        "updated_at": "2026-11-30T07:03:31.046+00:00"
       }
     ]
   ],
@@ -73,6 +104,29 @@
         "created_at": "2026-11-30T05:52:40.589225+00:00",
         "updated_at": "2026-11-30T05:52:40.589225+00:00"
       }
+    ],
+    [
+      "8c8ea401-98f3-4fc1-8a54-1ab483e75ed7",
+      {
+        "id": "8c8ea401-98f3-4fc1-8a54-1ab483e75ed7",
+        "owner_public_id": "PBN-O-BNZUZ8ZP",
+        "provider_type": "individual_residential",
+        "business_name": null,
+        "pan_number": null,
+        "gstin": null,
+        "verification_status": "approved",
+        "verified_at": null,
+        "verified_by": null,
+        "bank_name": null,
+        "bank_account_holder": null,
+        "bank_account_number": null,
+        "bank_ifsc_code": null,
+        "upi_id": null,
+        "payout_preference": "bank_transfer",
+        "commission_rate": 0.15,
+        "created_at": "2026-11-30T07:06:33.177978+00:00",
+        "updated_at": "2026-11-30T07:06:33.177978+00:00"
+      }
     ]
   ],
   "properties": [
@@ -93,6 +147,25 @@
         "latitude": 23.0338,
         "longitude": 72.515,
         "created_at": "2026-11-30T05:52:41.285945+00:00"
+      }
+    ],
+    [
+      "4c15824b-e8e7-4e0e-8212-7dac3b4f171e",
+      {
+        "id": "4c15824b-e8e7-4e0e-8212-7dac3b4f171e",
+        "provider_id": "8c8ea401-98f3-4fc1-8a54-1ab483e75ed7",
+        "title": "Adani tower",
+        "property_type": "apartment_complex",
+        "address_line1": "Tower b",
+        "address_line2": null,
+        "landmark": "Jffjjd",
+        "google_maps_link": "https://www.google.com/maps/search/?api=1&query=23.0338,72.515",
+        "area": "I I M",
+        "city": "Ahmedabad",
+        "postal_code": "380015",
+        "latitude": 23.0338,
+        "longitude": 72.515,
+        "created_at": "2026-11-30T07:06:33.84798+00:00"
       }
     ]
   ],
@@ -167,6 +240,70 @@
           }
         ]
       }
+    ],
+    [
+      "9eda6342-b1a1-4405-8096-81b750accff4",
+      {
+        "id": "9eda6342-b1a1-4405-8096-81b750accff4",
+        "property_id": "4c15824b-e8e7-4e0e-8212-7dac3b4f171e",
+        "provider_id": "8c8ea401-98f3-4fc1-8a54-1ab483e75ed7",
+        "identifier": "Slot 22",
+        "title": "Covered Basement Parking Bay",
+        "description": "Covered and secure parking space in I I M, Ahmedabad.",
+        "parking_type": "covered",
+        "hourly_rate": 55,
+        "daily_rate": null,
+        "monthly_rate": null,
+        "min_duration_hours": 1,
+        "max_duration_hours": 720,
+        "access_instructions": "Gu khkbv",
+        "security_features": [
+          "cctv",
+          "gated_security",
+          "elevator"
+        ],
+        "has_ev_charging": true,
+        "height_limit_meters": 2.5,
+        "status": "submitted",
+        "is_active": false,
+        "created_at": "2026-11-30T07:06:34.455203+00:00",
+        "updated_at": "2026-11-30T07:06:34.455203+00:00",
+        "vehicle_types": [
+          "car_sedan",
+          "car_suv",
+          "car_hatchback"
+        ],
+        "space_public_id": "PBN-S-KDLHMETB",
+        "owner_public_id": "PBN-O-BNZUZ8ZP",
+        "google_maps_link": "https://www.google.com/maps/search/?api=1&query=23.0338,72.515",
+        "landmark": "Jffjjd",
+        "property": {
+          "id": "4c15824b-e8e7-4e0e-8212-7dac3b4f171e",
+          "area": "I I M",
+          "city": "Ahmedabad",
+          "title": "Adani tower",
+          "landmark": "Jffjjd",
+          "latitude": 23.0338,
+          "longitude": 72.515,
+          "created_at": "2026-11-30T07:06:33.84798+00:00",
+          "postal_code": "380015",
+          "provider_id": "8c8ea401-98f3-4fc1-8a54-1ab483e75ed7",
+          "address_line1": "Tower b",
+          "address_line2": null,
+          "property_type": "apartment_complex",
+          "google_maps_link": "https://www.google.com/maps/search/?api=1&query=23.0338,72.515"
+        },
+        "photos": [
+          {
+            "id": "a2144102-2007-4995-ba64-eed461d6a90d",
+            "space_id": "9eda6342-b1a1-4405-8096-81b750accff4",
+            "created_at": "2026-11-30T07:06:35.092488+00:00",
+            "is_primary": true,
+            "storage_path": "https://images.unsplash.com/photo-1506521781263-d8422e82f27a?auto=format&fit=crop&w=800&q=80",
+            "display_order": 0
+          }
+        ]
+      }
     ]
   ],
   "vehicles": [
@@ -234,7 +371,28 @@
   "ledger": [],
   "reviews": [],
   "tickets": [],
-  "auditLogs": [],
+  "auditLogs": [
+    {
+      "id": "aud-r3jlfr2",
+      "timestamp": "2026-11-30T07:18:32.736Z",
+      "operator_email": "admin@parkbnb.in",
+      "action": "STAFF_LOGIN_SUCCESS",
+      "category": "auth",
+      "target_id": "518fda95-5693-423b-b63b-9b689eeb31e6",
+      "target_name": "ParkBnB Master Admin",
+      "details": "Staff member logged in with role: super_admin"
+    },
+    {
+      "id": "aud-rgik5mg",
+      "timestamp": "2026-11-30T07:07:24.283Z",
+      "operator_email": "admin@parkbnb.in",
+      "action": "STAFF_LOGIN_SUCCESS",
+      "category": "auth",
+      "target_id": "usr-admin-system-01",
+      "target_name": "ParkBnB Administrator",
+      "details": "Staff member authenticated with role: super_admin"
+    }
+  ],
   "customerDataAccessLogs": [],
   "settings": {
     "platformCommissionRate": 0.15,
