@@ -403,9 +403,12 @@ export async function verifySpaceAction(params: {
   }
 
   const space = await repository.getSpaceById(params.spaceId) || getLocalStore().getSpaceById(params.spaceId);
+  if (!space) {
+    return { error: 'Space not found.' };
+  }
 
   try {
-    await repository.updateParkingSpace(params.spaceId, {
+    await repository.updateParkingSpace(space.id, {
       status: params.status,
       is_active: params.status === 'approved',
     });
@@ -415,7 +418,7 @@ export async function verifySpaceAction(params: {
   }
 
   const store = getLocalStore();
-  store.updateSpace(params.spaceId, {
+  store.updateSpace(space.id, {
     status: params.status,
     is_active: params.status === 'approved',
   });
@@ -424,7 +427,7 @@ export async function verifySpaceAction(params: {
     operator_email: session.profile?.email || 'admin@parkbnb.in',
     action: `SPACE_${params.status.toUpperCase()}`,
     category: 'space',
-    target_id: params.spaceId,
+    target_id: space.id,
     target_name: space?.title || 'Parking Space',
     details: params.rejectionReason || `Staff updated space status to ${params.status}.`,
   });
@@ -434,8 +437,12 @@ export async function verifySpaceAction(params: {
   revalidatePath('/admin');
   revalidatePath('/search');
   revalidatePath('/host/spaces');
+  revalidatePath('/host');
+  revalidatePath('/');
+  revalidatePath(`/parking/${space.id}`);
+  revalidatePath(`/host/spaces/${space.id}`);
 
-  return { success: true };
+  return { success: true, status: params.status, is_active: params.status === 'approved' };
 }
 
 export async function toggleSpaceActiveAction(spaceId: string) {
@@ -444,36 +451,51 @@ export async function toggleSpaceActiveAction(spaceId: string) {
     return { error: 'Forbidden: Space operational management authorization required.' };
   }
 
-  const store = getLocalStore();
-  const space = store.getSpaceById(spaceId);
+  const space = await repository.getSpaceById(spaceId) || getLocalStore().getSpaceById(spaceId);
   if (!space) {
     return { error: 'Space not found.' };
   }
 
   const newActive = !space.is_active;
-  store.updateSpace(spaceId, { is_active: newActive });
+  // If activating a space that was previously submitted or pending, approve it so it becomes live immediately!
+  const newStatus = newActive && space.status === 'submitted' ? 'approved' : space.status;
 
   try {
-    await repository.updateParkingSpace(spaceId, { is_active: newActive });
+    await repository.updateParkingSpace(space.id, {
+      is_active: newActive,
+      status: newStatus,
+    });
   } catch (err: any) {
-    console.warn('[Admin] Failed to toggle space active in database:', err.message);
+    console.error('[Admin] Failed to toggle space active in database:', err);
+    return { error: `Failed to update space in database: ${err.message}` };
   }
 
-  store.recordAuditLog({
+  const store = getLocalStore();
+  store.updateSpace(space.id, {
+    is_active: newActive,
+    status: newStatus,
+  });
+
+  await repository.recordAuditLog({
     operator_email: session.profile?.email || 'admin@parkbnb.in',
     action: newActive ? 'SPACE_ACTIVATED' : 'SPACE_SUSPENDED',
     category: 'space',
     target_id: space.id,
     target_name: space.title,
-    details: `Staff toggled listing active status to ${newActive}.`,
+    details: `Staff toggled listing active status to ${newActive} (status: ${newStatus}).`,
   });
 
   revalidatePath('/admin/listings');
+  revalidatePath('/admin/verifications');
   revalidatePath('/admin');
   revalidatePath('/search');
   revalidatePath('/host/spaces');
+  revalidatePath('/host');
+  revalidatePath('/');
+  revalidatePath(`/parking/${space.id}`);
+  revalidatePath(`/host/spaces/${space.id}`);
 
-  return { success: true, is_active: newActive };
+  return { success: true, is_active: newActive, status: newStatus };
 }
 
 export async function updateSpacePricingAction(params: {
@@ -487,30 +509,39 @@ export async function updateSpacePricingAction(params: {
     return { error: 'Forbidden: Pricing modification authorization required.' };
   }
 
-  const store = getLocalStore();
-  const updated = store.updateSpacePricing({
-    ...params,
-    operatorEmail: session.profile?.email || 'admin@parkbnb.in',
-  });
+  const space = await repository.getSpaceById(params.spaceId) || getLocalStore().getSpaceById(params.spaceId);
+  if (!space) {
+    return { error: 'Space not found.' };
+  }
 
   try {
-    await repository.updateParkingSpace(params.spaceId, {
+    await repository.updateParkingSpace(space.id, {
       hourly_rate: Number(params.hourlyRate),
       daily_rate: params.dailyRate ? Number(params.dailyRate) : null,
       monthly_rate: params.monthlyRate ? Number(params.monthlyRate) : null,
     });
   } catch (err: any) {
-    console.warn('[Admin] Failed to update space pricing in database:', err.message);
+    console.error('[Admin] Failed to update space pricing in database:', err);
+    return { error: `Failed to update pricing in database: ${err.message}` };
   }
 
-  if (!updated) {
-    return { error: 'Space not found.' };
-  }
+  const store = getLocalStore();
+  store.updateSpacePricing({
+    spaceId: space.id,
+    hourlyRate: Number(params.hourlyRate),
+    dailyRate: params.dailyRate ? Number(params.dailyRate) : null,
+    monthlyRate: params.monthlyRate ? Number(params.monthlyRate) : null,
+    operatorEmail: session.profile?.email || 'admin@parkbnb.in',
+  });
 
   revalidatePath('/admin/listings');
   revalidatePath('/admin');
   revalidatePath('/search');
-  revalidatePath('/parking/[slug]');
+  revalidatePath('/host/spaces');
+  revalidatePath('/host');
+  revalidatePath('/');
+  revalidatePath(`/parking/${space.id}`);
+  revalidatePath(`/host/spaces/${space.id}`);
 
   return { success: true };
 }

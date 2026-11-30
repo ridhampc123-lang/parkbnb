@@ -36,8 +36,8 @@ export default async function AdminLayout({
           role: session.role,
         }}
         metrics={{
-          pendingVerifications: metrics.pendingOwnerVerification,
-          openDisputes: metrics.openDisputes,
+          pendingVerifications: metrics.pendingOwnerVerification || 0,
+          openDisputes: metrics.openDisputes || 0,
         }}
         isDbConfigured={dbStatus.isConfigured}
         maintenanceMode={settings.emergencyMaintenanceMode}

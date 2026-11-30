@@ -25,34 +25,8 @@ import {
   Lock,
 } from 'lucide-react';
 import { exportAdminReportAction } from '@/server/actions/admin-actions';
-
-interface DashboardMetrics {
-  totalCustomers: number;
-  activeCustomers: number;
-  suspendedCustomers: number;
-  totalParkingOwners: number;
-  verifiedOwners: number;
-  pendingOwnerVerification: number;
-  rejectedOwners: number;
-  totalListings: number;
-  activeListings: number;
-  pendingListings: number;
-  rejectedListings: number;
-  availableParkingSpaces: number;
-  totalBookings: number;
-  upcomingBookings: number;
-  activeBookings: number;
-  completedBookings: number;
-  cancelledBookings: number;
-  paymentTotals: number;
-  platformRevenue: number;
-  ownerPayableBalance: number;
-  pendingPayouts: number;
-  refundRequests: number;
-  supportTickets: number;
-  openDisputes: number;
-  maintenanceMode: boolean;
-}
+import { DashboardMetrics } from '@/types/database';
+export type { DashboardMetrics };
 
 export function AdminDashboardClient({
   initialMetrics,

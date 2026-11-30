@@ -33,7 +33,12 @@ export function ListingsClient({ initialSpaces }: { initialSpaces: ParkingSpace[
   async function handleToggleActive(id: string) {
     const result = await toggleSpaceActiveAction(id);
     if (result.success) {
-      setSpaces(prev => prev.map(s => s.id === id ? { ...s, is_active: result.is_active } : s));
+      setSpaces(prev => prev.map(s => s.id === id ? {
+        ...s,
+        is_active: result.is_active,
+        status: (result as any).status || (result.is_active ? 'approved' : s.status)
+      } : s));
+      setFeedback(`Space status updated: ${result.is_active ? 'Approved & Live' : 'Suspended'}.`);
     } else {
       alert(result.error || 'Action failed');
     }
@@ -264,7 +269,7 @@ export function ListingsClient({ initialSpaces }: { initialSpaces: ParkingSpace[
                   }`}
                 >
                   <Power className="w-3 h-3" />
-                  <span>{space.is_active ? 'Suspend Listing' : 'Activate Live'}</span>
+                  <span>{space.is_active ? 'Suspend Listing' : (space.status === 'submitted' ? 'Approve & Go Live' : 'Activate Live')}</span>
                 </button>
               </div>
             </div>

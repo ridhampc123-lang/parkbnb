@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "saved_at": "2026-11-29T08:49:33.883Z",
+  "saved_at": "2026-11-30T05:43:11.244Z",
   "profiles": [
     [
       "usr-admin-system-01",
@@ -15,111 +15,6 @@
         "status": "active",
         "created_at": "2026-11-29T07:04:21.209Z",
         "updated_at": "2026-11-29T07:04:21.226Z"
-      }
-    ],
-    [
-      "usr-host-ahmedabad-01",
-      {
-        "id": "usr-host-ahmedabad-01",
-        "customer_public_id": "PBN-C-HST001",
-        "full_name": "Rajesh Patel",
-        "email": "rajesh.patel@example.com",
-        "phone": "9825012345",
-        "phone_verified": true,
-        "role": "provider",
-        "status": "active",
-        "created_at": "2026-10-30T07:04:21.450Z",
-        "updated_at": "2026-11-29T07:04:21.450Z"
-      }
-    ],
-    [
-      "usr-host-ahmedabad-02",
-      {
-        "id": "usr-host-ahmedabad-02",
-        "customer_public_id": "PBN-C-HST002",
-        "full_name": "Vikram Shah",
-        "email": "management@timessquare-ahmedabad.com",
-        "phone": "9879511223",
-        "phone_verified": true,
-        "role": "provider",
-        "status": "active",
-        "created_at": "2026-11-04T07:04:21.450Z",
-        "updated_at": "2026-11-29T07:04:21.450Z"
-      }
-    ],
-    [
-      "usr-host-mumbai-01",
-      {
-        "id": "usr-host-mumbai-01",
-        "customer_public_id": "PBN-C-MUM001",
-        "full_name": "Aditya Singhania",
-        "email": "aditya.singhania@bkc-parking.in",
-        "phone": "9820011223",
-        "phone_verified": true,
-        "role": "provider",
-        "status": "active",
-        "created_at": "2026-10-20T07:04:21.451Z",
-        "updated_at": "2026-11-29T07:04:21.451Z"
-      }
-    ],
-    [
-      "usr-host-delhi-01",
-      {
-        "id": "usr-host-delhi-01",
-        "customer_public_id": "PBN-C-DEL001",
-        "full_name": "Rohit Mehra",
-        "email": "rohit.mehra@cybercity-dlf.in",
-        "phone": "9811099887",
-        "phone_verified": true,
-        "role": "provider",
-        "status": "active",
-        "created_at": "2026-10-25T07:04:21.451Z",
-        "updated_at": "2026-11-29T07:04:21.451Z"
-      }
-    ],
-    [
-      "usr-host-blr-01",
-      {
-        "id": "usr-host-blr-01",
-        "customer_public_id": "PBN-C-BLR001",
-        "full_name": "Suresh Narayanan",
-        "email": "suresh.n@koramangala-parking.com",
-        "phone": "9845012399",
-        "phone_verified": true,
-        "role": "provider",
-        "status": "active",
-        "created_at": "2026-10-30T07:04:21.451Z",
-        "updated_at": "2026-11-29T07:04:21.451Z"
-      }
-    ],
-    [
-      "usr-host-pune-01",
-      {
-        "id": "usr-host-pune-01",
-        "customer_public_id": "PBN-C-PUN001",
-        "full_name": "Nitin Deshmukh",
-        "email": "nitin.d@hinjewadi-parking.in",
-        "phone": "9890123456",
-        "phone_verified": true,
-        "role": "provider",
-        "status": "active",
-        "created_at": "2026-11-01T07:04:21.451Z",
-        "updated_at": "2026-11-29T07:04:21.451Z"
-      }
-    ],
-    [
-      "usr-host-hyd-01",
-      {
-        "id": "usr-host-hyd-01",
-        "customer_public_id": "PBN-C-HYD001",
-        "full_name": "Venkat Reddy",
-        "email": "venkat.reddy@cyberabad-parking.com",
-        "phone": "9849011224",
-        "phone_verified": true,
-        "role": "provider",
-        "status": "active",
-        "created_at": "2026-11-03T07:04:21.451Z",
-        "updated_at": "2026-11-29T07:04:21.451Z"
       }
     ],
     [
@@ -1732,148 +1627,152 @@
         "created_at": "2026-11-29T08:33:59.460Z",
         "updated_at": "2026-11-29T08:33:59.460Z"
       }
-    ]
-  ],
-  "providerProfiles": [
+    ],
+    [
+      "f3350ed7-45d7-41a8-932b-286e739385f4",
+      {
+        "id": "f3350ed7-45d7-41a8-932b-286e739385f4",
+        "customer_public_id": "PBN-C-NF9WYWGH",
+        "full_name": "Valued Guest",
+        "email": null,
+        "phone": "8521478965",
+        "phone_verified": true,
+        "role": "customer",
+        "status": "active",
+        "privacy_settings": {
+          "marketing_emails": false,
+          "in_app_notifications": true
+        },
+        "created_at": "2026-11-26T03:07:07.000Z",
+        "updated_at": "2026-11-29T09:14:38.490Z"
+      }
+    ],
+    [
+      "888889e6-d1ae-4141-ac16-1ed2c18e9794",
+      {
+        "id": "888889e6-d1ae-4141-ac16-1ed2c18e9794",
+        "customer_public_id": "PBN-C-D9Y7T49G",
+        "full_name": "owner",
+        "email": null,
+        "phone": "9874563215",
+        "phone_verified": true,
+        "role": "provider",
+        "status": "active",
+        "privacy_settings": {
+          "marketing_emails": false,
+          "in_app_notifications": true
+        },
+        "created_at": "2026-11-26T02:55:59.000Z",
+        "updated_at": "2026-11-30T05:34:11.333Z"
+      }
+    ],
     [
       "usr-host-ahmedabad-01",
       {
         "id": "usr-host-ahmedabad-01",
-        "owner_public_id": "PBN-O-HST001",
-        "provider_type": "individual_residential",
-        "business_name": "Shivalik Heights Parking Allotment",
-        "verification_status": "approved",
-        "verified_at": "2026-11-01T07:04:21.450Z",
-        "verified_by": "usr-admin-system-01",
-        "bank_account_holder": "Rajesh Patel",
-        "bank_account_number": "123456789012",
-        "bank_ifsc_code": "HDFC0001234",
-        "upi_id": "rajesh.patel@okhdfcbank",
-        "commission_rate": 0.15,
-        "created_at": "2026-10-30T07:04:21.450Z",
-        "updated_at": "2026-11-29T07:04:21.450Z"
+        "customer_public_id": "PBN-C-HST001",
+        "full_name": "Rajesh Patel",
+        "email": "rajesh.patel@example.com",
+        "phone": "9825012345",
+        "phone_verified": true,
+        "role": "provider",
+        "status": "active",
+        "created_at": "2026-10-30T09:01:13.944Z",
+        "updated_at": "2026-11-29T09:01:13.944Z"
       }
     ],
     [
       "usr-host-ahmedabad-02",
       {
         "id": "usr-host-ahmedabad-02",
-        "owner_public_id": "PBN-O-HST002",
-        "provider_type": "commercial_operator",
-        "business_name": "Times Square Commercial Precinct LLP",
-        "pan_number": "AABCT1234E",
-        "gstin": "24AABCT1234E1Z5",
-        "verification_status": "approved",
-        "verified_at": "2026-11-09T07:04:21.450Z",
-        "verified_by": "usr-admin-system-01",
-        "bank_account_holder": "Times Square Commercial Precinct LLP",
-        "bank_account_number": "987654321098",
-        "bank_ifsc_code": "ICIC0000102",
-        "upi_id": "timessquare@icici",
-        "commission_rate": 0.12,
-        "created_at": "2026-11-04T07:04:21.450Z",
-        "updated_at": "2026-11-29T07:04:21.450Z"
+        "customer_public_id": "PBN-C-HST002",
+        "full_name": "Vikram Shah",
+        "email": "management@timessquare-ahmedabad.com",
+        "phone": "9879511223",
+        "phone_verified": true,
+        "role": "provider",
+        "status": "active",
+        "created_at": "2026-11-04T09:01:13.944Z",
+        "updated_at": "2026-11-29T09:01:13.944Z"
       }
     ],
     [
       "usr-host-mumbai-01",
       {
         "id": "usr-host-mumbai-01",
-        "owner_public_id": "PBN-O-MUM001",
-        "provider_type": "commercial_operator",
-        "business_name": "BKC Financial Center Parking Towers",
-        "pan_number": "AAACS9876K",
-        "gstin": "27AAACS9876K1Z9",
-        "verification_status": "approved",
-        "verified_at": "2026-10-25T07:04:21.451Z",
-        "verified_by": "usr-admin-system-01",
-        "bank_account_holder": "BKC Financial Center Parking Towers",
-        "bank_account_number": "50200012345678",
-        "bank_ifsc_code": "HDFC0000060",
-        "upi_id": "bkc.parking@hdfcbank",
-        "commission_rate": 0.12,
-        "created_at": "2026-10-20T07:04:21.451Z",
-        "updated_at": "2026-11-29T07:04:21.451Z"
+        "customer_public_id": "PBN-C-MUM001",
+        "full_name": "Aditya Singhania",
+        "email": "aditya.singhania@bkc-parking.in",
+        "phone": "9820011223",
+        "phone_verified": true,
+        "role": "provider",
+        "status": "active",
+        "created_at": "2026-10-20T09:01:13.944Z",
+        "updated_at": "2026-11-29T09:01:13.944Z"
       }
     ],
     [
       "usr-host-delhi-01",
       {
         "id": "usr-host-delhi-01",
-        "owner_public_id": "PBN-O-DEL001",
-        "provider_type": "commercial_operator",
-        "business_name": "Cyber City Mobility Services",
-        "pan_number": "AABCM6543R",
-        "gstin": "07AABCM6543R1Z2",
-        "verification_status": "approved",
-        "verified_at": "2026-10-30T07:04:21.451Z",
-        "verified_by": "usr-admin-system-01",
-        "bank_account_holder": "Cyber City Mobility Services",
-        "bank_account_number": "002105001234",
-        "bank_ifsc_code": "ICIC0000021",
-        "upi_id": "cybercity.parking@icici",
-        "commission_rate": 0.15,
-        "created_at": "2026-10-25T07:04:21.451Z",
-        "updated_at": "2026-11-29T07:04:21.451Z"
+        "customer_public_id": "PBN-C-DEL001",
+        "full_name": "Rohit Mehra",
+        "email": "rohit.mehra@cybercity-dlf.in",
+        "phone": "9811099887",
+        "phone_verified": true,
+        "role": "provider",
+        "status": "active",
+        "created_at": "2026-10-25T09:01:13.944Z",
+        "updated_at": "2026-11-29T09:01:13.944Z"
       }
     ],
     [
       "usr-host-blr-01",
       {
         "id": "usr-host-blr-01",
-        "owner_public_id": "PBN-O-BLR001",
-        "provider_type": "individual_residential",
-        "business_name": "Koramangala Gated Stilt Parking",
-        "verification_status": "approved",
-        "verified_at": "2026-11-04T07:04:21.451Z",
-        "verified_by": "usr-admin-system-01",
-        "bank_account_holder": "Suresh Narayanan",
-        "bank_account_number": "600123456789",
-        "bank_ifsc_code": "SBIN0001234",
-        "upi_id": "suresh.n@oksbi",
-        "commission_rate": 0.15,
-        "created_at": "2026-10-30T07:04:21.451Z",
-        "updated_at": "2026-11-29T07:04:21.451Z"
+        "customer_public_id": "PBN-C-BLR001",
+        "full_name": "Suresh Narayanan",
+        "email": "suresh.n@koramangala-parking.com",
+        "phone": "9845012399",
+        "phone_verified": true,
+        "role": "provider",
+        "status": "active",
+        "created_at": "2026-10-30T09:01:13.944Z",
+        "updated_at": "2026-11-29T09:01:13.944Z"
       }
     ],
     [
       "usr-host-pune-01",
       {
         "id": "usr-host-pune-01",
-        "owner_public_id": "PBN-O-PUN001",
-        "provider_type": "commercial_operator",
-        "business_name": "Hinjewadi Tech Corridor Parking",
-        "verification_status": "approved",
-        "verified_at": "2026-11-09T07:04:21.451Z",
-        "verified_by": "usr-admin-system-01",
-        "bank_account_holder": "Nitin Deshmukh",
-        "bank_account_number": "112233445566",
-        "bank_ifsc_code": "BARB0HINJEW",
-        "upi_id": "nitin.d@barodampay",
-        "commission_rate": 0.15,
-        "created_at": "2026-11-01T07:04:21.451Z",
-        "updated_at": "2026-11-29T07:04:21.451Z"
+        "customer_public_id": "PBN-C-PUN001",
+        "full_name": "Nitin Deshmukh",
+        "email": "nitin.d@hinjewadi-parking.in",
+        "phone": "9890123456",
+        "phone_verified": true,
+        "role": "provider",
+        "status": "active",
+        "created_at": "2026-11-01T09:01:13.944Z",
+        "updated_at": "2026-11-29T09:01:13.944Z"
       }
     ],
     [
       "usr-host-hyd-01",
       {
         "id": "usr-host-hyd-01",
-        "owner_public_id": "PBN-O-HYD001",
-        "provider_type": "commercial_operator",
-        "business_name": "HITEC City Smart Park Services",
-        "verification_status": "approved",
-        "verified_at": "2026-11-07T07:04:21.451Z",
-        "verified_by": "usr-admin-system-01",
-        "bank_account_holder": "HITEC City Smart Park Services",
-        "bank_account_number": "998877665544",
-        "bank_ifsc_code": "ANDB0000123",
-        "upi_id": "hitecpark@unionbank",
-        "commission_rate": 0.14,
-        "created_at": "2026-11-03T07:04:21.451Z",
-        "updated_at": "2026-11-29T07:04:21.451Z"
+        "customer_public_id": "PBN-C-HYD001",
+        "full_name": "Venkat Reddy",
+        "email": "venkat.reddy@cyberabad-parking.com",
+        "phone": "9849011224",
+        "phone_verified": true,
+        "role": "provider",
+        "status": "active",
+        "created_at": "2026-11-03T09:01:13.944Z",
+        "updated_at": "2026-11-29T09:01:13.944Z"
       }
-    ],
+    ]
+  ],
+  "providerProfiles": [
     [
       "usr-provider-concurrency-test",
       {
@@ -2010,7 +1909,7 @@
       "ecf27dd6-5aa5-41df-a037-6dc73e39f19a",
       {
         "id": "ecf27dd6-5aa5-41df-a037-6dc73e39f19a",
-        "owner_public_id": "PBN-O-JY62ZD8U",
+        "owner_public_id": "PBN-O-TESTLIVE1",
         "provider_type": "individual_residential",
         "business_name": null,
         "pan_number": null,
@@ -2548,163 +2447,171 @@
         "created_at": "2026-11-29T08:33:58.921Z",
         "updated_at": "2026-11-29T08:33:58.929Z"
       }
+    ],
+    [
+      "44ebc75f-0b03-4d54-b3ea-e5c1935e92e2",
+      {
+        "id": "44ebc75f-0b03-4d54-b3ea-e5c1935e92e2",
+        "owner_public_id": "PBN-O-DG7QK839",
+        "provider_type": "individual_residential",
+        "business_name": null,
+        "pan_number": null,
+        "gstin": null,
+        "verification_status": "approved",
+        "verified_at": null,
+        "verified_by": null,
+        "bank_name": null,
+        "bank_account_holder": null,
+        "bank_account_number": null,
+        "bank_ifsc_code": null,
+        "upi_id": null,
+        "payout_preference": "bank_transfer",
+        "commission_rate": 0.15,
+        "created_at": "2026-11-29T07:59:03.284474+00:00",
+        "updated_at": "2026-11-29T07:59:03.284474+00:00"
+      }
+    ],
+    [
+      "usr-host-ahmedabad-01",
+      {
+        "id": "usr-host-ahmedabad-01",
+        "owner_public_id": "PBN-O-HST001",
+        "provider_type": "individual_residential",
+        "business_name": "Shivalik Heights Parking Allotment",
+        "verification_status": "approved",
+        "verified_at": "2026-11-01T09:01:13.944Z",
+        "verified_by": "usr-admin-system-01",
+        "bank_account_holder": "Rajesh Patel",
+        "bank_account_number": "123456789012",
+        "bank_ifsc_code": "HDFC0001234",
+        "upi_id": "rajesh.patel@okhdfcbank",
+        "commission_rate": 0.15,
+        "created_at": "2026-10-30T09:01:13.944Z",
+        "updated_at": "2026-11-29T09:01:13.944Z"
+      }
+    ],
+    [
+      "usr-host-ahmedabad-02",
+      {
+        "id": "usr-host-ahmedabad-02",
+        "owner_public_id": "PBN-O-HST002",
+        "provider_type": "commercial_operator",
+        "business_name": "Times Square Commercial Precinct LLP",
+        "pan_number": "AABCT1234E",
+        "gstin": "24AABCT1234E1Z5",
+        "verification_status": "approved",
+        "verified_at": "2026-11-09T09:01:13.944Z",
+        "verified_by": "usr-admin-system-01",
+        "bank_account_holder": "Times Square Commercial Precinct LLP",
+        "bank_account_number": "987654321098",
+        "bank_ifsc_code": "ICIC0000102",
+        "upi_id": "timessquare@icici",
+        "commission_rate": 0.12,
+        "created_at": "2026-11-04T09:01:13.944Z",
+        "updated_at": "2026-11-29T09:01:13.944Z"
+      }
+    ],
+    [
+      "usr-host-mumbai-01",
+      {
+        "id": "usr-host-mumbai-01",
+        "owner_public_id": "PBN-O-MUM001",
+        "provider_type": "commercial_operator",
+        "business_name": "BKC Financial Center Parking Towers",
+        "pan_number": "AAACS9876K",
+        "gstin": "27AAACS9876K1Z9",
+        "verification_status": "approved",
+        "verified_at": "2026-10-25T09:01:13.944Z",
+        "verified_by": "usr-admin-system-01",
+        "bank_account_holder": "BKC Financial Center Parking Towers",
+        "bank_account_number": "50200012345678",
+        "bank_ifsc_code": "HDFC0000060",
+        "upi_id": "bkc.parking@hdfcbank",
+        "commission_rate": 0.12,
+        "created_at": "2026-10-20T09:01:13.944Z",
+        "updated_at": "2026-11-29T09:01:13.944Z"
+      }
+    ],
+    [
+      "usr-host-delhi-01",
+      {
+        "id": "usr-host-delhi-01",
+        "owner_public_id": "PBN-O-DEL001",
+        "provider_type": "commercial_operator",
+        "business_name": "Cyber City Mobility Services",
+        "pan_number": "AABCM6543R",
+        "gstin": "07AABCM6543R1Z2",
+        "verification_status": "approved",
+        "verified_at": "2026-10-30T09:01:13.944Z",
+        "verified_by": "usr-admin-system-01",
+        "bank_account_holder": "Cyber City Mobility Services",
+        "bank_account_number": "002105001234",
+        "bank_ifsc_code": "ICIC0000021",
+        "upi_id": "cybercity.parking@icici",
+        "commission_rate": 0.15,
+        "created_at": "2026-10-25T09:01:13.944Z",
+        "updated_at": "2026-11-29T09:01:13.944Z"
+      }
+    ],
+    [
+      "usr-host-blr-01",
+      {
+        "id": "usr-host-blr-01",
+        "owner_public_id": "PBN-O-BLR001",
+        "provider_type": "individual_residential",
+        "business_name": "Koramangala Gated Stilt Parking",
+        "verification_status": "approved",
+        "verified_at": "2026-11-04T09:01:13.944Z",
+        "verified_by": "usr-admin-system-01",
+        "bank_account_holder": "Suresh Narayanan",
+        "bank_account_number": "600123456789",
+        "bank_ifsc_code": "SBIN0001234",
+        "upi_id": "suresh.n@oksbi",
+        "commission_rate": 0.15,
+        "created_at": "2026-10-30T09:01:13.944Z",
+        "updated_at": "2026-11-29T09:01:13.944Z"
+      }
+    ],
+    [
+      "usr-host-pune-01",
+      {
+        "id": "usr-host-pune-01",
+        "owner_public_id": "PBN-O-PUN001",
+        "provider_type": "commercial_operator",
+        "business_name": "Hinjewadi Tech Corridor Parking",
+        "verification_status": "approved",
+        "verified_at": "2026-11-09T09:01:13.944Z",
+        "verified_by": "usr-admin-system-01",
+        "bank_account_holder": "Nitin Deshmukh",
+        "bank_account_number": "112233445566",
+        "bank_ifsc_code": "BARB0HINJEW",
+        "upi_id": "nitin.d@barodampay",
+        "commission_rate": 0.15,
+        "created_at": "2026-11-01T09:01:13.944Z",
+        "updated_at": "2026-11-29T09:01:13.944Z"
+      }
+    ],
+    [
+      "usr-host-hyd-01",
+      {
+        "id": "usr-host-hyd-01",
+        "owner_public_id": "PBN-O-HYD001",
+        "provider_type": "commercial_operator",
+        "business_name": "HITEC City Smart Park Services",
+        "verification_status": "approved",
+        "verified_at": "2026-11-07T09:01:13.944Z",
+        "verified_by": "usr-admin-system-01",
+        "bank_account_holder": "HITEC City Smart Park Services",
+        "bank_account_number": "998877665544",
+        "bank_ifsc_code": "ANDB0000123",
+        "upi_id": "hitecpark@unionbank",
+        "commission_rate": 0.14,
+        "created_at": "2026-11-03T09:01:13.944Z",
+        "updated_at": "2026-11-29T09:01:13.944Z"
+      }
     ]
   ],
   "properties": [
-    [
-      "prop-prahladnagar-01",
-      {
-        "id": "prop-prahladnagar-01",
-        "provider_id": "usr-host-ahmedabad-01",
-        "title": "Shivalik Business Hub & Residences",
-        "property_type": "apartment_complex",
-        "address_line1": "B-Wing, Opp. Prahlad Nagar Garden",
-        "address_line2": "Prahlad Nagar Road",
-        "landmark": "Near Prahlad Nagar Garden Gate 2",
-        "area": "Prahlad Nagar",
-        "city": "Ahmedabad",
-        "postal_code": "380015",
-        "latitude": 23.0124,
-        "longitude": 72.5085,
-        "created_at": "2026-10-30T07:04:21.450Z"
-      }
-    ],
-    [
-      "prop-sbr-02",
-      {
-        "id": "prop-sbr-02",
-        "provider_id": "usr-host-ahmedabad-02",
-        "title": "Times Square Commercial Precinct",
-        "property_type": "commercial_lot",
-        "address_line1": "Near Sindhu Bhavan Marg",
-        "landmark": "Next to Taj Skyline",
-        "area": "Sindhu Bhavan Road / Bodakdev",
-        "city": "Ahmedabad",
-        "postal_code": "380054",
-        "latitude": 23.045,
-        "longitude": 72.508,
-        "created_at": "2026-11-04T07:04:21.451Z"
-      }
-    ],
-    [
-      "prop-mumbai-bkc-01",
-      {
-        "id": "prop-mumbai-bkc-01",
-        "provider_id": "usr-host-mumbai-01",
-        "title": "One BKC Commercial Tower",
-        "property_type": "commercial_lot",
-        "address_line1": "G Block, Bandra Kurla Complex",
-        "landmark": "Near MCA Club & US Consulate",
-        "area": "Bandra Kurla Complex (BKC)",
-        "city": "Mumbai",
-        "postal_code": "400051",
-        "latitude": 19.0657,
-        "longitude": 72.8687,
-        "created_at": "2026-10-20T07:04:21.451Z"
-      }
-    ],
-    [
-      "prop-delhi-cybercity-01",
-      {
-        "id": "prop-delhi-cybercity-01",
-        "provider_id": "usr-host-delhi-01",
-        "title": "DLF Cyber City Tower 10",
-        "property_type": "commercial_lot",
-        "address_line1": "DLF Phase 2, Cyber Hub Corridor",
-        "landmark": "Next to Cyber Hub Metro Station",
-        "area": "Gurgaon Cyber City (DLF Phase 2/3)",
-        "city": "Delhi NCR",
-        "postal_code": "122002",
-        "latitude": 28.495,
-        "longitude": 77.0895,
-        "created_at": "2026-10-25T07:04:21.451Z"
-      }
-    ],
-    [
-      "prop-blr-kora-01",
-      {
-        "id": "prop-blr-kora-01",
-        "provider_id": "usr-host-blr-01",
-        "title": "Green Glen Residences",
-        "property_type": "apartment_complex",
-        "address_line1": "17th Main Road, 4th Block",
-        "landmark": "Near Sony World Signal & Bethany High School",
-        "area": "Koramangala",
-        "city": "Bengaluru",
-        "postal_code": "560034",
-        "latitude": 12.9352,
-        "longitude": 77.6245,
-        "created_at": "2026-10-30T07:04:21.451Z"
-      }
-    ],
-    [
-      "prop-pune-hinj-01",
-      {
-        "id": "prop-pune-hinj-01",
-        "provider_id": "usr-host-pune-01",
-        "title": "Infotech Park Plaza",
-        "property_type": "commercial_lot",
-        "address_line1": "Phase 1, Hinjewadi Rajiv Gandhi Infotech Park",
-        "landmark": "Near Wipro Circle & Blue Ridge",
-        "area": "Hinjewadi IT Park",
-        "city": "Pune",
-        "postal_code": "411057",
-        "latitude": 18.5913,
-        "longitude": 73.7389,
-        "created_at": "2026-11-01T07:04:21.451Z"
-      }
-    ],
-    [
-      "prop-hyd-hitec-01",
-      {
-        "id": "prop-hyd-hitec-01",
-        "provider_id": "usr-host-hyd-01",
-        "title": "Mindspace Cyber Towers Arcade",
-        "property_type": "commercial_lot",
-        "address_line1": "Madhapur Road, HITEC City",
-        "landmark": "Opposite Cyber Towers Main Gate",
-        "area": "HITEC City / Cyberabad",
-        "city": "Hyderabad",
-        "postal_code": "500081",
-        "latitude": 17.4435,
-        "longitude": 78.3772,
-        "created_at": "2026-11-03T07:04:21.451Z"
-      }
-    ],
-    [
-      "prop-concurrency-test",
-      {
-        "id": "prop-concurrency-test",
-        "provider_id": "usr-provider-concurrency-test",
-        "title": "Bodakdev Test Tower",
-        "property_type": "commercial_lot",
-        "address_line1": "SBR Road",
-        "area": "Sindhu Bhavan Road / Bodakdev",
-        "city": "Ahmedabad",
-        "postal_code": "380054",
-        "latitude": 23.045,
-        "longitude": 72.508,
-        "created_at": "2026-11-29T06:09:23.131Z"
-      }
-    ],
-    [
-      "prop-test-photo-1795690249039",
-      {
-        "id": "prop-test-photo-1795690249039",
-        "provider_id": "hst-test-photo-1795690249039",
-        "title": "Shivalik Complex",
-        "property_type": "commercial_lot",
-        "address_line1": "Sindhu Bhavan Road",
-        "landmark": "Opposite Taj Skyline",
-        "area": "Bodakdev",
-        "city": "Ahmedabad",
-        "postal_code": "380054",
-        "latitude": 23.0456,
-        "longitude": 72.5123,
-        "google_maps_link": "https://maps.app.goo.gl/tajSkylinePin",
-        "created_at": "2026-11-26T10:50:49.039Z"
-      }
-    ],
     [
       "d56b5a09-fedd-4957-95a8-839bc259db70",
       {
@@ -2782,6 +2689,307 @@
       }
     ],
     [
+      "c216af8c-9627-4bab-bd00-361f3ff05f0b",
+      {
+        "id": "c216af8c-9627-4bab-bd00-361f3ff05f0b",
+        "provider_id": "a3400cfb-aad0-4236-8f6d-dfa7ea9258ba",
+        "title": "SG Highway Commercial Complex",
+        "property_type": "commercial_lot",
+        "address_line1": "Sarkhej - Gandhinagar Highway",
+        "area": "Bodakdev",
+        "city": "Ahmedabad",
+        "postal_code": "380054",
+        "latitude": 23.0338,
+        "longitude": 72.5074,
+        "created_at": "2026-11-29T07:04:12.511Z"
+      }
+    ],
+    [
+      "bc7729ae-a9a5-42d6-9f63-c26ddf922b56",
+      {
+        "id": "bc7729ae-a9a5-42d6-9f63-c26ddf922b56",
+        "provider_id": "a3400cfb-aad0-4236-8f6d-dfa7ea9258ba",
+        "title": "Sindhu Bhavan Trade Center",
+        "property_type": "commercial_lot",
+        "address_line1": "Sindhu Bhavan Road",
+        "area": "Bodakdev",
+        "city": "Ahmedabad",
+        "postal_code": "380054",
+        "latitude": 23.0456,
+        "longitude": 72.5123,
+        "created_at": "2026-11-29T07:04:12.541Z"
+      }
+    ],
+    [
+      "70c5a53a-da61-4a4b-ae66-1f20d2135858",
+      {
+        "id": "70c5a53a-da61-4a4b-ae66-1f20d2135858",
+        "provider_id": "b3dd9ee5-eeb2-4c60-b324-389a9fdd7b60",
+        "title": "SG Highway Commercial Complex",
+        "property_type": "commercial_lot",
+        "address_line1": "Sarkhej - Gandhinagar Highway",
+        "area": "Bodakdev",
+        "city": "Ahmedabad",
+        "postal_code": "380054",
+        "latitude": 23.0338,
+        "longitude": 72.5074,
+        "created_at": "2026-11-29T07:04:23.586Z"
+      }
+    ],
+    [
+      "41263299-735a-46c9-b83a-8e9bd8ce687e",
+      {
+        "id": "41263299-735a-46c9-b83a-8e9bd8ce687e",
+        "provider_id": "b3dd9ee5-eeb2-4c60-b324-389a9fdd7b60",
+        "title": "Sindhu Bhavan Trade Center",
+        "property_type": "commercial_lot",
+        "address_line1": "Sindhu Bhavan Road",
+        "area": "Bodakdev",
+        "city": "Ahmedabad",
+        "postal_code": "380054",
+        "latitude": 23.0456,
+        "longitude": 72.5123,
+        "created_at": "2026-11-29T07:04:23.621Z"
+      }
+    ],
+    [
+      "4d67ed3e-39ed-418d-a2fe-b85e2460fbac",
+      {
+        "id": "4d67ed3e-39ed-418d-a2fe-b85e2460fbac",
+        "provider_id": "b674dac3-53c3-4e83-b36e-b0ad45eb32c3",
+        "title": "SG Highway Commercial Complex",
+        "property_type": "commercial_lot",
+        "address_line1": "Sarkhej - Gandhinagar Highway",
+        "area": "Bodakdev",
+        "city": "Ahmedabad",
+        "postal_code": "380054",
+        "latitude": 23.0338,
+        "longitude": 72.5074,
+        "created_at": "2026-11-29T08:33:44.572Z"
+      }
+    ],
+    [
+      "07d8d6d5-e6ba-4876-9e68-7666cd1478ea",
+      {
+        "id": "07d8d6d5-e6ba-4876-9e68-7666cd1478ea",
+        "provider_id": "b674dac3-53c3-4e83-b36e-b0ad45eb32c3",
+        "title": "Sindhu Bhavan Trade Center",
+        "property_type": "commercial_lot",
+        "address_line1": "Sindhu Bhavan Road",
+        "area": "Bodakdev",
+        "city": "Ahmedabad",
+        "postal_code": "380054",
+        "latitude": 23.0456,
+        "longitude": 72.5123,
+        "created_at": "2026-11-29T08:33:44.595Z"
+      }
+    ],
+    [
+      "a6c4afa6-9196-44c1-8706-410afee753d1",
+      {
+        "id": "a6c4afa6-9196-44c1-8706-410afee753d1",
+        "provider_id": "8fd8fa0f-24e7-409d-a2ea-af53721f4600",
+        "title": "SG Highway Commercial Complex",
+        "property_type": "commercial_lot",
+        "address_line1": "Sarkhej - Gandhinagar Highway",
+        "area": "Bodakdev",
+        "city": "Ahmedabad",
+        "postal_code": "380054",
+        "latitude": 23.0338,
+        "longitude": 72.5074,
+        "created_at": "2026-11-29T08:33:59.418Z"
+      }
+    ],
+    [
+      "fd841aed-dddb-4af1-8f53-660e29061674",
+      {
+        "id": "fd841aed-dddb-4af1-8f53-660e29061674",
+        "provider_id": "8fd8fa0f-24e7-409d-a2ea-af53721f4600",
+        "title": "Sindhu Bhavan Trade Center",
+        "property_type": "commercial_lot",
+        "address_line1": "Sindhu Bhavan Road",
+        "area": "Bodakdev",
+        "city": "Ahmedabad",
+        "postal_code": "380054",
+        "latitude": 23.0456,
+        "longitude": 72.5123,
+        "created_at": "2026-11-29T08:33:59.440Z"
+      }
+    ],
+    [
+      "88888888-9999-aaaa-bbbb-cccccccccccc",
+      {
+        "id": "88888888-9999-aaaa-bbbb-cccccccccccc",
+        "provider_id": "ecf27dd6-5aa5-41df-a037-6dc73e39f19a",
+        "title": "Sindhu Bhavan Heights",
+        "property_type": "apartment_complex",
+        "address_line1": "Near Taj Skyline, SBR",
+        "address_line2": null,
+        "landmark": null,
+        "google_maps_link": null,
+        "area": "Bodakdev",
+        "city": "Ahmedabad",
+        "postal_code": "380054",
+        "latitude": 23.0456,
+        "longitude": 72.5123,
+        "created_at": "2026-11-29T08:42:21.949485+00:00"
+      }
+    ],
+    [
+      "prop-prahladnagar-01",
+      {
+        "id": "prop-prahladnagar-01",
+        "provider_id": "usr-host-ahmedabad-01",
+        "title": "Shivalik Business Hub & Residences",
+        "property_type": "apartment_complex",
+        "address_line1": "B-Wing, Opp. Prahlad Nagar Garden",
+        "address_line2": "Prahlad Nagar Road",
+        "landmark": "Near Prahlad Nagar Garden Gate 2",
+        "area": "Prahlad Nagar",
+        "city": "Ahmedabad",
+        "postal_code": "380015",
+        "latitude": 23.0124,
+        "longitude": 72.5085,
+        "created_at": "2026-10-30T09:01:13.944Z"
+      }
+    ],
+    [
+      "prop-sbr-02",
+      {
+        "id": "prop-sbr-02",
+        "provider_id": "usr-host-ahmedabad-02",
+        "title": "Times Square Commercial Precinct",
+        "property_type": "commercial_lot",
+        "address_line1": "Near Sindhu Bhavan Marg",
+        "landmark": "Next to Taj Skyline",
+        "area": "Sindhu Bhavan Road / Bodakdev",
+        "city": "Ahmedabad",
+        "postal_code": "380054",
+        "latitude": 23.045,
+        "longitude": 72.508,
+        "created_at": "2026-11-04T09:01:13.944Z"
+      }
+    ],
+    [
+      "prop-mumbai-bkc-01",
+      {
+        "id": "prop-mumbai-bkc-01",
+        "provider_id": "usr-host-mumbai-01",
+        "title": "One BKC Commercial Tower",
+        "property_type": "commercial_lot",
+        "address_line1": "G Block, Bandra Kurla Complex",
+        "landmark": "Near MCA Club & US Consulate",
+        "area": "Bandra Kurla Complex (BKC)",
+        "city": "Mumbai",
+        "postal_code": "400051",
+        "latitude": 19.0657,
+        "longitude": 72.8687,
+        "created_at": "2026-10-20T09:01:13.944Z"
+      }
+    ],
+    [
+      "prop-delhi-cybercity-01",
+      {
+        "id": "prop-delhi-cybercity-01",
+        "provider_id": "usr-host-delhi-01",
+        "title": "DLF Cyber City Tower 10",
+        "property_type": "commercial_lot",
+        "address_line1": "DLF Phase 2, Cyber Hub Corridor",
+        "landmark": "Next to Cyber Hub Metro Station",
+        "area": "Gurgaon Cyber City (DLF Phase 2/3)",
+        "city": "Delhi NCR",
+        "postal_code": "122002",
+        "latitude": 28.495,
+        "longitude": 77.0895,
+        "created_at": "2026-10-25T09:01:13.944Z"
+      }
+    ],
+    [
+      "prop-blr-kora-01",
+      {
+        "id": "prop-blr-kora-01",
+        "provider_id": "usr-host-blr-01",
+        "title": "Green Glen Residences",
+        "property_type": "apartment_complex",
+        "address_line1": "17th Main Road, 4th Block",
+        "landmark": "Near Sony World Signal & Bethany High School",
+        "area": "Koramangala",
+        "city": "Bengaluru",
+        "postal_code": "560034",
+        "latitude": 12.9352,
+        "longitude": 77.6245,
+        "created_at": "2026-10-30T09:01:13.944Z"
+      }
+    ],
+    [
+      "prop-pune-hinj-01",
+      {
+        "id": "prop-pune-hinj-01",
+        "provider_id": "usr-host-pune-01",
+        "title": "Infotech Park Plaza",
+        "property_type": "commercial_lot",
+        "address_line1": "Phase 1, Hinjewadi Rajiv Gandhi Infotech Park",
+        "landmark": "Near Wipro Circle & Blue Ridge",
+        "area": "Hinjewadi IT Park",
+        "city": "Pune",
+        "postal_code": "411057",
+        "latitude": 18.5913,
+        "longitude": 73.7389,
+        "created_at": "2026-11-01T09:01:13.944Z"
+      }
+    ],
+    [
+      "prop-hyd-hitec-01",
+      {
+        "id": "prop-hyd-hitec-01",
+        "provider_id": "usr-host-hyd-01",
+        "title": "Mindspace Cyber Towers Arcade",
+        "property_type": "commercial_lot",
+        "address_line1": "Madhapur Road, HITEC City",
+        "landmark": "Opposite Cyber Towers Main Gate",
+        "area": "HITEC City / Cyberabad",
+        "city": "Hyderabad",
+        "postal_code": "500081",
+        "latitude": 17.4435,
+        "longitude": 78.3772,
+        "created_at": "2026-11-03T09:01:13.944Z"
+      }
+    ],
+    [
+      "prop-concurrency-test",
+      {
+        "id": "prop-concurrency-test",
+        "provider_id": "usr-provider-concurrency-test",
+        "title": "Bodakdev Test Tower",
+        "property_type": "commercial_lot",
+        "address_line1": "SBR Road",
+        "area": "Sindhu Bhavan Road / Bodakdev",
+        "city": "Ahmedabad",
+        "postal_code": "380054",
+        "latitude": 23.045,
+        "longitude": 72.508,
+        "created_at": "2026-11-29T06:09:23.131Z"
+      }
+    ],
+    [
+      "prop-test-photo-1795690249039",
+      {
+        "id": "prop-test-photo-1795690249039",
+        "provider_id": "hst-test-photo-1795690249039",
+        "title": "Shivalik Complex",
+        "property_type": "commercial_lot",
+        "address_line1": "Sindhu Bhavan Road",
+        "landmark": "Opposite Taj Skyline",
+        "area": "Bodakdev",
+        "city": "Ahmedabad",
+        "postal_code": "380054",
+        "latitude": 23.0456,
+        "longitude": 72.5123,
+        "google_maps_link": "https://maps.app.goo.gl/tajSkylinePin",
+        "created_at": "2026-11-26T10:50:49.039Z"
+      }
+    ],
+    [
       "prop-test-photo-1795932568959",
       {
         "id": "prop-test-photo-1795932568959",
@@ -2854,70 +3062,6 @@
       }
     ],
     [
-      "c216af8c-9627-4bab-bd00-361f3ff05f0b",
-      {
-        "id": "c216af8c-9627-4bab-bd00-361f3ff05f0b",
-        "provider_id": "a3400cfb-aad0-4236-8f6d-dfa7ea9258ba",
-        "title": "SG Highway Commercial Complex",
-        "property_type": "commercial_lot",
-        "address_line1": "Sarkhej - Gandhinagar Highway",
-        "area": "Bodakdev",
-        "city": "Ahmedabad",
-        "postal_code": "380054",
-        "latitude": 23.0338,
-        "longitude": 72.5074,
-        "created_at": "2026-11-29T07:04:12.511Z"
-      }
-    ],
-    [
-      "bc7729ae-a9a5-42d6-9f63-c26ddf922b56",
-      {
-        "id": "bc7729ae-a9a5-42d6-9f63-c26ddf922b56",
-        "provider_id": "a3400cfb-aad0-4236-8f6d-dfa7ea9258ba",
-        "title": "Sindhu Bhavan Trade Center",
-        "property_type": "commercial_lot",
-        "address_line1": "Sindhu Bhavan Road",
-        "area": "Bodakdev",
-        "city": "Ahmedabad",
-        "postal_code": "380054",
-        "latitude": 23.0456,
-        "longitude": 72.5123,
-        "created_at": "2026-11-29T07:04:12.541Z"
-      }
-    ],
-    [
-      "70c5a53a-da61-4a4b-ae66-1f20d2135858",
-      {
-        "id": "70c5a53a-da61-4a4b-ae66-1f20d2135858",
-        "provider_id": "b3dd9ee5-eeb2-4c60-b324-389a9fdd7b60",
-        "title": "SG Highway Commercial Complex",
-        "property_type": "commercial_lot",
-        "address_line1": "Sarkhej - Gandhinagar Highway",
-        "area": "Bodakdev",
-        "city": "Ahmedabad",
-        "postal_code": "380054",
-        "latitude": 23.0338,
-        "longitude": 72.5074,
-        "created_at": "2026-11-29T07:04:23.586Z"
-      }
-    ],
-    [
-      "41263299-735a-46c9-b83a-8e9bd8ce687e",
-      {
-        "id": "41263299-735a-46c9-b83a-8e9bd8ce687e",
-        "provider_id": "b3dd9ee5-eeb2-4c60-b324-389a9fdd7b60",
-        "title": "Sindhu Bhavan Trade Center",
-        "property_type": "commercial_lot",
-        "address_line1": "Sindhu Bhavan Road",
-        "area": "Bodakdev",
-        "city": "Ahmedabad",
-        "postal_code": "380054",
-        "latitude": 23.0456,
-        "longitude": 72.5123,
-        "created_at": "2026-11-29T07:04:23.621Z"
-      }
-    ],
-    [
       "prop-test-photo-1795935867829",
       {
         "id": "prop-test-photo-1795935867829",
@@ -2933,70 +3077,6 @@
         "longitude": 72.5123,
         "google_maps_link": "https://maps.app.goo.gl/tajSkylinePin",
         "created_at": "2026-11-29T07:04:27.829Z"
-      }
-    ],
-    [
-      "4d67ed3e-39ed-418d-a2fe-b85e2460fbac",
-      {
-        "id": "4d67ed3e-39ed-418d-a2fe-b85e2460fbac",
-        "provider_id": "b674dac3-53c3-4e83-b36e-b0ad45eb32c3",
-        "title": "SG Highway Commercial Complex",
-        "property_type": "commercial_lot",
-        "address_line1": "Sarkhej - Gandhinagar Highway",
-        "area": "Bodakdev",
-        "city": "Ahmedabad",
-        "postal_code": "380054",
-        "latitude": 23.0338,
-        "longitude": 72.5074,
-        "created_at": "2026-11-29T08:33:44.572Z"
-      }
-    ],
-    [
-      "07d8d6d5-e6ba-4876-9e68-7666cd1478ea",
-      {
-        "id": "07d8d6d5-e6ba-4876-9e68-7666cd1478ea",
-        "provider_id": "b674dac3-53c3-4e83-b36e-b0ad45eb32c3",
-        "title": "Sindhu Bhavan Trade Center",
-        "property_type": "commercial_lot",
-        "address_line1": "Sindhu Bhavan Road",
-        "area": "Bodakdev",
-        "city": "Ahmedabad",
-        "postal_code": "380054",
-        "latitude": 23.0456,
-        "longitude": 72.5123,
-        "created_at": "2026-11-29T08:33:44.595Z"
-      }
-    ],
-    [
-      "a6c4afa6-9196-44c1-8706-410afee753d1",
-      {
-        "id": "a6c4afa6-9196-44c1-8706-410afee753d1",
-        "provider_id": "8fd8fa0f-24e7-409d-a2ea-af53721f4600",
-        "title": "SG Highway Commercial Complex",
-        "property_type": "commercial_lot",
-        "address_line1": "Sarkhej - Gandhinagar Highway",
-        "area": "Bodakdev",
-        "city": "Ahmedabad",
-        "postal_code": "380054",
-        "latitude": 23.0338,
-        "longitude": 72.5074,
-        "created_at": "2026-11-29T08:33:59.418Z"
-      }
-    ],
-    [
-      "fd841aed-dddb-4af1-8f53-660e29061674",
-      {
-        "id": "fd841aed-dddb-4af1-8f53-660e29061674",
-        "provider_id": "8fd8fa0f-24e7-409d-a2ea-af53721f4600",
-        "title": "Sindhu Bhavan Trade Center",
-        "property_type": "commercial_lot",
-        "address_line1": "Sindhu Bhavan Road",
-        "area": "Bodakdev",
-        "city": "Ahmedabad",
-        "postal_code": "380054",
-        "latitude": 23.0456,
-        "longitude": 72.5123,
-        "created_at": "2026-11-29T08:33:59.440Z"
       }
     ],
     [
@@ -3038,458 +3118,6 @@
   ],
   "spaces": [
     [
-      "spc-prahladnagar-01",
-      {
-        "id": "spc-prahladnagar-01",
-        "space_public_id": "PBN-S-AHM001",
-        "owner_public_id": "PBN-O-HST001",
-        "property_id": "prop-prahladnagar-01",
-        "provider_id": "usr-host-ahmedabad-01",
-        "identifier": "Basement Slot B-22",
-        "title": "Covered Secure Parking near Prahlad Nagar Garden",
-        "description": "CCTV monitored, dedicated underground spot with 24/7 security guard. Easy access ramp off main road.",
-        "parking_type": "covered",
-        "hourly_rate": 40,
-        "daily_rate": 300,
-        "monthly_rate": 4500,
-        "min_duration_hours": 1,
-        "max_duration_hours": 720,
-        "access_instructions": "Drive into Gate 2, inform security attendant slot B-22. Display your ParkBnB booking reference.",
-        "security_features": [
-          "cctv",
-          "gated_security",
-          "covered_shade",
-          "lighting",
-          "wide_slot"
-        ],
-        "has_ev_charging": true,
-        "height_limit_meters": 2.4,
-        "status": "approved",
-        "is_active": true,
-        "created_at": "2026-10-30T07:04:21.450Z",
-        "updated_at": "2026-11-29T07:04:21.450Z",
-        "property": {
-          "id": "prop-prahladnagar-01",
-          "provider_id": "usr-host-ahmedabad-01",
-          "title": "Shivalik Business Hub & Residences",
-          "property_type": "apartment_complex",
-          "address_line1": "B-Wing, Opp. Prahlad Nagar Garden",
-          "address_line2": "Prahlad Nagar Road",
-          "landmark": "Near Prahlad Nagar Garden Gate 2",
-          "area": "Prahlad Nagar",
-          "city": "Ahmedabad",
-          "postal_code": "380015",
-          "latitude": 23.0124,
-          "longitude": 72.5085,
-          "created_at": "2026-10-30T07:04:21.450Z"
-        },
-        "photos": [
-          {
-            "id": "p1",
-            "space_id": "spc-prahladnagar-01",
-            "storage_path": "https://images.unsplash.com/photo-1506521781263-d8422e82f27a?auto=format&fit=crop&w=800&q=80",
-            "is_primary": true,
-            "display_order": 0,
-            "created_at": "2026-11-29T07:04:21.450Z"
-          }
-        ],
-        "vehicle_types": [
-          "car_sedan",
-          "car_suv",
-          "car_hatchback",
-          "ev_four_wheeler"
-        ]
-      }
-    ],
-    [
-      "spc-sbr-02",
-      {
-        "id": "spc-sbr-02",
-        "space_public_id": "PBN-S-AHM002",
-        "owner_public_id": "PBN-O-HST002",
-        "property_id": "prop-sbr-02",
-        "provider_id": "usr-host-ahmedabad-02",
-        "identifier": "Surface Bay EV-04",
-        "title": "Prime Surface Parking with EV Charging on Sindhu Bhavan",
-        "description": "Wide, well-lit parking bay ideal for premium SUVs, sedans, and two-wheelers. Level 2 AC EV charging point installed.",
-        "parking_type": "open",
-        "hourly_rate": 50,
-        "daily_rate": 380,
-        "monthly_rate": 5500,
-        "min_duration_hours": 1,
-        "max_duration_hours": 720,
-        "access_instructions": "Enter commercial gate, tell barrier attendant ParkBnB Booking EV-04. Charger activation code is 4492.",
-        "security_features": [
-          "cctv",
-          "ev_charger",
-          "gated_security",
-          "24x7_access"
-        ],
-        "has_ev_charging": true,
-        "height_limit_meters": 3.5,
-        "status": "approved",
-        "is_active": true,
-        "created_at": "2026-11-04T07:04:21.451Z",
-        "updated_at": "2026-11-29T07:04:21.451Z",
-        "property": {
-          "id": "prop-sbr-02",
-          "provider_id": "usr-host-ahmedabad-02",
-          "title": "Times Square Commercial Precinct",
-          "property_type": "commercial_lot",
-          "address_line1": "Near Sindhu Bhavan Marg",
-          "landmark": "Next to Taj Skyline",
-          "area": "Sindhu Bhavan Road / Bodakdev",
-          "city": "Ahmedabad",
-          "postal_code": "380054",
-          "latitude": 23.045,
-          "longitude": 72.508,
-          "created_at": "2026-11-04T07:04:21.451Z"
-        },
-        "photos": [
-          {
-            "id": "p2",
-            "space_id": "spc-sbr-02",
-            "storage_path": "https://images.unsplash.com/photo-1590674899484-d5640e854abe?auto=format&fit=crop&w=800&q=80",
-            "is_primary": true,
-            "display_order": 0,
-            "created_at": "2026-11-29T07:04:21.451Z"
-          }
-        ],
-        "vehicle_types": [
-          "car_sedan",
-          "car_suv",
-          "car_hatchback",
-          "two_wheeler",
-          "ev_four_wheeler",
-          "ev_two_wheeler"
-        ]
-      }
-    ],
-    [
-      "spc-mumbai-bkc-01",
-      {
-        "id": "spc-mumbai-bkc-01",
-        "space_public_id": "PBN-S-MUM001",
-        "owner_public_id": "PBN-O-MUM001",
-        "property_id": "prop-mumbai-bkc-01",
-        "provider_id": "usr-host-mumbai-01",
-        "identifier": "Podium Bay P2-18",
-        "title": "Covered Executive Parking at BKC Financial Center",
-        "description": "Boom barrier ANPR access, 24/7 CISF grade security, EV fast charging. Premium multi-level podium spot in Mumbai BKC.",
-        "parking_type": "covered",
-        "hourly_rate": 80,
-        "daily_rate": 650,
-        "monthly_rate": 9500,
-        "min_duration_hours": 1,
-        "max_duration_hours": 720,
-        "access_instructions": "Scan entry QR or display ParkBnB Booking ID to gate attendant. Automatic ANPR barrier clears verified plates.",
-        "security_features": [
-          "cctv",
-          "gated_security",
-          "ev_charger",
-          "covered_shade",
-          "boom_barrier",
-          "valet"
-        ],
-        "has_ev_charging": true,
-        "height_limit_meters": 2.8,
-        "status": "approved",
-        "is_active": true,
-        "created_at": "2026-10-20T07:04:21.451Z",
-        "updated_at": "2026-11-29T07:04:21.451Z",
-        "property": {
-          "id": "prop-mumbai-bkc-01",
-          "provider_id": "usr-host-mumbai-01",
-          "title": "One BKC Commercial Tower",
-          "property_type": "commercial_lot",
-          "address_line1": "G Block, Bandra Kurla Complex",
-          "landmark": "Near MCA Club & US Consulate",
-          "area": "Bandra Kurla Complex (BKC)",
-          "city": "Mumbai",
-          "postal_code": "400051",
-          "latitude": 19.0657,
-          "longitude": 72.8687,
-          "created_at": "2026-10-20T07:04:21.451Z"
-        },
-        "photos": [
-          {
-            "id": "p3",
-            "space_id": "spc-mumbai-bkc-01",
-            "storage_path": "https://images.unsplash.com/photo-1573348722427-f1d6819fdf98?auto=format&fit=crop&w=800&q=80",
-            "is_primary": true,
-            "display_order": 0,
-            "created_at": "2026-11-29T07:04:21.451Z"
-          }
-        ],
-        "vehicle_types": [
-          "car_sedan",
-          "car_suv",
-          "car_hatchback",
-          "two_wheeler",
-          "ev_four_wheeler",
-          "ev_two_wheeler"
-        ]
-      }
-    ],
-    [
-      "spc-delhi-cybercity-01",
-      {
-        "id": "spc-delhi-cybercity-01",
-        "space_public_id": "PBN-S-DEL001",
-        "owner_public_id": "PBN-O-DEL001",
-        "property_id": "prop-delhi-cybercity-01",
-        "provider_id": "usr-host-delhi-01",
-        "identifier": "Basement 1, Spot 42",
-        "title": "Premium Corporate Spot at DLF Cyber City Tower",
-        "description": "Underground climate-controlled parking with direct high-speed elevator access to corporate offices and Cyber Hub food court.",
-        "parking_type": "basement",
-        "hourly_rate": 70,
-        "daily_rate": 550,
-        "monthly_rate": 8000,
-        "min_duration_hours": 1,
-        "max_duration_hours": 720,
-        "access_instructions": "Drive into Basement Gate 3, show booking QR code to security. Slot #42 is immediately beside Tower 10 lobby.",
-        "security_features": [
-          "cctv",
-          "gated_security",
-          "covered_shade",
-          "ev_charger",
-          "elevator_access"
-        ],
-        "has_ev_charging": true,
-        "height_limit_meters": 2.5,
-        "status": "approved",
-        "is_active": true,
-        "created_at": "2026-10-25T07:04:21.451Z",
-        "updated_at": "2026-11-29T07:04:21.451Z",
-        "property": {
-          "id": "prop-delhi-cybercity-01",
-          "provider_id": "usr-host-delhi-01",
-          "title": "DLF Cyber City Tower 10",
-          "property_type": "commercial_lot",
-          "address_line1": "DLF Phase 2, Cyber Hub Corridor",
-          "landmark": "Next to Cyber Hub Metro Station",
-          "area": "Gurgaon Cyber City (DLF Phase 2/3)",
-          "city": "Delhi NCR",
-          "postal_code": "122002",
-          "latitude": 28.495,
-          "longitude": 77.0895,
-          "created_at": "2026-10-25T07:04:21.451Z"
-        },
-        "photos": [
-          {
-            "id": "p4",
-            "space_id": "spc-delhi-cybercity-01",
-            "storage_path": "https://images.unsplash.com/photo-1506521781263-d8422e82f27a?auto=format&fit=crop&w=800&q=80",
-            "is_primary": true,
-            "display_order": 0,
-            "created_at": "2026-11-29T07:04:21.451Z"
-          }
-        ],
-        "vehicle_types": [
-          "car_sedan",
-          "car_suv",
-          "car_hatchback",
-          "two_wheeler",
-          "ev_four_wheeler",
-          "ev_two_wheeler"
-        ]
-      }
-    ],
-    [
-      "spc-blr-kora-01",
-      {
-        "id": "spc-blr-kora-01",
-        "space_public_id": "PBN-S-BLR001",
-        "owner_public_id": "PBN-O-BLR001",
-        "property_id": "prop-blr-kora-01",
-        "provider_id": "usr-host-blr-01",
-        "identifier": "Stilt Slot S-08",
-        "title": "Gated Stilt Parking in Koramangala 4th Block",
-        "description": "Covered stilt parking in premium residential society. 24-hour guard on duty, CCTV monitoring, walking distance to cafes and startups.",
-        "parking_type": "covered",
-        "hourly_rate": 50,
-        "daily_rate": 400,
-        "monthly_rate": 5800,
-        "min_duration_hours": 1,
-        "max_duration_hours": 720,
-        "access_instructions": "Show guard booking reference code at society main gate. Park in assigned stilt slot S-08.",
-        "security_features": [
-          "cctv",
-          "gated_security",
-          "covered_shade",
-          "lighting"
-        ],
-        "has_ev_charging": true,
-        "height_limit_meters": 2.6,
-        "status": "approved",
-        "is_active": true,
-        "created_at": "2026-10-30T07:04:21.451Z",
-        "updated_at": "2026-11-29T07:04:21.451Z",
-        "property": {
-          "id": "prop-blr-kora-01",
-          "provider_id": "usr-host-blr-01",
-          "title": "Green Glen Residences",
-          "property_type": "apartment_complex",
-          "address_line1": "17th Main Road, 4th Block",
-          "landmark": "Near Sony World Signal & Bethany High School",
-          "area": "Koramangala",
-          "city": "Bengaluru",
-          "postal_code": "560034",
-          "latitude": 12.9352,
-          "longitude": 77.6245,
-          "created_at": "2026-10-30T07:04:21.451Z"
-        },
-        "photos": [
-          {
-            "id": "p5",
-            "space_id": "spc-blr-kora-01",
-            "storage_path": "https://images.unsplash.com/photo-1590674899484-d5640e854abe?auto=format&fit=crop&w=800&q=80",
-            "is_primary": true,
-            "display_order": 0,
-            "created_at": "2026-11-29T07:04:21.451Z"
-          }
-        ],
-        "vehicle_types": [
-          "car_sedan",
-          "car_suv",
-          "car_hatchback",
-          "two_wheeler",
-          "ev_four_wheeler",
-          "ev_two_wheeler"
-        ]
-      }
-    ],
-    [
-      "spc-pune-hinj-01",
-      {
-        "id": "spc-pune-hinj-01",
-        "space_public_id": "PBN-S-PUN001",
-        "owner_public_id": "PBN-O-PUN001",
-        "property_id": "prop-pune-hinj-01",
-        "provider_id": "usr-host-pune-01",
-        "identifier": "Bay IT-14",
-        "title": "Covered IT Park Parking at Hinjewadi Phase 1",
-        "description": "Dedicated parking bay with shade net, CCTV surveillance, and 24/7 access. Ideal for daily IT professionals.",
-        "parking_type": "covered",
-        "hourly_rate": 40,
-        "daily_rate": 320,
-        "monthly_rate": 4500,
-        "min_duration_hours": 1,
-        "max_duration_hours": 720,
-        "access_instructions": "Enter via Gate 1 on Wipro Road. Attendant will verify license plate against ParkBnB manifest.",
-        "security_features": [
-          "cctv",
-          "gated_security",
-          "covered_shade",
-          "24x7_access"
-        ],
-        "has_ev_charging": true,
-        "height_limit_meters": 2.7,
-        "status": "approved",
-        "is_active": true,
-        "created_at": "2026-11-01T07:04:21.451Z",
-        "updated_at": "2026-11-29T07:04:21.451Z",
-        "property": {
-          "id": "prop-pune-hinj-01",
-          "provider_id": "usr-host-pune-01",
-          "title": "Infotech Park Plaza",
-          "property_type": "commercial_lot",
-          "address_line1": "Phase 1, Hinjewadi Rajiv Gandhi Infotech Park",
-          "landmark": "Near Wipro Circle & Blue Ridge",
-          "area": "Hinjewadi IT Park",
-          "city": "Pune",
-          "postal_code": "411057",
-          "latitude": 18.5913,
-          "longitude": 73.7389,
-          "created_at": "2026-11-01T07:04:21.451Z"
-        },
-        "photos": [
-          {
-            "id": "p6",
-            "space_id": "spc-pune-hinj-01",
-            "storage_path": "https://images.unsplash.com/photo-1573348722427-f1d6819fdf98?auto=format&fit=crop&w=800&q=80",
-            "is_primary": true,
-            "display_order": 0,
-            "created_at": "2026-11-29T07:04:21.451Z"
-          }
-        ],
-        "vehicle_types": [
-          "car_sedan",
-          "car_suv",
-          "car_hatchback",
-          "two_wheeler",
-          "ev_four_wheeler",
-          "ev_two_wheeler"
-        ]
-      }
-    ],
-    [
-      "spc-hyd-hitec-01",
-      {
-        "id": "spc-hyd-hitec-01",
-        "space_public_id": "PBN-S-HYD001",
-        "owner_public_id": "PBN-O-HYD001",
-        "property_id": "prop-hyd-hitec-01",
-        "provider_id": "usr-host-hyd-01",
-        "identifier": "Multi-Level P3-11",
-        "title": "Mindspace Corporate Bay at HITEC City Phase 2",
-        "description": "Multi-level covered parking bay with automated license plate recognition and CCS2 fast DC charger on site.",
-        "parking_type": "multi_level",
-        "hourly_rate": 55,
-        "daily_rate": 450,
-        "monthly_rate": 6500,
-        "min_duration_hours": 1,
-        "max_duration_hours": 720,
-        "access_instructions": "Drive up to Podium Level 3. Boom barrier automatically raises when license plate matches booking.",
-        "security_features": [
-          "cctv",
-          "gated_security",
-          "ev_charger",
-          "covered_shade",
-          "boom_barrier"
-        ],
-        "has_ev_charging": true,
-        "height_limit_meters": 2.8,
-        "status": "approved",
-        "is_active": true,
-        "created_at": "2026-11-03T07:04:21.451Z",
-        "updated_at": "2026-11-29T07:04:21.451Z",
-        "property": {
-          "id": "prop-hyd-hitec-01",
-          "provider_id": "usr-host-hyd-01",
-          "title": "Mindspace Cyber Towers Arcade",
-          "property_type": "commercial_lot",
-          "address_line1": "Madhapur Road, HITEC City",
-          "landmark": "Opposite Cyber Towers Main Gate",
-          "area": "HITEC City / Cyberabad",
-          "city": "Hyderabad",
-          "postal_code": "500081",
-          "latitude": 17.4435,
-          "longitude": 78.3772,
-          "created_at": "2026-11-03T07:04:21.451Z"
-        },
-        "photos": [
-          {
-            "id": "p7",
-            "space_id": "spc-hyd-hitec-01",
-            "storage_path": "https://images.unsplash.com/photo-1506521781263-d8422e82f27a?auto=format&fit=crop&w=800&q=80",
-            "is_primary": true,
-            "display_order": 0,
-            "created_at": "2026-11-29T07:04:21.451Z"
-          }
-        ],
-        "vehicle_types": [
-          "car_sedan",
-          "car_suv",
-          "car_hatchback",
-          "two_wheeler",
-          "ev_four_wheeler",
-          "ev_two_wheeler"
-        ]
-      }
-    ],
-    [
       "sp-test-1795690239176",
       {
         "id": "sp-test-1795690239176",
@@ -3524,171 +3152,6 @@
       }
     ],
     [
-      "spc-concurrency-test-01",
-      {
-        "id": "spc-concurrency-test-01",
-        "property_id": "prop-concurrency-test",
-        "provider_id": "usr-provider-concurrency-test",
-        "identifier": "Slot C-101",
-        "title": "Prime Bodakdev Space",
-        "parking_type": "covered",
-        "hourly_rate": 50,
-        "daily_rate": 400,
-        "min_duration_hours": 1,
-        "max_duration_hours": 720,
-        "security_features": [
-          "cctv"
-        ],
-        "has_ev_charging": true,
-        "status": "approved",
-        "is_active": true,
-        "created_at": "2026-11-29T06:09:23.138Z",
-        "updated_at": "2026-11-29T06:09:23.138Z",
-        "space_public_id": "PBN-S-NVQRNW35",
-        "owner_public_id": "PBN-O-52QW8XAG"
-      }
-    ],
-    [
-      "spc-test-2igsf",
-      {
-        "id": "spc-test-2igsf",
-        "property_id": "prop-1",
-        "provider_id": "host-payout-szg2m",
-        "identifier": "Slot 101",
-        "title": "Covered Basement Parking Bay",
-        "parking_type": "covered",
-        "hourly_rate": 50,
-        "min_duration_hours": 1,
-        "max_duration_hours": 24,
-        "security_features": [
-          "cctv"
-        ],
-        "has_ev_charging": false,
-        "status": "submitted",
-        "is_active": false,
-        "created_at": "2026-11-26T10:50:39.444Z",
-        "updated_at": "2026-11-26T10:50:39.444Z",
-        "space_public_id": "PBN-S-MPXK9DED",
-        "owner_public_id": "PBN-O-6DJ6PYMZ"
-      }
-    ],
-    [
-      "spc-test-flow-1795690239677",
-      {
-        "id": "spc-test-flow-1795690239677",
-        "title": "Bodakdev Premier Valet Parking",
-        "slug": "bodakdev-premier-valet-1795690239677",
-        "description": "Secure, covered valet parking in Bodakdev, Ahmedabad.",
-        "address_line1": "SG Highway, Bodakdev",
-        "city": "Ahmedabad",
-        "state": "Gujarat",
-        "postal_code": "380054",
-        "latitude": 23.0338,
-        "longitude": 72.505,
-        "hourly_rate": 60,
-        "daily_rate": 350,
-        "monthly_rate": 4500,
-        "total_spots": 10,
-        "available_spots": 10,
-        "vehicle_types": [
-          "car",
-          "suv"
-        ],
-        "access_type": "valet",
-        "amenities": [
-          "cctv",
-          "covered",
-          "security_guard"
-        ],
-        "status": "approved",
-        "is_active": true,
-        "rating_average": 0,
-        "rating_count": 0,
-        "created_at": "2026-11-26T10:50:39.677Z",
-        "updated_at": "2026-11-26T10:50:39.685Z",
-        "space_public_id": "PBN-S-QU88Q5KQ"
-      }
-    ],
-    [
-      "spc-overlap-test-nbech",
-      {
-        "id": "spc-overlap-test-nbech",
-        "space_public_id": "PBN-S-OVL391",
-        "owner_public_id": "PBN-O-OVL001",
-        "property_id": "prop-overlap-01",
-        "provider_id": "usr-host-overlap-01",
-        "identifier": "Bay Overlap-99",
-        "title": "Test Overlap Spot Bodakdev",
-        "description": "Unit testing bay for overlap verification",
-        "parking_type": "covered",
-        "hourly_rate": 50,
-        "daily_rate": 400,
-        "min_duration_hours": 1,
-        "max_duration_hours": 24,
-        "access_instructions": "Gate 1",
-        "security_features": [
-          "cctv",
-          "gated_security"
-        ],
-        "has_ev_charging": true,
-        "status": "approved",
-        "is_active": true,
-        "created_at": "2026-11-26T10:50:40.325Z",
-        "updated_at": "2026-11-26T10:50:40.325Z",
-        "vehicle_types": [
-          "car_sedan",
-          "car_suv"
-        ]
-      }
-    ],
-    [
-      "spc-test-dynamic-inherit-01",
-      {
-        "id": "spc-test-dynamic-inherit-01",
-        "property_id": "prop-prahladnagar-01",
-        "provider_id": "usr-host-ahmedabad-01",
-        "identifier": "Dynamic Slot D-99",
-        "title": "Dynamic Test Space with Auto-Generated IDs",
-        "description": "Testing automatic ID assignment and owner inheritance",
-        "parking_type": "covered",
-        "hourly_rate": 60,
-        "min_duration_hours": 1,
-        "max_duration_hours": 24,
-        "access_instructions": "Gate 1",
-        "security_features": [
-          "cctv"
-        ],
-        "has_ev_charging": false,
-        "status": "approved",
-        "is_active": true,
-        "created_at": "2026-11-26T10:50:40.368Z",
-        "updated_at": "2026-11-26T10:50:40.368Z",
-        "photos": [],
-        "vehicle_types": [
-          "car_sedan"
-        ],
-        "space_public_id": "PBN-S-XXU5Y5WQ",
-        "owner_public_id": "PBN-O-HST001"
-      }
-    ],
-    [
-      "spc-b-b3tzd",
-      {
-        "id": "spc-b-b3tzd",
-        "property_id": "025bbcfa-dee8-46c3-ac4c-c35d73b94d5c",
-        "provider_id": "eec4c362-c75f-496d-ae77-7295061057a8",
-        "identifier": "BAY-B1",
-        "title": "Host B Exclusive Covered Bay",
-        "parking_type": "covered",
-        "hourly_rate": 60,
-        "status": "approved",
-        "is_active": true,
-        "created_at": "2026-11-26T10:50:40.430Z",
-        "updated_at": "2026-11-26T10:50:40.430Z",
-        "space_public_id": "PBN-S-BN2GTAU7"
-      }
-    ],
-    [
       "429e3fb9-5abf-417f-abc1-f0f517ab8786",
       {
         "id": "429e3fb9-5abf-417f-abc1-f0f517ab8786",
@@ -3706,23 +3169,6 @@
       }
     ],
     [
-      "spc-concurrency-ajlul",
-      {
-        "id": "spc-concurrency-ajlul",
-        "property_id": "ec233b63-f105-40f6-aa5a-47e697b85601",
-        "provider_id": "774d55fe-e16e-4b42-a270-0d9af66312ac",
-        "identifier": "CONC-01",
-        "title": "Concurrency Test Space",
-        "parking_type": "covered",
-        "hourly_rate": 50,
-        "status": "approved",
-        "is_active": true,
-        "created_at": "2026-11-26T10:50:40.367Z",
-        "updated_at": "2026-11-26T10:50:40.367Z",
-        "space_public_id": "PBN-S-4LM8LCHU"
-      }
-    ],
-    [
       "acf0c405-0bfe-4db0-a03c-9f0e0c8be9c8",
       {
         "id": "acf0c405-0bfe-4db0-a03c-9f0e0c8be9c8",
@@ -3737,90 +3183,6 @@
         "created_at": "2026-11-26T10:50:40.367Z",
         "updated_at": "2026-11-26T10:50:40.367Z",
         "space_public_id": "PBN-S-6R9KCJKR"
-      }
-    ],
-    [
-      "spc-test-title-ttuui",
-      {
-        "id": "spc-test-title-ttuui",
-        "property_id": "prop-test-01",
-        "provider_id": "usr-host-ahmedabad-01",
-        "identifier": "Slot T-99",
-        "title": "Covered Parking at Titanium City Centre, Prahlad Nagar",
-        "parking_type": "covered",
-        "hourly_rate": 40,
-        "min_duration_hours": 1,
-        "max_duration_hours": 24,
-        "security_features": [
-          "cctv",
-          "gated_security"
-        ],
-        "has_ev_charging": true,
-        "status": "submitted",
-        "is_active": false,
-        "created_at": "2026-11-26T10:50:41.501Z",
-        "updated_at": "2026-11-26T10:50:41.501Z",
-        "space_public_id": "PBN-S-B5X839AW",
-        "owner_public_id": "PBN-O-HST001"
-      }
-    ],
-    [
-      "spc-test-photo-1795690249039",
-      {
-        "id": "spc-test-photo-1795690249039",
-        "property_id": "prop-test-photo-1795690249039",
-        "provider_id": "hst-test-photo-1795690249039",
-        "identifier": "Slot C-22",
-        "title": "VIP Stilt Bay near Taj Skyline",
-        "landmark": "Opposite Taj Skyline",
-        "google_maps_link": "https://maps.app.goo.gl/tajSkylinePin",
-        "parking_type": "covered",
-        "hourly_rate": 70,
-        "min_duration_hours": 1,
-        "max_duration_hours": 24,
-        "status": "approved",
-        "is_active": true,
-        "security_features": [
-          "cctv",
-          "valet"
-        ],
-        "has_ev_charging": true,
-        "property": {
-          "id": "prop-test-photo-1795690249039",
-          "provider_id": "hst-test-photo-1795690249039",
-          "title": "Shivalik Complex",
-          "property_type": "commercial_lot",
-          "address_line1": "Sindhu Bhavan Road",
-          "landmark": "Opposite Taj Skyline",
-          "area": "Bodakdev",
-          "city": "Ahmedabad",
-          "postal_code": "380054",
-          "latitude": 23.0456,
-          "longitude": 72.5123,
-          "google_maps_link": "https://maps.app.goo.gl/tajSkylinePin",
-          "created_at": "2026-11-26T10:50:49.039Z"
-        },
-        "photos": [
-          {
-            "id": "photo-1",
-            "space_id": "spc-test-photo-1795690249039",
-            "storage_path": "https://images.unsplash.com/photo-1506521781263-d8422e82f27a?auto=format&fit=crop&w=800&q=80",
-            "is_primary": true,
-            "display_order": 0,
-            "created_at": "2026-11-26T10:50:49.039Z"
-          },
-          {
-            "id": "photo-2",
-            "space_id": "spc-test-photo-1795690249039",
-            "storage_path": "https://images.unsplash.com/photo-1590674899484-d5640e854abe?auto=format&fit=crop&w=800&q=80",
-            "is_primary": false,
-            "display_order": 1,
-            "created_at": "2026-11-26T10:50:49.039Z"
-          }
-        ],
-        "created_at": "2026-11-26T10:50:49.039Z",
-        "updated_at": "2026-11-26T10:50:49.039Z",
-        "space_public_id": "PBN-S-N9LNZZLN"
       }
     ],
     [
@@ -3851,7 +3213,7 @@
           "car_suv",
           "car_hatchback"
         ],
-        "space_public_id": "PBN-S-TFSL2J43",
+        "space_public_id": "PBN-S-68ZAW8X5",
         "owner_public_id": "PBN-O-P6YC72RR",
         "google_maps_link": null,
         "landmark": null,
@@ -3902,7 +3264,7 @@
           "car_suv",
           "car_hatchback"
         ],
-        "space_public_id": "PBN-S-8VSY54QY",
+        "space_public_id": "PBN-S-BMDBGXXY",
         "owner_public_id": "PBN-O-3MBC4SE9",
         "google_maps_link": null,
         "landmark": null,
@@ -3953,7 +3315,7 @@
           "car_suv",
           "car_hatchback"
         ],
-        "space_public_id": "PBN-S-2WKMUP4L",
+        "space_public_id": "PBN-S-Y5DMZ9GU",
         "owner_public_id": "PBN-O-3MBC4SE9",
         "google_maps_link": null,
         "landmark": null,
@@ -4073,84 +3435,6 @@
       }
     ],
     [
-      "spc-test-5sogm",
-      {
-        "id": "spc-test-5sogm",
-        "property_id": "prop-1",
-        "provider_id": "host-payout-onryg",
-        "identifier": "Slot 101",
-        "title": "Covered Basement Parking Bay",
-        "parking_type": "covered",
-        "hourly_rate": 50,
-        "min_duration_hours": 1,
-        "max_duration_hours": 24,
-        "security_features": [
-          "cctv"
-        ],
-        "has_ev_charging": false,
-        "status": "submitted",
-        "is_active": false,
-        "created_at": "2026-11-29T06:09:23.597Z",
-        "updated_at": "2026-11-29T06:09:23.597Z",
-        "space_public_id": "PBN-S-FMJYK8HB",
-        "owner_public_id": "PBN-O-ZN23FSR2"
-      }
-    ],
-    [
-      "spc-test-flow-1795932563794",
-      {
-        "id": "spc-test-flow-1795932563794",
-        "title": "Bodakdev Premier Valet Parking",
-        "slug": "bodakdev-premier-valet-1795932563794",
-        "description": "Secure, covered valet parking in Bodakdev, Ahmedabad.",
-        "address_line1": "SG Highway, Bodakdev",
-        "city": "Ahmedabad",
-        "state": "Gujarat",
-        "postal_code": "380054",
-        "latitude": 23.0338,
-        "longitude": 72.505,
-        "hourly_rate": 60,
-        "daily_rate": 350,
-        "monthly_rate": 4500,
-        "total_spots": 10,
-        "available_spots": 10,
-        "vehicle_types": [
-          "car",
-          "suv"
-        ],
-        "access_type": "valet",
-        "amenities": [
-          "cctv",
-          "covered",
-          "security_guard"
-        ],
-        "status": "approved",
-        "is_active": true,
-        "rating_average": 0,
-        "rating_count": 0,
-        "created_at": "2026-11-29T06:09:23.794Z",
-        "updated_at": "2026-11-29T06:09:23.810Z",
-        "space_public_id": "PBN-S-PXS6SJGY"
-      }
-    ],
-    [
-      "spc-b-46ezo",
-      {
-        "id": "spc-b-46ezo",
-        "property_id": "025bbcfa-dee8-46c3-ac4c-c35d73b94d5c",
-        "provider_id": "22c2b423-605c-4aaf-a1e2-dfb5e587036f",
-        "identifier": "BAY-B1",
-        "title": "Host B Exclusive Covered Bay",
-        "parking_type": "covered",
-        "hourly_rate": 60,
-        "status": "approved",
-        "is_active": true,
-        "created_at": "2026-11-29T06:09:24.815Z",
-        "updated_at": "2026-11-29T06:09:24.815Z",
-        "space_public_id": "PBN-S-6SCAVLEB"
-      }
-    ],
-    [
       "35e02288-8088-4c54-abe5-ce5730037219",
       {
         "id": "35e02288-8088-4c54-abe5-ce5730037219",
@@ -4168,23 +3452,6 @@
       }
     ],
     [
-      "spc-concurrency-pi3j4",
-      {
-        "id": "spc-concurrency-pi3j4",
-        "property_id": "ec233b63-f105-40f6-aa5a-47e697b85601",
-        "provider_id": "774d55fe-e16e-4b42-a270-0d9af66312ac",
-        "identifier": "CONC-01",
-        "title": "Concurrency Test Space",
-        "parking_type": "covered",
-        "hourly_rate": 50,
-        "status": "approved",
-        "is_active": true,
-        "created_at": "2026-11-29T06:09:24.752Z",
-        "updated_at": "2026-11-29T06:09:24.752Z",
-        "space_public_id": "PBN-S-3V37F23Q"
-      }
-    ],
-    [
       "e6da0fde-ee2e-4c36-a685-27d63329d1cb",
       {
         "id": "e6da0fde-ee2e-4c36-a685-27d63329d1cb",
@@ -4199,159 +3466,6 @@
         "created_at": "2026-11-29T06:09:24.752Z",
         "updated_at": "2026-11-29T06:09:24.752Z",
         "space_public_id": "PBN-S-A4Y2UKCP"
-      }
-    ],
-    [
-      "spc-overlap-test-pbsw4",
-      {
-        "id": "spc-overlap-test-pbsw4",
-        "space_public_id": "PBN-S-OVL235",
-        "owner_public_id": "PBN-O-OVL001",
-        "property_id": "prop-overlap-01",
-        "provider_id": "usr-host-overlap-01",
-        "identifier": "Bay Overlap-99",
-        "title": "Test Overlap Spot Bodakdev",
-        "description": "Unit testing bay for overlap verification",
-        "parking_type": "covered",
-        "hourly_rate": 50,
-        "daily_rate": 400,
-        "min_duration_hours": 1,
-        "max_duration_hours": 24,
-        "access_instructions": "Gate 1",
-        "security_features": [
-          "cctv",
-          "gated_security"
-        ],
-        "has_ev_charging": true,
-        "status": "approved",
-        "is_active": true,
-        "created_at": "2026-11-29T06:09:25.115Z",
-        "updated_at": "2026-11-29T06:09:25.115Z",
-        "vehicle_types": [
-          "car_sedan",
-          "car_suv"
-        ]
-      }
-    ],
-    [
-      "spc-test-title-s1zqc",
-      {
-        "id": "spc-test-title-s1zqc",
-        "property_id": "prop-test-01",
-        "provider_id": "usr-host-ahmedabad-01",
-        "identifier": "Slot T-99",
-        "title": "Covered Parking at Titanium City Centre, Prahlad Nagar",
-        "parking_type": "covered",
-        "hourly_rate": 40,
-        "min_duration_hours": 1,
-        "max_duration_hours": 24,
-        "security_features": [
-          "cctv",
-          "gated_security"
-        ],
-        "has_ev_charging": true,
-        "status": "submitted",
-        "is_active": false,
-        "created_at": "2026-11-29T06:09:25.714Z",
-        "updated_at": "2026-11-29T06:09:25.714Z",
-        "space_public_id": "PBN-S-7YP52WXY",
-        "owner_public_id": "PBN-O-HST001"
-      }
-    ],
-    [
-      "spc-test-photo-1795932568959",
-      {
-        "id": "spc-test-photo-1795932568959",
-        "property_id": "prop-test-photo-1795932568959",
-        "provider_id": "hst-test-photo-1795932568959",
-        "identifier": "Slot C-22",
-        "title": "VIP Stilt Bay near Taj Skyline",
-        "landmark": "Opposite Taj Skyline",
-        "google_maps_link": "https://maps.app.goo.gl/tajSkylinePin",
-        "parking_type": "covered",
-        "hourly_rate": 70,
-        "min_duration_hours": 1,
-        "max_duration_hours": 24,
-        "status": "approved",
-        "is_active": true,
-        "security_features": [
-          "cctv",
-          "valet"
-        ],
-        "has_ev_charging": true,
-        "property": {
-          "id": "prop-test-photo-1795932568959",
-          "provider_id": "hst-test-photo-1795932568959",
-          "title": "Shivalik Complex",
-          "property_type": "commercial_lot",
-          "address_line1": "Sindhu Bhavan Road",
-          "landmark": "Opposite Taj Skyline",
-          "area": "Bodakdev",
-          "city": "Ahmedabad",
-          "postal_code": "380054",
-          "latitude": 23.0456,
-          "longitude": 72.5123,
-          "google_maps_link": "https://maps.app.goo.gl/tajSkylinePin",
-          "created_at": "2026-11-29T06:09:28.959Z"
-        },
-        "photos": [
-          {
-            "id": "photo-1",
-            "space_id": "spc-test-photo-1795932568959",
-            "storage_path": "https://images.unsplash.com/photo-1506521781263-d8422e82f27a?auto=format&fit=crop&w=800&q=80",
-            "is_primary": true,
-            "display_order": 0,
-            "created_at": "2026-11-29T06:09:28.959Z"
-          },
-          {
-            "id": "photo-2",
-            "space_id": "spc-test-photo-1795932568959",
-            "storage_path": "https://images.unsplash.com/photo-1590674899484-d5640e854abe?auto=format&fit=crop&w=800&q=80",
-            "is_primary": false,
-            "display_order": 1,
-            "created_at": "2026-11-29T06:09:28.959Z"
-          }
-        ],
-        "created_at": "2026-11-29T06:09:28.959Z",
-        "updated_at": "2026-11-29T06:09:28.959Z",
-        "space_public_id": "PBN-S-SXXV2NVN"
-      }
-    ],
-    [
-      "spc-test-flow-1795933708204",
-      {
-        "id": "spc-test-flow-1795933708204",
-        "title": "Bodakdev Premier Valet Parking",
-        "slug": "bodakdev-premier-valet-1795933708204",
-        "description": "Secure, covered valet parking in Bodakdev, Ahmedabad.",
-        "address_line1": "SG Highway, Bodakdev",
-        "city": "Ahmedabad",
-        "state": "Gujarat",
-        "postal_code": "380054",
-        "latitude": 23.0338,
-        "longitude": 72.505,
-        "hourly_rate": 60,
-        "daily_rate": 350,
-        "monthly_rate": 4500,
-        "total_spots": 10,
-        "available_spots": 10,
-        "vehicle_types": [
-          "car",
-          "suv"
-        ],
-        "access_type": "valet",
-        "amenities": [
-          "cctv",
-          "covered",
-          "security_guard"
-        ],
-        "status": "approved",
-        "is_active": true,
-        "rating_average": 0,
-        "rating_count": 0,
-        "created_at": "2026-11-29T06:28:28.204Z",
-        "updated_at": "2026-11-29T06:28:28.217Z",
-        "space_public_id": "PBN-S-2TA74GWJ"
       }
     ],
     [
@@ -4388,79 +3502,6 @@
       }
     ],
     [
-      "spc-test-bwlie",
-      {
-        "id": "spc-test-bwlie",
-        "property_id": "prop-1",
-        "provider_id": "host-payout-11ee9",
-        "identifier": "Slot 101",
-        "title": "Covered Basement Parking Bay",
-        "parking_type": "covered",
-        "hourly_rate": 50,
-        "min_duration_hours": 1,
-        "max_duration_hours": 24,
-        "security_features": [
-          "cctv"
-        ],
-        "has_ev_charging": false,
-        "status": "submitted",
-        "is_active": false,
-        "created_at": "2026-11-29T06:28:28.812Z",
-        "updated_at": "2026-11-29T06:28:28.812Z",
-        "space_public_id": "PBN-S-5GDH8D3B",
-        "owner_public_id": "PBN-O-EWC3BT7Y"
-      }
-    ],
-    [
-      "spc-overlap-test-aods1",
-      {
-        "id": "spc-overlap-test-aods1",
-        "space_public_id": "PBN-S-OVL429",
-        "owner_public_id": "PBN-O-OVL001",
-        "property_id": "prop-overlap-01",
-        "provider_id": "usr-host-overlap-01",
-        "identifier": "Bay Overlap-99",
-        "title": "Test Overlap Spot Bodakdev",
-        "description": "Unit testing bay for overlap verification",
-        "parking_type": "covered",
-        "hourly_rate": 50,
-        "daily_rate": 400,
-        "min_duration_hours": 1,
-        "max_duration_hours": 24,
-        "access_instructions": "Gate 1",
-        "security_features": [
-          "cctv",
-          "gated_security"
-        ],
-        "has_ev_charging": true,
-        "status": "approved",
-        "is_active": true,
-        "created_at": "2026-11-29T06:28:29.539Z",
-        "updated_at": "2026-11-29T06:28:29.539Z",
-        "vehicle_types": [
-          "car_sedan",
-          "car_suv"
-        ]
-      }
-    ],
-    [
-      "spc-b-t2rcd",
-      {
-        "id": "spc-b-t2rcd",
-        "property_id": "025bbcfa-dee8-46c3-ac4c-c35d73b94d5c",
-        "provider_id": "f0d0ff9b-05c7-475b-a32b-51a88b92c631",
-        "identifier": "BAY-B1",
-        "title": "Host B Exclusive Covered Bay",
-        "parking_type": "covered",
-        "hourly_rate": 60,
-        "status": "approved",
-        "is_active": true,
-        "created_at": "2026-11-29T06:28:30.016Z",
-        "updated_at": "2026-11-29T06:28:30.016Z",
-        "space_public_id": "PBN-S-G2B22XUM"
-      }
-    ],
-    [
       "40bae545-a1f8-416a-a25a-dc39a72ba03e",
       {
         "id": "40bae545-a1f8-416a-a25a-dc39a72ba03e",
@@ -4478,23 +3519,6 @@
       }
     ],
     [
-      "spc-concurrency-g1djf",
-      {
-        "id": "spc-concurrency-g1djf",
-        "property_id": "ec233b63-f105-40f6-aa5a-47e697b85601",
-        "provider_id": "774d55fe-e16e-4b42-a270-0d9af66312ac",
-        "identifier": "CONC-01",
-        "title": "Concurrency Test Space",
-        "parking_type": "covered",
-        "hourly_rate": 50,
-        "status": "approved",
-        "is_active": true,
-        "created_at": "2026-11-29T06:28:29.953Z",
-        "updated_at": "2026-11-29T06:28:29.953Z",
-        "space_public_id": "PBN-S-QDRHFNA4"
-      }
-    ],
-    [
       "86fc9247-3cec-40a8-a352-6e0748a2adc3",
       {
         "id": "86fc9247-3cec-40a8-a352-6e0748a2adc3",
@@ -4509,127 +3533,6 @@
         "created_at": "2026-11-29T06:28:29.953Z",
         "updated_at": "2026-11-29T06:28:29.953Z",
         "space_public_id": "PBN-S-MLJBB38T"
-      }
-    ],
-    [
-      "spc-test-title-pnl1v",
-      {
-        "id": "spc-test-title-pnl1v",
-        "property_id": "prop-test-01",
-        "provider_id": "usr-host-ahmedabad-01",
-        "identifier": "Slot T-99",
-        "title": "Covered Parking at Titanium City Centre, Prahlad Nagar",
-        "parking_type": "covered",
-        "hourly_rate": 40,
-        "min_duration_hours": 1,
-        "max_duration_hours": 24,
-        "security_features": [
-          "cctv",
-          "gated_security"
-        ],
-        "has_ev_charging": true,
-        "status": "submitted",
-        "is_active": false,
-        "created_at": "2026-11-29T06:28:30.864Z",
-        "updated_at": "2026-11-29T06:28:30.864Z",
-        "space_public_id": "PBN-S-6GDDWPFZ",
-        "owner_public_id": "PBN-O-HST001"
-      }
-    ],
-    [
-      "spc-test-photo-1795933714721",
-      {
-        "id": "spc-test-photo-1795933714721",
-        "property_id": "prop-test-photo-1795933714721",
-        "provider_id": "hst-test-photo-1795933714721",
-        "identifier": "Slot C-22",
-        "title": "VIP Stilt Bay near Taj Skyline",
-        "landmark": "Opposite Taj Skyline",
-        "google_maps_link": "https://maps.app.goo.gl/tajSkylinePin",
-        "parking_type": "covered",
-        "hourly_rate": 70,
-        "min_duration_hours": 1,
-        "max_duration_hours": 24,
-        "status": "approved",
-        "is_active": true,
-        "security_features": [
-          "cctv",
-          "valet"
-        ],
-        "has_ev_charging": true,
-        "property": {
-          "id": "prop-test-photo-1795933714721",
-          "provider_id": "hst-test-photo-1795933714721",
-          "title": "Shivalik Complex",
-          "property_type": "commercial_lot",
-          "address_line1": "Sindhu Bhavan Road",
-          "landmark": "Opposite Taj Skyline",
-          "area": "Bodakdev",
-          "city": "Ahmedabad",
-          "postal_code": "380054",
-          "latitude": 23.0456,
-          "longitude": 72.5123,
-          "google_maps_link": "https://maps.app.goo.gl/tajSkylinePin",
-          "created_at": "2026-11-29T06:28:34.721Z"
-        },
-        "photos": [
-          {
-            "id": "photo-1",
-            "space_id": "spc-test-photo-1795933714721",
-            "storage_path": "https://images.unsplash.com/photo-1506521781263-d8422e82f27a?auto=format&fit=crop&w=800&q=80",
-            "is_primary": true,
-            "display_order": 0,
-            "created_at": "2026-11-29T06:28:34.721Z"
-          },
-          {
-            "id": "photo-2",
-            "space_id": "spc-test-photo-1795933714721",
-            "storage_path": "https://images.unsplash.com/photo-1590674899484-d5640e854abe?auto=format&fit=crop&w=800&q=80",
-            "is_primary": false,
-            "display_order": 1,
-            "created_at": "2026-11-29T06:28:34.721Z"
-          }
-        ],
-        "created_at": "2026-11-29T06:28:34.721Z",
-        "updated_at": "2026-11-29T06:28:34.721Z",
-        "space_public_id": "PBN-S-NN5UWEK7"
-      }
-    ],
-    [
-      "spc-test-flow-1795935472836",
-      {
-        "id": "spc-test-flow-1795935472836",
-        "title": "Bodakdev Premier Valet Parking",
-        "slug": "bodakdev-premier-valet-1795935472836",
-        "description": "Secure, covered valet parking in Bodakdev, Ahmedabad.",
-        "address_line1": "SG Highway, Bodakdev",
-        "city": "Ahmedabad",
-        "state": "Gujarat",
-        "postal_code": "380054",
-        "latitude": 23.0338,
-        "longitude": 72.505,
-        "hourly_rate": 60,
-        "daily_rate": 350,
-        "monthly_rate": 4500,
-        "total_spots": 10,
-        "available_spots": 10,
-        "vehicle_types": [
-          "car",
-          "suv"
-        ],
-        "access_type": "valet",
-        "amenities": [
-          "cctv",
-          "covered",
-          "security_guard"
-        ],
-        "status": "approved",
-        "is_active": true,
-        "rating_average": 0,
-        "rating_count": 0,
-        "created_at": "2026-11-29T06:57:52.836Z",
-        "updated_at": "2026-11-29T06:57:52.845Z",
-        "space_public_id": "PBN-S-6DMF9S85"
       }
     ],
     [
@@ -4666,79 +3569,6 @@
       }
     ],
     [
-      "spc-test-bn2tc",
-      {
-        "id": "spc-test-bn2tc",
-        "property_id": "prop-1",
-        "provider_id": "host-payout-a6jie",
-        "identifier": "Slot 101",
-        "title": "Covered Basement Parking Bay",
-        "parking_type": "covered",
-        "hourly_rate": 50,
-        "min_duration_hours": 1,
-        "max_duration_hours": 24,
-        "security_features": [
-          "cctv"
-        ],
-        "has_ev_charging": false,
-        "status": "submitted",
-        "is_active": false,
-        "created_at": "2026-11-29T06:57:53.532Z",
-        "updated_at": "2026-11-29T06:57:53.532Z",
-        "space_public_id": "PBN-S-PWWPAXSV",
-        "owner_public_id": "PBN-O-YVULMLTL"
-      }
-    ],
-    [
-      "spc-overlap-test-ypkjy",
-      {
-        "id": "spc-overlap-test-ypkjy",
-        "space_public_id": "PBN-S-OVL942",
-        "owner_public_id": "PBN-O-OVL001",
-        "property_id": "prop-overlap-01",
-        "provider_id": "usr-host-overlap-01",
-        "identifier": "Bay Overlap-99",
-        "title": "Test Overlap Spot Bodakdev",
-        "description": "Unit testing bay for overlap verification",
-        "parking_type": "covered",
-        "hourly_rate": 50,
-        "daily_rate": 400,
-        "min_duration_hours": 1,
-        "max_duration_hours": 24,
-        "access_instructions": "Gate 1",
-        "security_features": [
-          "cctv",
-          "gated_security"
-        ],
-        "has_ev_charging": true,
-        "status": "approved",
-        "is_active": true,
-        "created_at": "2026-11-29T06:57:54.275Z",
-        "updated_at": "2026-11-29T06:57:54.275Z",
-        "vehicle_types": [
-          "car_sedan",
-          "car_suv"
-        ]
-      }
-    ],
-    [
-      "spc-b-gul4p",
-      {
-        "id": "spc-b-gul4p",
-        "property_id": "025bbcfa-dee8-46c3-ac4c-c35d73b94d5c",
-        "provider_id": "4dda47e3-91a8-41f2-a536-bed73f997be9",
-        "identifier": "BAY-B1",
-        "title": "Host B Exclusive Covered Bay",
-        "parking_type": "covered",
-        "hourly_rate": 60,
-        "status": "approved",
-        "is_active": true,
-        "created_at": "2026-11-29T06:57:54.484Z",
-        "updated_at": "2026-11-29T06:57:54.484Z",
-        "space_public_id": "PBN-S-4CP7TX4E"
-      }
-    ],
-    [
       "be40c4f6-52bf-42b1-a3b1-87cdf1f7f540",
       {
         "id": "be40c4f6-52bf-42b1-a3b1-87cdf1f7f540",
@@ -4756,23 +3586,6 @@
       }
     ],
     [
-      "spc-concurrency-q9pjf",
-      {
-        "id": "spc-concurrency-q9pjf",
-        "property_id": "ec233b63-f105-40f6-aa5a-47e697b85601",
-        "provider_id": "774d55fe-e16e-4b42-a270-0d9af66312ac",
-        "identifier": "CONC-01",
-        "title": "Concurrency Test Space",
-        "parking_type": "covered",
-        "hourly_rate": 50,
-        "status": "approved",
-        "is_active": true,
-        "created_at": "2026-11-29T06:57:54.418Z",
-        "updated_at": "2026-11-29T06:57:54.418Z",
-        "space_public_id": "PBN-S-C5UQADZG"
-      }
-    ],
-    [
       "bd538c81-7877-4378-a2fc-54b79139f430",
       {
         "id": "bd538c81-7877-4378-a2fc-54b79139f430",
@@ -4787,127 +3600,6 @@
         "created_at": "2026-11-29T06:57:54.418Z",
         "updated_at": "2026-11-29T06:57:54.418Z",
         "space_public_id": "PBN-S-YSYDWBCK"
-      }
-    ],
-    [
-      "spc-test-title-wx2mb",
-      {
-        "id": "spc-test-title-wx2mb",
-        "property_id": "prop-test-01",
-        "provider_id": "usr-host-ahmedabad-01",
-        "identifier": "Slot T-99",
-        "title": "Covered Parking at Titanium City Centre, Prahlad Nagar",
-        "parking_type": "covered",
-        "hourly_rate": 40,
-        "min_duration_hours": 1,
-        "max_duration_hours": 24,
-        "security_features": [
-          "cctv",
-          "gated_security"
-        ],
-        "has_ev_charging": true,
-        "status": "submitted",
-        "is_active": false,
-        "created_at": "2026-11-29T06:57:55.550Z",
-        "updated_at": "2026-11-29T06:57:55.550Z",
-        "space_public_id": "PBN-S-DDF7LXUW",
-        "owner_public_id": "PBN-O-HST001"
-      }
-    ],
-    [
-      "spc-test-photo-1795935479385",
-      {
-        "id": "spc-test-photo-1795935479385",
-        "property_id": "prop-test-photo-1795935479385",
-        "provider_id": "hst-test-photo-1795935479385",
-        "identifier": "Slot C-22",
-        "title": "VIP Stilt Bay near Taj Skyline",
-        "landmark": "Opposite Taj Skyline",
-        "google_maps_link": "https://maps.app.goo.gl/tajSkylinePin",
-        "parking_type": "covered",
-        "hourly_rate": 70,
-        "min_duration_hours": 1,
-        "max_duration_hours": 24,
-        "status": "approved",
-        "is_active": true,
-        "security_features": [
-          "cctv",
-          "valet"
-        ],
-        "has_ev_charging": true,
-        "property": {
-          "id": "prop-test-photo-1795935479385",
-          "provider_id": "hst-test-photo-1795935479385",
-          "title": "Shivalik Complex",
-          "property_type": "commercial_lot",
-          "address_line1": "Sindhu Bhavan Road",
-          "landmark": "Opposite Taj Skyline",
-          "area": "Bodakdev",
-          "city": "Ahmedabad",
-          "postal_code": "380054",
-          "latitude": 23.0456,
-          "longitude": 72.5123,
-          "google_maps_link": "https://maps.app.goo.gl/tajSkylinePin",
-          "created_at": "2026-11-29T06:57:59.386Z"
-        },
-        "photos": [
-          {
-            "id": "photo-1",
-            "space_id": "spc-test-photo-1795935479385",
-            "storage_path": "https://images.unsplash.com/photo-1506521781263-d8422e82f27a?auto=format&fit=crop&w=800&q=80",
-            "is_primary": true,
-            "display_order": 0,
-            "created_at": "2026-11-29T06:57:59.386Z"
-          },
-          {
-            "id": "photo-2",
-            "space_id": "spc-test-photo-1795935479385",
-            "storage_path": "https://images.unsplash.com/photo-1590674899484-d5640e854abe?auto=format&fit=crop&w=800&q=80",
-            "is_primary": false,
-            "display_order": 1,
-            "created_at": "2026-11-29T06:57:59.386Z"
-          }
-        ],
-        "created_at": "2026-11-29T06:57:59.386Z",
-        "updated_at": "2026-11-29T06:57:59.386Z",
-        "space_public_id": "PBN-S-W7Z6V678"
-      }
-    ],
-    [
-      "spc-test-flow-1795935717635",
-      {
-        "id": "spc-test-flow-1795935717635",
-        "title": "Bodakdev Premier Valet Parking",
-        "slug": "bodakdev-premier-valet-1795935717635",
-        "description": "Secure, covered valet parking in Bodakdev, Ahmedabad.",
-        "address_line1": "SG Highway, Bodakdev",
-        "city": "Ahmedabad",
-        "state": "Gujarat",
-        "postal_code": "380054",
-        "latitude": 23.0338,
-        "longitude": 72.505,
-        "hourly_rate": 60,
-        "daily_rate": 350,
-        "monthly_rate": 4500,
-        "total_spots": 10,
-        "available_spots": 10,
-        "vehicle_types": [
-          "car",
-          "suv"
-        ],
-        "access_type": "valet",
-        "amenities": [
-          "cctv",
-          "covered",
-          "security_guard"
-        ],
-        "status": "submitted",
-        "is_active": false,
-        "rating_average": 0,
-        "rating_count": 0,
-        "created_at": "2026-11-29T07:01:57.635Z",
-        "updated_at": "2026-11-29T07:01:57.635Z",
-        "space_public_id": "PBN-S-XSMWLMXZ"
       }
     ],
     [
@@ -4944,79 +3636,6 @@
       }
     ],
     [
-      "spc-test-2qohf",
-      {
-        "id": "spc-test-2qohf",
-        "property_id": "prop-1",
-        "provider_id": "host-payout-toaot",
-        "identifier": "Slot 101",
-        "title": "Covered Basement Parking Bay",
-        "parking_type": "covered",
-        "hourly_rate": 50,
-        "min_duration_hours": 1,
-        "max_duration_hours": 24,
-        "security_features": [
-          "cctv"
-        ],
-        "has_ev_charging": false,
-        "status": "submitted",
-        "is_active": false,
-        "created_at": "2026-11-29T07:01:58.131Z",
-        "updated_at": "2026-11-29T07:01:58.132Z",
-        "space_public_id": "PBN-S-LNKCJ8DC",
-        "owner_public_id": "PBN-O-RGHC32QE"
-      }
-    ],
-    [
-      "spc-overlap-test-tnrij",
-      {
-        "id": "spc-overlap-test-tnrij",
-        "space_public_id": "PBN-S-OVL939",
-        "owner_public_id": "PBN-O-OVL001",
-        "property_id": "prop-overlap-01",
-        "provider_id": "usr-host-overlap-01",
-        "identifier": "Bay Overlap-99",
-        "title": "Test Overlap Spot Bodakdev",
-        "description": "Unit testing bay for overlap verification",
-        "parking_type": "covered",
-        "hourly_rate": 50,
-        "daily_rate": 400,
-        "min_duration_hours": 1,
-        "max_duration_hours": 24,
-        "access_instructions": "Gate 1",
-        "security_features": [
-          "cctv",
-          "gated_security"
-        ],
-        "has_ev_charging": true,
-        "status": "approved",
-        "is_active": true,
-        "created_at": "2026-11-29T07:01:58.751Z",
-        "updated_at": "2026-11-29T07:01:58.751Z",
-        "vehicle_types": [
-          "car_sedan",
-          "car_suv"
-        ]
-      }
-    ],
-    [
-      "spc-b-cdgv5",
-      {
-        "id": "spc-b-cdgv5",
-        "property_id": "025bbcfa-dee8-46c3-ac4c-c35d73b94d5c",
-        "provider_id": "779d9305-8d32-42ce-afe1-a8232d2c8fd5",
-        "identifier": "BAY-B1",
-        "title": "Host B Exclusive Covered Bay",
-        "parking_type": "covered",
-        "hourly_rate": 60,
-        "status": "approved",
-        "is_active": true,
-        "created_at": "2026-11-29T07:01:59.041Z",
-        "updated_at": "2026-11-29T07:01:59.041Z",
-        "space_public_id": "PBN-S-ZBRP6U9S"
-      }
-    ],
-    [
       "70a6bb93-4a78-468f-ada7-7fb972fc05a3",
       {
         "id": "70a6bb93-4a78-468f-ada7-7fb972fc05a3",
@@ -5034,23 +3653,6 @@
       }
     ],
     [
-      "spc-concurrency-m9gwm",
-      {
-        "id": "spc-concurrency-m9gwm",
-        "property_id": "ec233b63-f105-40f6-aa5a-47e697b85601",
-        "provider_id": "774d55fe-e16e-4b42-a270-0d9af66312ac",
-        "identifier": "CONC-01",
-        "title": "Concurrency Test Space",
-        "parking_type": "covered",
-        "hourly_rate": 50,
-        "status": "approved",
-        "is_active": true,
-        "created_at": "2026-11-29T07:01:58.970Z",
-        "updated_at": "2026-11-29T07:01:58.970Z",
-        "space_public_id": "PBN-S-A927EPPX"
-      }
-    ],
-    [
       "ca4a5d82-5e33-4e9e-a501-74ca92955e07",
       {
         "id": "ca4a5d82-5e33-4e9e-a501-74ca92955e07",
@@ -5065,90 +3667,6 @@
         "created_at": "2026-11-29T07:01:58.970Z",
         "updated_at": "2026-11-29T07:01:58.970Z",
         "space_public_id": "PBN-S-AUKJRZ6W"
-      }
-    ],
-    [
-      "spc-test-title-tawkb",
-      {
-        "id": "spc-test-title-tawkb",
-        "property_id": "prop-test-01",
-        "provider_id": "usr-host-ahmedabad-01",
-        "identifier": "Slot T-99",
-        "title": "Covered Parking at Titanium City Centre, Prahlad Nagar",
-        "parking_type": "covered",
-        "hourly_rate": 40,
-        "min_duration_hours": 1,
-        "max_duration_hours": 24,
-        "security_features": [
-          "cctv",
-          "gated_security"
-        ],
-        "has_ev_charging": true,
-        "status": "submitted",
-        "is_active": false,
-        "created_at": "2026-11-29T07:02:00.084Z",
-        "updated_at": "2026-11-29T07:02:00.084Z",
-        "space_public_id": "PBN-S-G6FMFMKC",
-        "owner_public_id": "PBN-O-HST001"
-      }
-    ],
-    [
-      "spc-test-photo-1795935722922",
-      {
-        "id": "spc-test-photo-1795935722922",
-        "property_id": "prop-test-photo-1795935722922",
-        "provider_id": "hst-test-photo-1795935722922",
-        "identifier": "Slot C-22",
-        "title": "VIP Stilt Bay near Taj Skyline",
-        "landmark": "Opposite Taj Skyline",
-        "google_maps_link": "https://maps.app.goo.gl/tajSkylinePin",
-        "parking_type": "covered",
-        "hourly_rate": 70,
-        "min_duration_hours": 1,
-        "max_duration_hours": 24,
-        "status": "approved",
-        "is_active": true,
-        "security_features": [
-          "cctv",
-          "valet"
-        ],
-        "has_ev_charging": true,
-        "property": {
-          "id": "prop-test-photo-1795935722922",
-          "provider_id": "hst-test-photo-1795935722922",
-          "title": "Shivalik Complex",
-          "property_type": "commercial_lot",
-          "address_line1": "Sindhu Bhavan Road",
-          "landmark": "Opposite Taj Skyline",
-          "area": "Bodakdev",
-          "city": "Ahmedabad",
-          "postal_code": "380054",
-          "latitude": 23.0456,
-          "longitude": 72.5123,
-          "google_maps_link": "https://maps.app.goo.gl/tajSkylinePin",
-          "created_at": "2026-11-29T07:02:02.922Z"
-        },
-        "photos": [
-          {
-            "id": "photo-1",
-            "space_id": "spc-test-photo-1795935722922",
-            "storage_path": "https://images.unsplash.com/photo-1506521781263-d8422e82f27a?auto=format&fit=crop&w=800&q=80",
-            "is_primary": true,
-            "display_order": 0,
-            "created_at": "2026-11-29T07:02:02.922Z"
-          },
-          {
-            "id": "photo-2",
-            "space_id": "spc-test-photo-1795935722922",
-            "storage_path": "https://images.unsplash.com/photo-1590674899484-d5640e854abe?auto=format&fit=crop&w=800&q=80",
-            "is_primary": false,
-            "display_order": 1,
-            "created_at": "2026-11-29T07:02:02.922Z"
-          }
-        ],
-        "created_at": "2026-11-29T07:02:02.922Z",
-        "updated_at": "2026-11-29T07:02:02.922Z",
-        "space_public_id": "PBN-S-PZNU3L85"
       }
     ],
     [
@@ -5226,43 +3744,6 @@
       }
     ],
     [
-      "spc-test-flow-1795935861364",
-      {
-        "id": "spc-test-flow-1795935861364",
-        "title": "Bodakdev Premier Valet Parking",
-        "slug": "bodakdev-premier-valet-1795935861364",
-        "description": "Secure, covered valet parking in Bodakdev, Ahmedabad.",
-        "address_line1": "SG Highway, Bodakdev",
-        "city": "Ahmedabad",
-        "state": "Gujarat",
-        "postal_code": "380054",
-        "latitude": 23.0338,
-        "longitude": 72.505,
-        "hourly_rate": 60,
-        "daily_rate": 350,
-        "monthly_rate": 4500,
-        "total_spots": 10,
-        "available_spots": 10,
-        "vehicle_types": [
-          "car",
-          "suv"
-        ],
-        "access_type": "valet",
-        "amenities": [
-          "cctv",
-          "covered",
-          "security_guard"
-        ],
-        "status": "submitted",
-        "is_active": false,
-        "rating_average": 0,
-        "rating_count": 0,
-        "created_at": "2026-11-29T07:04:21.364Z",
-        "updated_at": "2026-11-29T07:04:21.364Z",
-        "space_public_id": "PBN-S-PTFRSGHB"
-      }
-    ],
-    [
       "sp-test-1795935861522",
       {
         "id": "sp-test-1795935861522",
@@ -5296,79 +3777,6 @@
       }
     ],
     [
-      "spc-test-mikcr",
-      {
-        "id": "spc-test-mikcr",
-        "property_id": "prop-1",
-        "provider_id": "host-payout-0b56u",
-        "identifier": "Slot 101",
-        "title": "Covered Basement Parking Bay",
-        "parking_type": "covered",
-        "hourly_rate": 50,
-        "min_duration_hours": 1,
-        "max_duration_hours": 24,
-        "security_features": [
-          "cctv"
-        ],
-        "has_ev_charging": false,
-        "status": "submitted",
-        "is_active": false,
-        "created_at": "2026-11-29T07:04:22.037Z",
-        "updated_at": "2026-11-29T07:04:22.037Z",
-        "space_public_id": "PBN-S-MTW7RRNT",
-        "owner_public_id": "PBN-O-9W4B4UET"
-      }
-    ],
-    [
-      "spc-overlap-test-w5tws",
-      {
-        "id": "spc-overlap-test-w5tws",
-        "space_public_id": "PBN-S-OVL246",
-        "owner_public_id": "PBN-O-OVL001",
-        "property_id": "prop-overlap-01",
-        "provider_id": "usr-host-overlap-01",
-        "identifier": "Bay Overlap-99",
-        "title": "Test Overlap Spot Bodakdev",
-        "description": "Unit testing bay for overlap verification",
-        "parking_type": "covered",
-        "hourly_rate": 50,
-        "daily_rate": 400,
-        "min_duration_hours": 1,
-        "max_duration_hours": 24,
-        "access_instructions": "Gate 1",
-        "security_features": [
-          "cctv",
-          "gated_security"
-        ],
-        "has_ev_charging": true,
-        "status": "approved",
-        "is_active": true,
-        "created_at": "2026-11-29T07:04:22.818Z",
-        "updated_at": "2026-11-29T07:04:22.818Z",
-        "vehicle_types": [
-          "car_sedan",
-          "car_suv"
-        ]
-      }
-    ],
-    [
-      "spc-b-bw0lv",
-      {
-        "id": "spc-b-bw0lv",
-        "property_id": "025bbcfa-dee8-46c3-ac4c-c35d73b94d5c",
-        "provider_id": "ce8a86a3-ee53-4f42-a2ae-1cdddeef3a93",
-        "identifier": "BAY-B1",
-        "title": "Host B Exclusive Covered Bay",
-        "parking_type": "covered",
-        "hourly_rate": 60,
-        "status": "approved",
-        "is_active": true,
-        "created_at": "2026-11-29T07:04:23.181Z",
-        "updated_at": "2026-11-29T07:04:23.181Z",
-        "space_public_id": "PBN-S-7TJ4H4WB"
-      }
-    ],
-    [
       "8391ac62-f3ba-47cc-ad68-3ea557addabb",
       {
         "id": "8391ac62-f3ba-47cc-ad68-3ea557addabb",
@@ -5383,23 +3791,6 @@
         "created_at": "2026-11-29T07:04:23.181Z",
         "updated_at": "2026-11-29T07:04:23.181Z",
         "space_public_id": "PBN-S-RWXH5TCG"
-      }
-    ],
-    [
-      "spc-concurrency-rvuka",
-      {
-        "id": "spc-concurrency-rvuka",
-        "property_id": "ec233b63-f105-40f6-aa5a-47e697b85601",
-        "provider_id": "774d55fe-e16e-4b42-a270-0d9af66312ac",
-        "identifier": "CONC-01",
-        "title": "Concurrency Test Space",
-        "parking_type": "covered",
-        "hourly_rate": 50,
-        "status": "approved",
-        "is_active": true,
-        "created_at": "2026-11-29T07:04:23.111Z",
-        "updated_at": "2026-11-29T07:04:23.111Z",
-        "space_public_id": "PBN-S-8ZYP633M"
       }
     ],
     [
@@ -5491,90 +3882,6 @@
           "created_at": "2026-11-29T07:04:23.621Z"
         },
         "space_public_id": "PBN-S-76L9L233"
-      }
-    ],
-    [
-      "spc-test-title-gi632",
-      {
-        "id": "spc-test-title-gi632",
-        "property_id": "prop-test-01",
-        "provider_id": "usr-host-ahmedabad-01",
-        "identifier": "Slot T-99",
-        "title": "Covered Parking at Titanium City Centre, Prahlad Nagar",
-        "parking_type": "covered",
-        "hourly_rate": 40,
-        "min_duration_hours": 1,
-        "max_duration_hours": 24,
-        "security_features": [
-          "cctv",
-          "gated_security"
-        ],
-        "has_ev_charging": true,
-        "status": "submitted",
-        "is_active": false,
-        "created_at": "2026-11-29T07:04:23.992Z",
-        "updated_at": "2026-11-29T07:04:23.992Z",
-        "space_public_id": "PBN-S-4UDLHGMJ",
-        "owner_public_id": "PBN-O-HST001"
-      }
-    ],
-    [
-      "spc-test-photo-1795935867829",
-      {
-        "id": "spc-test-photo-1795935867829",
-        "property_id": "prop-test-photo-1795935867829",
-        "provider_id": "hst-test-photo-1795935867829",
-        "identifier": "Slot C-22",
-        "title": "VIP Stilt Bay near Taj Skyline",
-        "landmark": "Opposite Taj Skyline",
-        "google_maps_link": "https://maps.app.goo.gl/tajSkylinePin",
-        "parking_type": "covered",
-        "hourly_rate": 70,
-        "min_duration_hours": 1,
-        "max_duration_hours": 24,
-        "status": "approved",
-        "is_active": true,
-        "security_features": [
-          "cctv",
-          "valet"
-        ],
-        "has_ev_charging": true,
-        "property": {
-          "id": "prop-test-photo-1795935867829",
-          "provider_id": "hst-test-photo-1795935867829",
-          "title": "Shivalik Complex",
-          "property_type": "commercial_lot",
-          "address_line1": "Sindhu Bhavan Road",
-          "landmark": "Opposite Taj Skyline",
-          "area": "Bodakdev",
-          "city": "Ahmedabad",
-          "postal_code": "380054",
-          "latitude": 23.0456,
-          "longitude": 72.5123,
-          "google_maps_link": "https://maps.app.goo.gl/tajSkylinePin",
-          "created_at": "2026-11-29T07:04:27.829Z"
-        },
-        "photos": [
-          {
-            "id": "photo-1",
-            "space_id": "spc-test-photo-1795935867829",
-            "storage_path": "https://images.unsplash.com/photo-1506521781263-d8422e82f27a?auto=format&fit=crop&w=800&q=80",
-            "is_primary": true,
-            "display_order": 0,
-            "created_at": "2026-11-29T07:04:27.829Z"
-          },
-          {
-            "id": "photo-2",
-            "space_id": "spc-test-photo-1795935867829",
-            "storage_path": "https://images.unsplash.com/photo-1590674899484-d5640e854abe?auto=format&fit=crop&w=800&q=80",
-            "is_primary": false,
-            "display_order": 1,
-            "created_at": "2026-11-29T07:04:27.829Z"
-          }
-        ],
-        "created_at": "2026-11-29T07:04:27.829Z",
-        "updated_at": "2026-11-29T07:04:27.829Z",
-        "space_public_id": "PBN-S-QXGE75NB"
       }
     ],
     [
@@ -5857,6 +4164,1864 @@
           "created_at": "2026-11-29T08:33:59.440Z"
         },
         "space_public_id": "PBN-S-42H9A6AB"
+      }
+    ],
+    [
+      "277ed480-40fe-469e-a608-1e1e89b9ca60",
+      {
+        "id": "277ed480-40fe-469e-a608-1e1e89b9ca60",
+        "property_id": "ec233b63-f105-40f6-aa5a-47e697b85601",
+        "provider_id": "774d55fe-e16e-4b42-a270-0d9af66312ac",
+        "identifier": "CONC-01",
+        "title": "Concurrency Test Space",
+        "parking_type": "covered",
+        "hourly_rate": 50,
+        "status": "approved",
+        "is_active": true,
+        "created_at": "2026-11-29T08:41:54.096Z",
+        "updated_at": "2026-11-29T08:41:54.097Z",
+        "space_public_id": "PBN-S-CCLRLXLS"
+      }
+    ],
+    [
+      "7545b359-3362-44b4-aaca-c3e7293e4a81",
+      {
+        "id": "7545b359-3362-44b4-aaca-c3e7293e4a81",
+        "property_id": "ec233b63-f105-40f6-aa5a-47e697b85601",
+        "provider_id": "774d55fe-e16e-4b42-a270-0d9af66312ac",
+        "identifier": "CONC-01",
+        "title": "Concurrency Test Space",
+        "parking_type": "covered",
+        "hourly_rate": 50,
+        "status": "approved",
+        "is_active": true,
+        "created_at": "2026-11-29T08:42:10.914Z",
+        "updated_at": "2026-11-29T08:42:10.915Z",
+        "space_public_id": "PBN-S-QPMZMY4D"
+      }
+    ],
+    [
+      "d2b88fed-9296-41b7-a942-50181943ff03",
+      {
+        "id": "d2b88fed-9296-41b7-a942-50181943ff03",
+        "property_id": "ec233b63-f105-40f6-aa5a-47e697b85601",
+        "provider_id": "774d55fe-e16e-4b42-a270-0d9af66312ac",
+        "identifier": "CONC-01",
+        "title": "Concurrency Test Space",
+        "parking_type": "covered",
+        "hourly_rate": 50,
+        "status": "approved",
+        "is_active": true,
+        "created_at": "2026-11-29T08:45:17.727Z",
+        "updated_at": "2026-11-29T08:45:17.728Z",
+        "space_public_id": "PBN-S-8US9Y4Z3"
+      }
+    ],
+    [
+      "029319ca-fa36-4109-ad2d-8dc65e571511",
+      {
+        "id": "029319ca-fa36-4109-ad2d-8dc65e571511",
+        "property_id": "ec233b63-f105-40f6-aa5a-47e697b85601",
+        "provider_id": "774d55fe-e16e-4b42-a270-0d9af66312ac",
+        "identifier": "CONC-01",
+        "title": "Concurrency Test Space",
+        "parking_type": "covered",
+        "hourly_rate": 50,
+        "status": "approved",
+        "is_active": true,
+        "created_at": "2026-11-29T08:45:35.199Z",
+        "updated_at": "2026-11-29T08:45:35.200Z",
+        "space_public_id": "PBN-S-MTSAZQ3Q"
+      }
+    ],
+    [
+      "823f4617-4273-48dc-a926-f30a96310c16",
+      {
+        "id": "823f4617-4273-48dc-a926-f30a96310c16",
+        "property_id": "ec233b63-f105-40f6-aa5a-47e697b85601",
+        "provider_id": "774d55fe-e16e-4b42-a270-0d9af66312ac",
+        "identifier": "CONC-01",
+        "title": "Concurrency Test Space",
+        "parking_type": "covered",
+        "hourly_rate": 50,
+        "status": "approved",
+        "is_active": true,
+        "created_at": "2026-11-29T08:46:20.997Z",
+        "updated_at": "2026-11-29T08:46:20.997Z",
+        "space_public_id": "PBN-S-W64SMS29"
+      }
+    ],
+    [
+      "spc-prahladnagar-01",
+      {
+        "id": "spc-prahladnagar-01",
+        "space_public_id": "PBN-S-AHM001",
+        "owner_public_id": "PBN-O-HST001",
+        "property_id": "prop-prahladnagar-01",
+        "provider_id": "usr-host-ahmedabad-01",
+        "identifier": "Basement Slot B-22",
+        "title": "Covered Secure Parking near Prahlad Nagar Garden",
+        "description": "CCTV monitored, dedicated underground spot with 24/7 security guard. Easy access ramp off main road.",
+        "parking_type": "covered",
+        "hourly_rate": 40,
+        "daily_rate": 300,
+        "monthly_rate": 4500,
+        "min_duration_hours": 1,
+        "max_duration_hours": 720,
+        "access_instructions": "Drive into Gate 2, inform security attendant slot B-22. Display your ParkBnB booking reference.",
+        "security_features": [
+          "cctv",
+          "gated_security",
+          "covered_shade",
+          "lighting",
+          "wide_slot"
+        ],
+        "has_ev_charging": true,
+        "height_limit_meters": 2.4,
+        "status": "approved",
+        "is_active": true,
+        "created_at": "2026-10-30T09:01:13.944Z",
+        "updated_at": "2026-11-29T09:01:13.944Z",
+        "property": {
+          "id": "prop-prahladnagar-01",
+          "provider_id": "usr-host-ahmedabad-01",
+          "title": "Shivalik Business Hub & Residences",
+          "property_type": "apartment_complex",
+          "address_line1": "B-Wing, Opp. Prahlad Nagar Garden",
+          "address_line2": "Prahlad Nagar Road",
+          "landmark": "Near Prahlad Nagar Garden Gate 2",
+          "area": "Prahlad Nagar",
+          "city": "Ahmedabad",
+          "postal_code": "380015",
+          "latitude": 23.0124,
+          "longitude": 72.5085,
+          "created_at": "2026-10-30T09:01:13.944Z"
+        },
+        "photos": [
+          {
+            "id": "p1",
+            "space_id": "spc-prahladnagar-01",
+            "storage_path": "https://images.unsplash.com/photo-1506521781263-d8422e82f27a?auto=format&fit=crop&w=800&q=80",
+            "is_primary": true,
+            "display_order": 0,
+            "created_at": "2026-11-29T09:01:13.944Z"
+          }
+        ],
+        "vehicle_types": [
+          "car_sedan",
+          "car_suv",
+          "car_hatchback",
+          "ev_four_wheeler"
+        ]
+      }
+    ],
+    [
+      "spc-sbr-02",
+      {
+        "id": "spc-sbr-02",
+        "space_public_id": "PBN-S-AHM002",
+        "owner_public_id": "PBN-O-HST002",
+        "property_id": "prop-sbr-02",
+        "provider_id": "usr-host-ahmedabad-02",
+        "identifier": "Surface Bay EV-04",
+        "title": "Prime Surface Parking with EV Charging on Sindhu Bhavan",
+        "description": "Wide, well-lit parking bay ideal for premium SUVs, sedans, and two-wheelers. Level 2 AC EV charging point installed.",
+        "parking_type": "open",
+        "hourly_rate": 50,
+        "daily_rate": 380,
+        "monthly_rate": 5500,
+        "min_duration_hours": 1,
+        "max_duration_hours": 720,
+        "access_instructions": "Enter commercial gate, tell barrier attendant ParkBnB Booking EV-04. Charger activation code is 4492.",
+        "security_features": [
+          "cctv",
+          "ev_charger",
+          "gated_security",
+          "24x7_access"
+        ],
+        "has_ev_charging": true,
+        "height_limit_meters": 3.5,
+        "status": "approved",
+        "is_active": true,
+        "created_at": "2026-11-04T09:01:13.944Z",
+        "updated_at": "2026-11-29T09:01:13.944Z",
+        "property": {
+          "id": "prop-sbr-02",
+          "provider_id": "usr-host-ahmedabad-02",
+          "title": "Times Square Commercial Precinct",
+          "property_type": "commercial_lot",
+          "address_line1": "Near Sindhu Bhavan Marg",
+          "landmark": "Next to Taj Skyline",
+          "area": "Sindhu Bhavan Road / Bodakdev",
+          "city": "Ahmedabad",
+          "postal_code": "380054",
+          "latitude": 23.045,
+          "longitude": 72.508,
+          "created_at": "2026-11-04T09:01:13.944Z"
+        },
+        "photos": [
+          {
+            "id": "p2",
+            "space_id": "spc-sbr-02",
+            "storage_path": "https://images.unsplash.com/photo-1590674899484-d5640e854abe?auto=format&fit=crop&w=800&q=80",
+            "is_primary": true,
+            "display_order": 0,
+            "created_at": "2026-11-29T09:01:13.944Z"
+          }
+        ],
+        "vehicle_types": [
+          "car_sedan",
+          "car_suv",
+          "car_hatchback",
+          "two_wheeler",
+          "ev_four_wheeler",
+          "ev_two_wheeler"
+        ]
+      }
+    ],
+    [
+      "spc-mumbai-bkc-01",
+      {
+        "id": "spc-mumbai-bkc-01",
+        "space_public_id": "PBN-S-MUM001",
+        "owner_public_id": "PBN-O-MUM001",
+        "property_id": "prop-mumbai-bkc-01",
+        "provider_id": "usr-host-mumbai-01",
+        "identifier": "Podium Bay P2-18",
+        "title": "Covered Executive Parking at BKC Financial Center",
+        "description": "Boom barrier ANPR access, 24/7 CISF grade security, EV fast charging. Premium multi-level podium spot in Mumbai BKC.",
+        "parking_type": "covered",
+        "hourly_rate": 80,
+        "daily_rate": 650,
+        "monthly_rate": 9500,
+        "min_duration_hours": 1,
+        "max_duration_hours": 720,
+        "access_instructions": "Scan entry QR or display ParkBnB Booking ID to gate attendant. Automatic ANPR barrier clears verified plates.",
+        "security_features": [
+          "cctv",
+          "gated_security",
+          "ev_charger",
+          "covered_shade",
+          "boom_barrier",
+          "valet"
+        ],
+        "has_ev_charging": true,
+        "height_limit_meters": 2.8,
+        "status": "approved",
+        "is_active": true,
+        "created_at": "2026-10-20T09:01:13.944Z",
+        "updated_at": "2026-11-29T09:01:13.944Z",
+        "property": {
+          "id": "prop-mumbai-bkc-01",
+          "provider_id": "usr-host-mumbai-01",
+          "title": "One BKC Commercial Tower",
+          "property_type": "commercial_lot",
+          "address_line1": "G Block, Bandra Kurla Complex",
+          "landmark": "Near MCA Club & US Consulate",
+          "area": "Bandra Kurla Complex (BKC)",
+          "city": "Mumbai",
+          "postal_code": "400051",
+          "latitude": 19.0657,
+          "longitude": 72.8687,
+          "created_at": "2026-10-20T09:01:13.944Z"
+        },
+        "photos": [
+          {
+            "id": "p3",
+            "space_id": "spc-mumbai-bkc-01",
+            "storage_path": "https://images.unsplash.com/photo-1573348722427-f1d6819fdf98?auto=format&fit=crop&w=800&q=80",
+            "is_primary": true,
+            "display_order": 0,
+            "created_at": "2026-11-29T09:01:13.944Z"
+          }
+        ],
+        "vehicle_types": [
+          "car_sedan",
+          "car_suv",
+          "car_hatchback",
+          "two_wheeler",
+          "ev_four_wheeler",
+          "ev_two_wheeler"
+        ]
+      }
+    ],
+    [
+      "spc-delhi-cybercity-01",
+      {
+        "id": "spc-delhi-cybercity-01",
+        "space_public_id": "PBN-S-DEL001",
+        "owner_public_id": "PBN-O-DEL001",
+        "property_id": "prop-delhi-cybercity-01",
+        "provider_id": "usr-host-delhi-01",
+        "identifier": "Basement 1, Spot 42",
+        "title": "Premium Corporate Spot at DLF Cyber City Tower",
+        "description": "Underground climate-controlled parking with direct high-speed elevator access to corporate offices and Cyber Hub food court.",
+        "parking_type": "basement",
+        "hourly_rate": 70,
+        "daily_rate": 550,
+        "monthly_rate": 8000,
+        "min_duration_hours": 1,
+        "max_duration_hours": 720,
+        "access_instructions": "Drive into Basement Gate 3, show booking QR code to security. Slot #42 is immediately beside Tower 10 lobby.",
+        "security_features": [
+          "cctv",
+          "gated_security",
+          "covered_shade",
+          "ev_charger",
+          "elevator_access"
+        ],
+        "has_ev_charging": true,
+        "height_limit_meters": 2.5,
+        "status": "approved",
+        "is_active": true,
+        "created_at": "2026-10-25T09:01:13.944Z",
+        "updated_at": "2026-11-29T09:01:13.944Z",
+        "property": {
+          "id": "prop-delhi-cybercity-01",
+          "provider_id": "usr-host-delhi-01",
+          "title": "DLF Cyber City Tower 10",
+          "property_type": "commercial_lot",
+          "address_line1": "DLF Phase 2, Cyber Hub Corridor",
+          "landmark": "Next to Cyber Hub Metro Station",
+          "area": "Gurgaon Cyber City (DLF Phase 2/3)",
+          "city": "Delhi NCR",
+          "postal_code": "122002",
+          "latitude": 28.495,
+          "longitude": 77.0895,
+          "created_at": "2026-10-25T09:01:13.944Z"
+        },
+        "photos": [
+          {
+            "id": "p4",
+            "space_id": "spc-delhi-cybercity-01",
+            "storage_path": "https://images.unsplash.com/photo-1506521781263-d8422e82f27a?auto=format&fit=crop&w=800&q=80",
+            "is_primary": true,
+            "display_order": 0,
+            "created_at": "2026-11-29T09:01:13.944Z"
+          }
+        ],
+        "vehicle_types": [
+          "car_sedan",
+          "car_suv",
+          "car_hatchback",
+          "two_wheeler",
+          "ev_four_wheeler",
+          "ev_two_wheeler"
+        ]
+      }
+    ],
+    [
+      "spc-blr-kora-01",
+      {
+        "id": "spc-blr-kora-01",
+        "space_public_id": "PBN-S-BLR001",
+        "owner_public_id": "PBN-O-BLR001",
+        "property_id": "prop-blr-kora-01",
+        "provider_id": "usr-host-blr-01",
+        "identifier": "Stilt Slot S-08",
+        "title": "Gated Stilt Parking in Koramangala 4th Block",
+        "description": "Covered stilt parking in premium residential society. 24-hour guard on duty, CCTV monitoring, walking distance to cafes and startups.",
+        "parking_type": "covered",
+        "hourly_rate": 50,
+        "daily_rate": 400,
+        "monthly_rate": 5800,
+        "min_duration_hours": 1,
+        "max_duration_hours": 720,
+        "access_instructions": "Show guard booking reference code at society main gate. Park in assigned stilt slot S-08.",
+        "security_features": [
+          "cctv",
+          "gated_security",
+          "covered_shade",
+          "lighting"
+        ],
+        "has_ev_charging": true,
+        "height_limit_meters": 2.6,
+        "status": "approved",
+        "is_active": true,
+        "created_at": "2026-10-30T09:01:13.944Z",
+        "updated_at": "2026-11-29T09:01:13.944Z",
+        "property": {
+          "id": "prop-blr-kora-01",
+          "provider_id": "usr-host-blr-01",
+          "title": "Green Glen Residences",
+          "property_type": "apartment_complex",
+          "address_line1": "17th Main Road, 4th Block",
+          "landmark": "Near Sony World Signal & Bethany High School",
+          "area": "Koramangala",
+          "city": "Bengaluru",
+          "postal_code": "560034",
+          "latitude": 12.9352,
+          "longitude": 77.6245,
+          "created_at": "2026-10-30T09:01:13.944Z"
+        },
+        "photos": [
+          {
+            "id": "p5",
+            "space_id": "spc-blr-kora-01",
+            "storage_path": "https://images.unsplash.com/photo-1590674899484-d5640e854abe?auto=format&fit=crop&w=800&q=80",
+            "is_primary": true,
+            "display_order": 0,
+            "created_at": "2026-11-29T09:01:13.944Z"
+          }
+        ],
+        "vehicle_types": [
+          "car_sedan",
+          "car_suv",
+          "car_hatchback",
+          "two_wheeler",
+          "ev_four_wheeler",
+          "ev_two_wheeler"
+        ]
+      }
+    ],
+    [
+      "spc-pune-hinj-01",
+      {
+        "id": "spc-pune-hinj-01",
+        "space_public_id": "PBN-S-PUN001",
+        "owner_public_id": "PBN-O-PUN001",
+        "property_id": "prop-pune-hinj-01",
+        "provider_id": "usr-host-pune-01",
+        "identifier": "Bay IT-14",
+        "title": "Covered IT Park Parking at Hinjewadi Phase 1",
+        "description": "Dedicated parking bay with shade net, CCTV surveillance, and 24/7 access. Ideal for daily IT professionals.",
+        "parking_type": "covered",
+        "hourly_rate": 40,
+        "daily_rate": 320,
+        "monthly_rate": 4500,
+        "min_duration_hours": 1,
+        "max_duration_hours": 720,
+        "access_instructions": "Enter via Gate 1 on Wipro Road. Attendant will verify license plate against ParkBnB manifest.",
+        "security_features": [
+          "cctv",
+          "gated_security",
+          "covered_shade",
+          "24x7_access"
+        ],
+        "has_ev_charging": true,
+        "height_limit_meters": 2.7,
+        "status": "approved",
+        "is_active": true,
+        "created_at": "2026-11-01T09:01:13.944Z",
+        "updated_at": "2026-11-29T09:01:13.944Z",
+        "property": {
+          "id": "prop-pune-hinj-01",
+          "provider_id": "usr-host-pune-01",
+          "title": "Infotech Park Plaza",
+          "property_type": "commercial_lot",
+          "address_line1": "Phase 1, Hinjewadi Rajiv Gandhi Infotech Park",
+          "landmark": "Near Wipro Circle & Blue Ridge",
+          "area": "Hinjewadi IT Park",
+          "city": "Pune",
+          "postal_code": "411057",
+          "latitude": 18.5913,
+          "longitude": 73.7389,
+          "created_at": "2026-11-01T09:01:13.944Z"
+        },
+        "photos": [
+          {
+            "id": "p6",
+            "space_id": "spc-pune-hinj-01",
+            "storage_path": "https://images.unsplash.com/photo-1573348722427-f1d6819fdf98?auto=format&fit=crop&w=800&q=80",
+            "is_primary": true,
+            "display_order": 0,
+            "created_at": "2026-11-29T09:01:13.944Z"
+          }
+        ],
+        "vehicle_types": [
+          "car_sedan",
+          "car_suv",
+          "car_hatchback",
+          "two_wheeler",
+          "ev_four_wheeler",
+          "ev_two_wheeler"
+        ]
+      }
+    ],
+    [
+      "spc-hyd-hitec-01",
+      {
+        "id": "spc-hyd-hitec-01",
+        "space_public_id": "PBN-S-HYD001",
+        "owner_public_id": "PBN-O-HYD001",
+        "property_id": "prop-hyd-hitec-01",
+        "provider_id": "usr-host-hyd-01",
+        "identifier": "Multi-Level P3-11",
+        "title": "Mindspace Corporate Bay at HITEC City Phase 2",
+        "description": "Multi-level covered parking bay with automated license plate recognition and CCS2 fast DC charger on site.",
+        "parking_type": "multi_level",
+        "hourly_rate": 55,
+        "daily_rate": 450,
+        "monthly_rate": 6500,
+        "min_duration_hours": 1,
+        "max_duration_hours": 720,
+        "access_instructions": "Drive up to Podium Level 3. Boom barrier automatically raises when license plate matches booking.",
+        "security_features": [
+          "cctv",
+          "gated_security",
+          "ev_charger",
+          "covered_shade",
+          "boom_barrier"
+        ],
+        "has_ev_charging": true,
+        "height_limit_meters": 2.8,
+        "status": "approved",
+        "is_active": true,
+        "created_at": "2026-11-03T09:01:13.944Z",
+        "updated_at": "2026-11-29T09:01:13.944Z",
+        "property": {
+          "id": "prop-hyd-hitec-01",
+          "provider_id": "usr-host-hyd-01",
+          "title": "Mindspace Cyber Towers Arcade",
+          "property_type": "commercial_lot",
+          "address_line1": "Madhapur Road, HITEC City",
+          "landmark": "Opposite Cyber Towers Main Gate",
+          "area": "HITEC City / Cyberabad",
+          "city": "Hyderabad",
+          "postal_code": "500081",
+          "latitude": 17.4435,
+          "longitude": 78.3772,
+          "created_at": "2026-11-03T09:01:13.944Z"
+        },
+        "photos": [
+          {
+            "id": "p7",
+            "space_id": "spc-hyd-hitec-01",
+            "storage_path": "https://images.unsplash.com/photo-1506521781263-d8422e82f27a?auto=format&fit=crop&w=800&q=80",
+            "is_primary": true,
+            "display_order": 0,
+            "created_at": "2026-11-29T09:01:13.944Z"
+          }
+        ],
+        "vehicle_types": [
+          "car_sedan",
+          "car_suv",
+          "car_hatchback",
+          "two_wheeler",
+          "ev_four_wheeler",
+          "ev_two_wheeler"
+        ]
+      }
+    ],
+    [
+      "spc-concurrency-test-01",
+      {
+        "id": "spc-concurrency-test-01",
+        "property_id": "prop-concurrency-test",
+        "provider_id": "usr-provider-concurrency-test",
+        "identifier": "Slot C-101",
+        "title": "Prime Bodakdev Space",
+        "parking_type": "covered",
+        "hourly_rate": 50,
+        "daily_rate": 400,
+        "min_duration_hours": 1,
+        "max_duration_hours": 720,
+        "security_features": [
+          "cctv"
+        ],
+        "has_ev_charging": true,
+        "status": "approved",
+        "is_active": true,
+        "created_at": "2026-11-29T06:09:23.138Z",
+        "updated_at": "2026-11-29T06:09:23.138Z",
+        "space_public_id": "PBN-S-NVQRNW35",
+        "owner_public_id": "PBN-O-52QW8XAG"
+      }
+    ],
+    [
+      "spc-test-2igsf",
+      {
+        "id": "spc-test-2igsf",
+        "property_id": "prop-1",
+        "provider_id": "host-payout-szg2m",
+        "identifier": "Slot 101",
+        "title": "Covered Basement Parking Bay",
+        "parking_type": "covered",
+        "hourly_rate": 50,
+        "min_duration_hours": 1,
+        "max_duration_hours": 24,
+        "security_features": [
+          "cctv"
+        ],
+        "has_ev_charging": false,
+        "status": "submitted",
+        "is_active": false,
+        "created_at": "2026-11-26T10:50:39.444Z",
+        "updated_at": "2026-11-26T10:50:39.444Z",
+        "space_public_id": "PBN-S-MPXK9DED",
+        "owner_public_id": "PBN-O-6DJ6PYMZ"
+      }
+    ],
+    [
+      "spc-test-flow-1795690239677",
+      {
+        "id": "spc-test-flow-1795690239677",
+        "title": "Bodakdev Premier Valet Parking",
+        "slug": "bodakdev-premier-valet-1795690239677",
+        "description": "Secure, covered valet parking in Bodakdev, Ahmedabad.",
+        "address_line1": "SG Highway, Bodakdev",
+        "city": "Ahmedabad",
+        "state": "Gujarat",
+        "postal_code": "380054",
+        "latitude": 23.0338,
+        "longitude": 72.505,
+        "hourly_rate": 60,
+        "daily_rate": 350,
+        "monthly_rate": 4500,
+        "total_spots": 10,
+        "available_spots": 10,
+        "vehicle_types": [
+          "car",
+          "suv"
+        ],
+        "access_type": "valet",
+        "amenities": [
+          "cctv",
+          "covered",
+          "security_guard"
+        ],
+        "status": "approved",
+        "is_active": true,
+        "rating_average": 0,
+        "rating_count": 0,
+        "created_at": "2026-11-26T10:50:39.677Z",
+        "updated_at": "2026-11-26T10:50:39.685Z",
+        "space_public_id": "PBN-S-QU88Q5KQ"
+      }
+    ],
+    [
+      "spc-overlap-test-nbech",
+      {
+        "id": "spc-overlap-test-nbech",
+        "space_public_id": "PBN-S-OVL391",
+        "owner_public_id": "PBN-O-OVL001",
+        "property_id": "prop-overlap-01",
+        "provider_id": "usr-host-overlap-01",
+        "identifier": "Bay Overlap-99",
+        "title": "Test Overlap Spot Bodakdev",
+        "description": "Unit testing bay for overlap verification",
+        "parking_type": "covered",
+        "hourly_rate": 50,
+        "daily_rate": 400,
+        "min_duration_hours": 1,
+        "max_duration_hours": 24,
+        "access_instructions": "Gate 1",
+        "security_features": [
+          "cctv",
+          "gated_security"
+        ],
+        "has_ev_charging": true,
+        "status": "approved",
+        "is_active": true,
+        "created_at": "2026-11-26T10:50:40.325Z",
+        "updated_at": "2026-11-26T10:50:40.325Z",
+        "vehicle_types": [
+          "car_sedan",
+          "car_suv"
+        ]
+      }
+    ],
+    [
+      "spc-test-dynamic-inherit-01",
+      {
+        "id": "spc-test-dynamic-inherit-01",
+        "property_id": "prop-prahladnagar-01",
+        "provider_id": "usr-host-ahmedabad-01",
+        "identifier": "Dynamic Slot D-99",
+        "title": "Dynamic Test Space with Auto-Generated IDs",
+        "description": "Testing automatic ID assignment and owner inheritance",
+        "parking_type": "covered",
+        "hourly_rate": 60,
+        "min_duration_hours": 1,
+        "max_duration_hours": 24,
+        "access_instructions": "Gate 1",
+        "security_features": [
+          "cctv"
+        ],
+        "has_ev_charging": false,
+        "status": "approved",
+        "is_active": true,
+        "created_at": "2026-11-26T10:50:40.368Z",
+        "updated_at": "2026-11-26T10:50:40.368Z",
+        "photos": [],
+        "vehicle_types": [
+          "car_sedan"
+        ],
+        "space_public_id": "PBN-S-XXU5Y5WQ",
+        "owner_public_id": "PBN-O-HST001"
+      }
+    ],
+    [
+      "spc-b-b3tzd",
+      {
+        "id": "spc-b-b3tzd",
+        "property_id": "025bbcfa-dee8-46c3-ac4c-c35d73b94d5c",
+        "provider_id": "eec4c362-c75f-496d-ae77-7295061057a8",
+        "identifier": "BAY-B1",
+        "title": "Host B Exclusive Covered Bay",
+        "parking_type": "covered",
+        "hourly_rate": 60,
+        "status": "approved",
+        "is_active": true,
+        "created_at": "2026-11-26T10:50:40.430Z",
+        "updated_at": "2026-11-26T10:50:40.430Z",
+        "space_public_id": "PBN-S-BN2GTAU7"
+      }
+    ],
+    [
+      "spc-concurrency-ajlul",
+      {
+        "id": "spc-concurrency-ajlul",
+        "property_id": "ec233b63-f105-40f6-aa5a-47e697b85601",
+        "provider_id": "774d55fe-e16e-4b42-a270-0d9af66312ac",
+        "identifier": "CONC-01",
+        "title": "Concurrency Test Space",
+        "parking_type": "covered",
+        "hourly_rate": 50,
+        "status": "approved",
+        "is_active": true,
+        "created_at": "2026-11-26T10:50:40.367Z",
+        "updated_at": "2026-11-26T10:50:40.367Z",
+        "space_public_id": "PBN-S-4LM8LCHU"
+      }
+    ],
+    [
+      "spc-test-title-ttuui",
+      {
+        "id": "spc-test-title-ttuui",
+        "property_id": "prop-test-01",
+        "provider_id": "usr-host-ahmedabad-01",
+        "identifier": "Slot T-99",
+        "title": "Covered Parking at Titanium City Centre, Prahlad Nagar",
+        "parking_type": "covered",
+        "hourly_rate": 40,
+        "min_duration_hours": 1,
+        "max_duration_hours": 24,
+        "security_features": [
+          "cctv",
+          "gated_security"
+        ],
+        "has_ev_charging": true,
+        "status": "submitted",
+        "is_active": false,
+        "created_at": "2026-11-26T10:50:41.501Z",
+        "updated_at": "2026-11-26T10:50:41.501Z",
+        "space_public_id": "PBN-S-B5X839AW",
+        "owner_public_id": "PBN-O-HST001"
+      }
+    ],
+    [
+      "spc-test-photo-1795690249039",
+      {
+        "id": "spc-test-photo-1795690249039",
+        "property_id": "prop-test-photo-1795690249039",
+        "provider_id": "hst-test-photo-1795690249039",
+        "identifier": "Slot C-22",
+        "title": "VIP Stilt Bay near Taj Skyline",
+        "landmark": "Opposite Taj Skyline",
+        "google_maps_link": "https://maps.app.goo.gl/tajSkylinePin",
+        "parking_type": "covered",
+        "hourly_rate": 70,
+        "min_duration_hours": 1,
+        "max_duration_hours": 24,
+        "status": "approved",
+        "is_active": true,
+        "security_features": [
+          "cctv",
+          "valet"
+        ],
+        "has_ev_charging": true,
+        "property": {
+          "id": "prop-test-photo-1795690249039",
+          "provider_id": "hst-test-photo-1795690249039",
+          "title": "Shivalik Complex",
+          "property_type": "commercial_lot",
+          "address_line1": "Sindhu Bhavan Road",
+          "landmark": "Opposite Taj Skyline",
+          "area": "Bodakdev",
+          "city": "Ahmedabad",
+          "postal_code": "380054",
+          "latitude": 23.0456,
+          "longitude": 72.5123,
+          "google_maps_link": "https://maps.app.goo.gl/tajSkylinePin",
+          "created_at": "2026-11-26T10:50:49.039Z"
+        },
+        "photos": [
+          {
+            "id": "photo-1",
+            "space_id": "spc-test-photo-1795690249039",
+            "storage_path": "https://images.unsplash.com/photo-1506521781263-d8422e82f27a?auto=format&fit=crop&w=800&q=80",
+            "is_primary": true,
+            "display_order": 0,
+            "created_at": "2026-11-26T10:50:49.039Z"
+          },
+          {
+            "id": "photo-2",
+            "space_id": "spc-test-photo-1795690249039",
+            "storage_path": "https://images.unsplash.com/photo-1590674899484-d5640e854abe?auto=format&fit=crop&w=800&q=80",
+            "is_primary": false,
+            "display_order": 1,
+            "created_at": "2026-11-26T10:50:49.039Z"
+          }
+        ],
+        "created_at": "2026-11-26T10:50:49.039Z",
+        "updated_at": "2026-11-26T10:50:49.039Z",
+        "space_public_id": "PBN-S-N9LNZZLN"
+      }
+    ],
+    [
+      "spc-test-5sogm",
+      {
+        "id": "spc-test-5sogm",
+        "property_id": "prop-1",
+        "provider_id": "host-payout-onryg",
+        "identifier": "Slot 101",
+        "title": "Covered Basement Parking Bay",
+        "parking_type": "covered",
+        "hourly_rate": 50,
+        "min_duration_hours": 1,
+        "max_duration_hours": 24,
+        "security_features": [
+          "cctv"
+        ],
+        "has_ev_charging": false,
+        "status": "submitted",
+        "is_active": false,
+        "created_at": "2026-11-29T06:09:23.597Z",
+        "updated_at": "2026-11-29T06:09:23.597Z",
+        "space_public_id": "PBN-S-FMJYK8HB",
+        "owner_public_id": "PBN-O-ZN23FSR2"
+      }
+    ],
+    [
+      "spc-test-flow-1795932563794",
+      {
+        "id": "spc-test-flow-1795932563794",
+        "title": "Bodakdev Premier Valet Parking",
+        "slug": "bodakdev-premier-valet-1795932563794",
+        "description": "Secure, covered valet parking in Bodakdev, Ahmedabad.",
+        "address_line1": "SG Highway, Bodakdev",
+        "city": "Ahmedabad",
+        "state": "Gujarat",
+        "postal_code": "380054",
+        "latitude": 23.0338,
+        "longitude": 72.505,
+        "hourly_rate": 60,
+        "daily_rate": 350,
+        "monthly_rate": 4500,
+        "total_spots": 10,
+        "available_spots": 10,
+        "vehicle_types": [
+          "car",
+          "suv"
+        ],
+        "access_type": "valet",
+        "amenities": [
+          "cctv",
+          "covered",
+          "security_guard"
+        ],
+        "status": "approved",
+        "is_active": true,
+        "rating_average": 0,
+        "rating_count": 0,
+        "created_at": "2026-11-29T06:09:23.794Z",
+        "updated_at": "2026-11-29T06:09:23.810Z",
+        "space_public_id": "PBN-S-PXS6SJGY"
+      }
+    ],
+    [
+      "spc-b-46ezo",
+      {
+        "id": "spc-b-46ezo",
+        "property_id": "025bbcfa-dee8-46c3-ac4c-c35d73b94d5c",
+        "provider_id": "22c2b423-605c-4aaf-a1e2-dfb5e587036f",
+        "identifier": "BAY-B1",
+        "title": "Host B Exclusive Covered Bay",
+        "parking_type": "covered",
+        "hourly_rate": 60,
+        "status": "approved",
+        "is_active": true,
+        "created_at": "2026-11-29T06:09:24.815Z",
+        "updated_at": "2026-11-29T06:09:24.815Z",
+        "space_public_id": "PBN-S-6SCAVLEB"
+      }
+    ],
+    [
+      "spc-concurrency-pi3j4",
+      {
+        "id": "spc-concurrency-pi3j4",
+        "property_id": "ec233b63-f105-40f6-aa5a-47e697b85601",
+        "provider_id": "774d55fe-e16e-4b42-a270-0d9af66312ac",
+        "identifier": "CONC-01",
+        "title": "Concurrency Test Space",
+        "parking_type": "covered",
+        "hourly_rate": 50,
+        "status": "approved",
+        "is_active": true,
+        "created_at": "2026-11-29T06:09:24.752Z",
+        "updated_at": "2026-11-29T06:09:24.752Z",
+        "space_public_id": "PBN-S-3V37F23Q"
+      }
+    ],
+    [
+      "spc-overlap-test-pbsw4",
+      {
+        "id": "spc-overlap-test-pbsw4",
+        "space_public_id": "PBN-S-OVL235",
+        "owner_public_id": "PBN-O-OVL001",
+        "property_id": "prop-overlap-01",
+        "provider_id": "usr-host-overlap-01",
+        "identifier": "Bay Overlap-99",
+        "title": "Test Overlap Spot Bodakdev",
+        "description": "Unit testing bay for overlap verification",
+        "parking_type": "covered",
+        "hourly_rate": 50,
+        "daily_rate": 400,
+        "min_duration_hours": 1,
+        "max_duration_hours": 24,
+        "access_instructions": "Gate 1",
+        "security_features": [
+          "cctv",
+          "gated_security"
+        ],
+        "has_ev_charging": true,
+        "status": "approved",
+        "is_active": true,
+        "created_at": "2026-11-29T06:09:25.115Z",
+        "updated_at": "2026-11-29T06:09:25.115Z",
+        "vehicle_types": [
+          "car_sedan",
+          "car_suv"
+        ]
+      }
+    ],
+    [
+      "spc-test-title-s1zqc",
+      {
+        "id": "spc-test-title-s1zqc",
+        "property_id": "prop-test-01",
+        "provider_id": "usr-host-ahmedabad-01",
+        "identifier": "Slot T-99",
+        "title": "Covered Parking at Titanium City Centre, Prahlad Nagar",
+        "parking_type": "covered",
+        "hourly_rate": 40,
+        "min_duration_hours": 1,
+        "max_duration_hours": 24,
+        "security_features": [
+          "cctv",
+          "gated_security"
+        ],
+        "has_ev_charging": true,
+        "status": "submitted",
+        "is_active": false,
+        "created_at": "2026-11-29T06:09:25.714Z",
+        "updated_at": "2026-11-29T06:09:25.714Z",
+        "space_public_id": "PBN-S-7YP52WXY",
+        "owner_public_id": "PBN-O-HST001"
+      }
+    ],
+    [
+      "spc-test-photo-1795932568959",
+      {
+        "id": "spc-test-photo-1795932568959",
+        "property_id": "prop-test-photo-1795932568959",
+        "provider_id": "hst-test-photo-1795932568959",
+        "identifier": "Slot C-22",
+        "title": "VIP Stilt Bay near Taj Skyline",
+        "landmark": "Opposite Taj Skyline",
+        "google_maps_link": "https://maps.app.goo.gl/tajSkylinePin",
+        "parking_type": "covered",
+        "hourly_rate": 70,
+        "min_duration_hours": 1,
+        "max_duration_hours": 24,
+        "status": "approved",
+        "is_active": true,
+        "security_features": [
+          "cctv",
+          "valet"
+        ],
+        "has_ev_charging": true,
+        "property": {
+          "id": "prop-test-photo-1795932568959",
+          "provider_id": "hst-test-photo-1795932568959",
+          "title": "Shivalik Complex",
+          "property_type": "commercial_lot",
+          "address_line1": "Sindhu Bhavan Road",
+          "landmark": "Opposite Taj Skyline",
+          "area": "Bodakdev",
+          "city": "Ahmedabad",
+          "postal_code": "380054",
+          "latitude": 23.0456,
+          "longitude": 72.5123,
+          "google_maps_link": "https://maps.app.goo.gl/tajSkylinePin",
+          "created_at": "2026-11-29T06:09:28.959Z"
+        },
+        "photos": [
+          {
+            "id": "photo-1",
+            "space_id": "spc-test-photo-1795932568959",
+            "storage_path": "https://images.unsplash.com/photo-1506521781263-d8422e82f27a?auto=format&fit=crop&w=800&q=80",
+            "is_primary": true,
+            "display_order": 0,
+            "created_at": "2026-11-29T06:09:28.959Z"
+          },
+          {
+            "id": "photo-2",
+            "space_id": "spc-test-photo-1795932568959",
+            "storage_path": "https://images.unsplash.com/photo-1590674899484-d5640e854abe?auto=format&fit=crop&w=800&q=80",
+            "is_primary": false,
+            "display_order": 1,
+            "created_at": "2026-11-29T06:09:28.959Z"
+          }
+        ],
+        "created_at": "2026-11-29T06:09:28.959Z",
+        "updated_at": "2026-11-29T06:09:28.959Z",
+        "space_public_id": "PBN-S-SXXV2NVN"
+      }
+    ],
+    [
+      "spc-test-flow-1795933708204",
+      {
+        "id": "spc-test-flow-1795933708204",
+        "title": "Bodakdev Premier Valet Parking",
+        "slug": "bodakdev-premier-valet-1795933708204",
+        "description": "Secure, covered valet parking in Bodakdev, Ahmedabad.",
+        "address_line1": "SG Highway, Bodakdev",
+        "city": "Ahmedabad",
+        "state": "Gujarat",
+        "postal_code": "380054",
+        "latitude": 23.0338,
+        "longitude": 72.505,
+        "hourly_rate": 60,
+        "daily_rate": 350,
+        "monthly_rate": 4500,
+        "total_spots": 10,
+        "available_spots": 10,
+        "vehicle_types": [
+          "car",
+          "suv"
+        ],
+        "access_type": "valet",
+        "amenities": [
+          "cctv",
+          "covered",
+          "security_guard"
+        ],
+        "status": "approved",
+        "is_active": true,
+        "rating_average": 0,
+        "rating_count": 0,
+        "created_at": "2026-11-29T06:28:28.204Z",
+        "updated_at": "2026-11-29T06:28:28.217Z",
+        "space_public_id": "PBN-S-2TA74GWJ"
+      }
+    ],
+    [
+      "spc-test-bwlie",
+      {
+        "id": "spc-test-bwlie",
+        "property_id": "prop-1",
+        "provider_id": "host-payout-11ee9",
+        "identifier": "Slot 101",
+        "title": "Covered Basement Parking Bay",
+        "parking_type": "covered",
+        "hourly_rate": 50,
+        "min_duration_hours": 1,
+        "max_duration_hours": 24,
+        "security_features": [
+          "cctv"
+        ],
+        "has_ev_charging": false,
+        "status": "submitted",
+        "is_active": false,
+        "created_at": "2026-11-29T06:28:28.812Z",
+        "updated_at": "2026-11-29T06:28:28.812Z",
+        "space_public_id": "PBN-S-5GDH8D3B",
+        "owner_public_id": "PBN-O-EWC3BT7Y"
+      }
+    ],
+    [
+      "spc-overlap-test-aods1",
+      {
+        "id": "spc-overlap-test-aods1",
+        "space_public_id": "PBN-S-OVL429",
+        "owner_public_id": "PBN-O-OVL001",
+        "property_id": "prop-overlap-01",
+        "provider_id": "usr-host-overlap-01",
+        "identifier": "Bay Overlap-99",
+        "title": "Test Overlap Spot Bodakdev",
+        "description": "Unit testing bay for overlap verification",
+        "parking_type": "covered",
+        "hourly_rate": 50,
+        "daily_rate": 400,
+        "min_duration_hours": 1,
+        "max_duration_hours": 24,
+        "access_instructions": "Gate 1",
+        "security_features": [
+          "cctv",
+          "gated_security"
+        ],
+        "has_ev_charging": true,
+        "status": "approved",
+        "is_active": true,
+        "created_at": "2026-11-29T06:28:29.539Z",
+        "updated_at": "2026-11-29T06:28:29.539Z",
+        "vehicle_types": [
+          "car_sedan",
+          "car_suv"
+        ]
+      }
+    ],
+    [
+      "spc-b-t2rcd",
+      {
+        "id": "spc-b-t2rcd",
+        "property_id": "025bbcfa-dee8-46c3-ac4c-c35d73b94d5c",
+        "provider_id": "f0d0ff9b-05c7-475b-a32b-51a88b92c631",
+        "identifier": "BAY-B1",
+        "title": "Host B Exclusive Covered Bay",
+        "parking_type": "covered",
+        "hourly_rate": 60,
+        "status": "approved",
+        "is_active": true,
+        "created_at": "2026-11-29T06:28:30.016Z",
+        "updated_at": "2026-11-29T06:28:30.016Z",
+        "space_public_id": "PBN-S-G2B22XUM"
+      }
+    ],
+    [
+      "spc-concurrency-g1djf",
+      {
+        "id": "spc-concurrency-g1djf",
+        "property_id": "ec233b63-f105-40f6-aa5a-47e697b85601",
+        "provider_id": "774d55fe-e16e-4b42-a270-0d9af66312ac",
+        "identifier": "CONC-01",
+        "title": "Concurrency Test Space",
+        "parking_type": "covered",
+        "hourly_rate": 50,
+        "status": "approved",
+        "is_active": true,
+        "created_at": "2026-11-29T06:28:29.953Z",
+        "updated_at": "2026-11-29T06:28:29.953Z",
+        "space_public_id": "PBN-S-QDRHFNA4"
+      }
+    ],
+    [
+      "spc-test-title-pnl1v",
+      {
+        "id": "spc-test-title-pnl1v",
+        "property_id": "prop-test-01",
+        "provider_id": "usr-host-ahmedabad-01",
+        "identifier": "Slot T-99",
+        "title": "Covered Parking at Titanium City Centre, Prahlad Nagar",
+        "parking_type": "covered",
+        "hourly_rate": 40,
+        "min_duration_hours": 1,
+        "max_duration_hours": 24,
+        "security_features": [
+          "cctv",
+          "gated_security"
+        ],
+        "has_ev_charging": true,
+        "status": "submitted",
+        "is_active": false,
+        "created_at": "2026-11-29T06:28:30.864Z",
+        "updated_at": "2026-11-29T06:28:30.864Z",
+        "space_public_id": "PBN-S-6GDDWPFZ",
+        "owner_public_id": "PBN-O-HST001"
+      }
+    ],
+    [
+      "spc-test-photo-1795933714721",
+      {
+        "id": "spc-test-photo-1795933714721",
+        "property_id": "prop-test-photo-1795933714721",
+        "provider_id": "hst-test-photo-1795933714721",
+        "identifier": "Slot C-22",
+        "title": "VIP Stilt Bay near Taj Skyline",
+        "landmark": "Opposite Taj Skyline",
+        "google_maps_link": "https://maps.app.goo.gl/tajSkylinePin",
+        "parking_type": "covered",
+        "hourly_rate": 70,
+        "min_duration_hours": 1,
+        "max_duration_hours": 24,
+        "status": "approved",
+        "is_active": true,
+        "security_features": [
+          "cctv",
+          "valet"
+        ],
+        "has_ev_charging": true,
+        "property": {
+          "id": "prop-test-photo-1795933714721",
+          "provider_id": "hst-test-photo-1795933714721",
+          "title": "Shivalik Complex",
+          "property_type": "commercial_lot",
+          "address_line1": "Sindhu Bhavan Road",
+          "landmark": "Opposite Taj Skyline",
+          "area": "Bodakdev",
+          "city": "Ahmedabad",
+          "postal_code": "380054",
+          "latitude": 23.0456,
+          "longitude": 72.5123,
+          "google_maps_link": "https://maps.app.goo.gl/tajSkylinePin",
+          "created_at": "2026-11-29T06:28:34.721Z"
+        },
+        "photos": [
+          {
+            "id": "photo-1",
+            "space_id": "spc-test-photo-1795933714721",
+            "storage_path": "https://images.unsplash.com/photo-1506521781263-d8422e82f27a?auto=format&fit=crop&w=800&q=80",
+            "is_primary": true,
+            "display_order": 0,
+            "created_at": "2026-11-29T06:28:34.721Z"
+          },
+          {
+            "id": "photo-2",
+            "space_id": "spc-test-photo-1795933714721",
+            "storage_path": "https://images.unsplash.com/photo-1590674899484-d5640e854abe?auto=format&fit=crop&w=800&q=80",
+            "is_primary": false,
+            "display_order": 1,
+            "created_at": "2026-11-29T06:28:34.721Z"
+          }
+        ],
+        "created_at": "2026-11-29T06:28:34.721Z",
+        "updated_at": "2026-11-29T06:28:34.721Z",
+        "space_public_id": "PBN-S-NN5UWEK7"
+      }
+    ],
+    [
+      "spc-test-flow-1795935472836",
+      {
+        "id": "spc-test-flow-1795935472836",
+        "title": "Bodakdev Premier Valet Parking",
+        "slug": "bodakdev-premier-valet-1795935472836",
+        "description": "Secure, covered valet parking in Bodakdev, Ahmedabad.",
+        "address_line1": "SG Highway, Bodakdev",
+        "city": "Ahmedabad",
+        "state": "Gujarat",
+        "postal_code": "380054",
+        "latitude": 23.0338,
+        "longitude": 72.505,
+        "hourly_rate": 60,
+        "daily_rate": 350,
+        "monthly_rate": 4500,
+        "total_spots": 10,
+        "available_spots": 10,
+        "vehicle_types": [
+          "car",
+          "suv"
+        ],
+        "access_type": "valet",
+        "amenities": [
+          "cctv",
+          "covered",
+          "security_guard"
+        ],
+        "status": "approved",
+        "is_active": true,
+        "rating_average": 0,
+        "rating_count": 0,
+        "created_at": "2026-11-29T06:57:52.836Z",
+        "updated_at": "2026-11-29T06:57:52.845Z",
+        "space_public_id": "PBN-S-6DMF9S85"
+      }
+    ],
+    [
+      "spc-test-bn2tc",
+      {
+        "id": "spc-test-bn2tc",
+        "property_id": "prop-1",
+        "provider_id": "host-payout-a6jie",
+        "identifier": "Slot 101",
+        "title": "Covered Basement Parking Bay",
+        "parking_type": "covered",
+        "hourly_rate": 50,
+        "min_duration_hours": 1,
+        "max_duration_hours": 24,
+        "security_features": [
+          "cctv"
+        ],
+        "has_ev_charging": false,
+        "status": "submitted",
+        "is_active": false,
+        "created_at": "2026-11-29T06:57:53.532Z",
+        "updated_at": "2026-11-29T06:57:53.532Z",
+        "space_public_id": "PBN-S-PWWPAXSV",
+        "owner_public_id": "PBN-O-YVULMLTL"
+      }
+    ],
+    [
+      "spc-overlap-test-ypkjy",
+      {
+        "id": "spc-overlap-test-ypkjy",
+        "space_public_id": "PBN-S-OVL942",
+        "owner_public_id": "PBN-O-OVL001",
+        "property_id": "prop-overlap-01",
+        "provider_id": "usr-host-overlap-01",
+        "identifier": "Bay Overlap-99",
+        "title": "Test Overlap Spot Bodakdev",
+        "description": "Unit testing bay for overlap verification",
+        "parking_type": "covered",
+        "hourly_rate": 50,
+        "daily_rate": 400,
+        "min_duration_hours": 1,
+        "max_duration_hours": 24,
+        "access_instructions": "Gate 1",
+        "security_features": [
+          "cctv",
+          "gated_security"
+        ],
+        "has_ev_charging": true,
+        "status": "approved",
+        "is_active": true,
+        "created_at": "2026-11-29T06:57:54.275Z",
+        "updated_at": "2026-11-29T06:57:54.275Z",
+        "vehicle_types": [
+          "car_sedan",
+          "car_suv"
+        ]
+      }
+    ],
+    [
+      "spc-b-gul4p",
+      {
+        "id": "spc-b-gul4p",
+        "property_id": "025bbcfa-dee8-46c3-ac4c-c35d73b94d5c",
+        "provider_id": "4dda47e3-91a8-41f2-a536-bed73f997be9",
+        "identifier": "BAY-B1",
+        "title": "Host B Exclusive Covered Bay",
+        "parking_type": "covered",
+        "hourly_rate": 60,
+        "status": "approved",
+        "is_active": true,
+        "created_at": "2026-11-29T06:57:54.484Z",
+        "updated_at": "2026-11-29T06:57:54.484Z",
+        "space_public_id": "PBN-S-4CP7TX4E"
+      }
+    ],
+    [
+      "spc-concurrency-q9pjf",
+      {
+        "id": "spc-concurrency-q9pjf",
+        "property_id": "ec233b63-f105-40f6-aa5a-47e697b85601",
+        "provider_id": "774d55fe-e16e-4b42-a270-0d9af66312ac",
+        "identifier": "CONC-01",
+        "title": "Concurrency Test Space",
+        "parking_type": "covered",
+        "hourly_rate": 50,
+        "status": "approved",
+        "is_active": true,
+        "created_at": "2026-11-29T06:57:54.418Z",
+        "updated_at": "2026-11-29T06:57:54.418Z",
+        "space_public_id": "PBN-S-C5UQADZG"
+      }
+    ],
+    [
+      "spc-test-title-wx2mb",
+      {
+        "id": "spc-test-title-wx2mb",
+        "property_id": "prop-test-01",
+        "provider_id": "usr-host-ahmedabad-01",
+        "identifier": "Slot T-99",
+        "title": "Covered Parking at Titanium City Centre, Prahlad Nagar",
+        "parking_type": "covered",
+        "hourly_rate": 40,
+        "min_duration_hours": 1,
+        "max_duration_hours": 24,
+        "security_features": [
+          "cctv",
+          "gated_security"
+        ],
+        "has_ev_charging": true,
+        "status": "submitted",
+        "is_active": false,
+        "created_at": "2026-11-29T06:57:55.550Z",
+        "updated_at": "2026-11-29T06:57:55.550Z",
+        "space_public_id": "PBN-S-DDF7LXUW",
+        "owner_public_id": "PBN-O-HST001"
+      }
+    ],
+    [
+      "spc-test-photo-1795935479385",
+      {
+        "id": "spc-test-photo-1795935479385",
+        "property_id": "prop-test-photo-1795935479385",
+        "provider_id": "hst-test-photo-1795935479385",
+        "identifier": "Slot C-22",
+        "title": "VIP Stilt Bay near Taj Skyline",
+        "landmark": "Opposite Taj Skyline",
+        "google_maps_link": "https://maps.app.goo.gl/tajSkylinePin",
+        "parking_type": "covered",
+        "hourly_rate": 70,
+        "min_duration_hours": 1,
+        "max_duration_hours": 24,
+        "status": "approved",
+        "is_active": true,
+        "security_features": [
+          "cctv",
+          "valet"
+        ],
+        "has_ev_charging": true,
+        "property": {
+          "id": "prop-test-photo-1795935479385",
+          "provider_id": "hst-test-photo-1795935479385",
+          "title": "Shivalik Complex",
+          "property_type": "commercial_lot",
+          "address_line1": "Sindhu Bhavan Road",
+          "landmark": "Opposite Taj Skyline",
+          "area": "Bodakdev",
+          "city": "Ahmedabad",
+          "postal_code": "380054",
+          "latitude": 23.0456,
+          "longitude": 72.5123,
+          "google_maps_link": "https://maps.app.goo.gl/tajSkylinePin",
+          "created_at": "2026-11-29T06:57:59.386Z"
+        },
+        "photos": [
+          {
+            "id": "photo-1",
+            "space_id": "spc-test-photo-1795935479385",
+            "storage_path": "https://images.unsplash.com/photo-1506521781263-d8422e82f27a?auto=format&fit=crop&w=800&q=80",
+            "is_primary": true,
+            "display_order": 0,
+            "created_at": "2026-11-29T06:57:59.386Z"
+          },
+          {
+            "id": "photo-2",
+            "space_id": "spc-test-photo-1795935479385",
+            "storage_path": "https://images.unsplash.com/photo-1590674899484-d5640e854abe?auto=format&fit=crop&w=800&q=80",
+            "is_primary": false,
+            "display_order": 1,
+            "created_at": "2026-11-29T06:57:59.386Z"
+          }
+        ],
+        "created_at": "2026-11-29T06:57:59.386Z",
+        "updated_at": "2026-11-29T06:57:59.386Z",
+        "space_public_id": "PBN-S-W7Z6V678"
+      }
+    ],
+    [
+      "spc-test-flow-1795935717635",
+      {
+        "id": "spc-test-flow-1795935717635",
+        "title": "Bodakdev Premier Valet Parking",
+        "slug": "bodakdev-premier-valet-1795935717635",
+        "description": "Secure, covered valet parking in Bodakdev, Ahmedabad.",
+        "address_line1": "SG Highway, Bodakdev",
+        "city": "Ahmedabad",
+        "state": "Gujarat",
+        "postal_code": "380054",
+        "latitude": 23.0338,
+        "longitude": 72.505,
+        "hourly_rate": 60,
+        "daily_rate": 350,
+        "monthly_rate": 4500,
+        "total_spots": 10,
+        "available_spots": 10,
+        "vehicle_types": [
+          "car",
+          "suv"
+        ],
+        "access_type": "valet",
+        "amenities": [
+          "cctv",
+          "covered",
+          "security_guard"
+        ],
+        "status": "submitted",
+        "is_active": false,
+        "rating_average": 0,
+        "rating_count": 0,
+        "created_at": "2026-11-29T07:01:57.635Z",
+        "updated_at": "2026-11-29T07:01:57.635Z",
+        "space_public_id": "PBN-S-XSMWLMXZ"
+      }
+    ],
+    [
+      "spc-test-2qohf",
+      {
+        "id": "spc-test-2qohf",
+        "property_id": "prop-1",
+        "provider_id": "host-payout-toaot",
+        "identifier": "Slot 101",
+        "title": "Covered Basement Parking Bay",
+        "parking_type": "covered",
+        "hourly_rate": 50,
+        "min_duration_hours": 1,
+        "max_duration_hours": 24,
+        "security_features": [
+          "cctv"
+        ],
+        "has_ev_charging": false,
+        "status": "submitted",
+        "is_active": false,
+        "created_at": "2026-11-29T07:01:58.131Z",
+        "updated_at": "2026-11-29T07:01:58.132Z",
+        "space_public_id": "PBN-S-LNKCJ8DC",
+        "owner_public_id": "PBN-O-RGHC32QE"
+      }
+    ],
+    [
+      "spc-overlap-test-tnrij",
+      {
+        "id": "spc-overlap-test-tnrij",
+        "space_public_id": "PBN-S-OVL939",
+        "owner_public_id": "PBN-O-OVL001",
+        "property_id": "prop-overlap-01",
+        "provider_id": "usr-host-overlap-01",
+        "identifier": "Bay Overlap-99",
+        "title": "Test Overlap Spot Bodakdev",
+        "description": "Unit testing bay for overlap verification",
+        "parking_type": "covered",
+        "hourly_rate": 50,
+        "daily_rate": 400,
+        "min_duration_hours": 1,
+        "max_duration_hours": 24,
+        "access_instructions": "Gate 1",
+        "security_features": [
+          "cctv",
+          "gated_security"
+        ],
+        "has_ev_charging": true,
+        "status": "approved",
+        "is_active": true,
+        "created_at": "2026-11-29T07:01:58.751Z",
+        "updated_at": "2026-11-29T07:01:58.751Z",
+        "vehicle_types": [
+          "car_sedan",
+          "car_suv"
+        ]
+      }
+    ],
+    [
+      "spc-b-cdgv5",
+      {
+        "id": "spc-b-cdgv5",
+        "property_id": "025bbcfa-dee8-46c3-ac4c-c35d73b94d5c",
+        "provider_id": "779d9305-8d32-42ce-afe1-a8232d2c8fd5",
+        "identifier": "BAY-B1",
+        "title": "Host B Exclusive Covered Bay",
+        "parking_type": "covered",
+        "hourly_rate": 60,
+        "status": "approved",
+        "is_active": true,
+        "created_at": "2026-11-29T07:01:59.041Z",
+        "updated_at": "2026-11-29T07:01:59.041Z",
+        "space_public_id": "PBN-S-ZBRP6U9S"
+      }
+    ],
+    [
+      "spc-concurrency-m9gwm",
+      {
+        "id": "spc-concurrency-m9gwm",
+        "property_id": "ec233b63-f105-40f6-aa5a-47e697b85601",
+        "provider_id": "774d55fe-e16e-4b42-a270-0d9af66312ac",
+        "identifier": "CONC-01",
+        "title": "Concurrency Test Space",
+        "parking_type": "covered",
+        "hourly_rate": 50,
+        "status": "approved",
+        "is_active": true,
+        "created_at": "2026-11-29T07:01:58.970Z",
+        "updated_at": "2026-11-29T07:01:58.970Z",
+        "space_public_id": "PBN-S-A927EPPX"
+      }
+    ],
+    [
+      "spc-test-title-tawkb",
+      {
+        "id": "spc-test-title-tawkb",
+        "property_id": "prop-test-01",
+        "provider_id": "usr-host-ahmedabad-01",
+        "identifier": "Slot T-99",
+        "title": "Covered Parking at Titanium City Centre, Prahlad Nagar",
+        "parking_type": "covered",
+        "hourly_rate": 40,
+        "min_duration_hours": 1,
+        "max_duration_hours": 24,
+        "security_features": [
+          "cctv",
+          "gated_security"
+        ],
+        "has_ev_charging": true,
+        "status": "submitted",
+        "is_active": false,
+        "created_at": "2026-11-29T07:02:00.084Z",
+        "updated_at": "2026-11-29T07:02:00.084Z",
+        "space_public_id": "PBN-S-G6FMFMKC",
+        "owner_public_id": "PBN-O-HST001"
+      }
+    ],
+    [
+      "spc-test-photo-1795935722922",
+      {
+        "id": "spc-test-photo-1795935722922",
+        "property_id": "prop-test-photo-1795935722922",
+        "provider_id": "hst-test-photo-1795935722922",
+        "identifier": "Slot C-22",
+        "title": "VIP Stilt Bay near Taj Skyline",
+        "landmark": "Opposite Taj Skyline",
+        "google_maps_link": "https://maps.app.goo.gl/tajSkylinePin",
+        "parking_type": "covered",
+        "hourly_rate": 70,
+        "min_duration_hours": 1,
+        "max_duration_hours": 24,
+        "status": "approved",
+        "is_active": true,
+        "security_features": [
+          "cctv",
+          "valet"
+        ],
+        "has_ev_charging": true,
+        "property": {
+          "id": "prop-test-photo-1795935722922",
+          "provider_id": "hst-test-photo-1795935722922",
+          "title": "Shivalik Complex",
+          "property_type": "commercial_lot",
+          "address_line1": "Sindhu Bhavan Road",
+          "landmark": "Opposite Taj Skyline",
+          "area": "Bodakdev",
+          "city": "Ahmedabad",
+          "postal_code": "380054",
+          "latitude": 23.0456,
+          "longitude": 72.5123,
+          "google_maps_link": "https://maps.app.goo.gl/tajSkylinePin",
+          "created_at": "2026-11-29T07:02:02.922Z"
+        },
+        "photos": [
+          {
+            "id": "photo-1",
+            "space_id": "spc-test-photo-1795935722922",
+            "storage_path": "https://images.unsplash.com/photo-1506521781263-d8422e82f27a?auto=format&fit=crop&w=800&q=80",
+            "is_primary": true,
+            "display_order": 0,
+            "created_at": "2026-11-29T07:02:02.922Z"
+          },
+          {
+            "id": "photo-2",
+            "space_id": "spc-test-photo-1795935722922",
+            "storage_path": "https://images.unsplash.com/photo-1590674899484-d5640e854abe?auto=format&fit=crop&w=800&q=80",
+            "is_primary": false,
+            "display_order": 1,
+            "created_at": "2026-11-29T07:02:02.922Z"
+          }
+        ],
+        "created_at": "2026-11-29T07:02:02.922Z",
+        "updated_at": "2026-11-29T07:02:02.922Z",
+        "space_public_id": "PBN-S-PZNU3L85"
+      }
+    ],
+    [
+      "spc-test-flow-1795935861364",
+      {
+        "id": "spc-test-flow-1795935861364",
+        "title": "Bodakdev Premier Valet Parking",
+        "slug": "bodakdev-premier-valet-1795935861364",
+        "description": "Secure, covered valet parking in Bodakdev, Ahmedabad.",
+        "address_line1": "SG Highway, Bodakdev",
+        "city": "Ahmedabad",
+        "state": "Gujarat",
+        "postal_code": "380054",
+        "latitude": 23.0338,
+        "longitude": 72.505,
+        "hourly_rate": 60,
+        "daily_rate": 350,
+        "monthly_rate": 4500,
+        "total_spots": 10,
+        "available_spots": 10,
+        "vehicle_types": [
+          "car",
+          "suv"
+        ],
+        "access_type": "valet",
+        "amenities": [
+          "cctv",
+          "covered",
+          "security_guard"
+        ],
+        "status": "submitted",
+        "is_active": false,
+        "rating_average": 0,
+        "rating_count": 0,
+        "created_at": "2026-11-29T07:04:21.364Z",
+        "updated_at": "2026-11-29T07:04:21.364Z",
+        "space_public_id": "PBN-S-PTFRSGHB"
+      }
+    ],
+    [
+      "spc-test-mikcr",
+      {
+        "id": "spc-test-mikcr",
+        "property_id": "prop-1",
+        "provider_id": "host-payout-0b56u",
+        "identifier": "Slot 101",
+        "title": "Covered Basement Parking Bay",
+        "parking_type": "covered",
+        "hourly_rate": 50,
+        "min_duration_hours": 1,
+        "max_duration_hours": 24,
+        "security_features": [
+          "cctv"
+        ],
+        "has_ev_charging": false,
+        "status": "submitted",
+        "is_active": false,
+        "created_at": "2026-11-29T07:04:22.037Z",
+        "updated_at": "2026-11-29T07:04:22.037Z",
+        "space_public_id": "PBN-S-MTW7RRNT",
+        "owner_public_id": "PBN-O-9W4B4UET"
+      }
+    ],
+    [
+      "spc-overlap-test-w5tws",
+      {
+        "id": "spc-overlap-test-w5tws",
+        "space_public_id": "PBN-S-OVL246",
+        "owner_public_id": "PBN-O-OVL001",
+        "property_id": "prop-overlap-01",
+        "provider_id": "usr-host-overlap-01",
+        "identifier": "Bay Overlap-99",
+        "title": "Test Overlap Spot Bodakdev",
+        "description": "Unit testing bay for overlap verification",
+        "parking_type": "covered",
+        "hourly_rate": 50,
+        "daily_rate": 400,
+        "min_duration_hours": 1,
+        "max_duration_hours": 24,
+        "access_instructions": "Gate 1",
+        "security_features": [
+          "cctv",
+          "gated_security"
+        ],
+        "has_ev_charging": true,
+        "status": "approved",
+        "is_active": true,
+        "created_at": "2026-11-29T07:04:22.818Z",
+        "updated_at": "2026-11-29T07:04:22.818Z",
+        "vehicle_types": [
+          "car_sedan",
+          "car_suv"
+        ]
+      }
+    ],
+    [
+      "spc-b-bw0lv",
+      {
+        "id": "spc-b-bw0lv",
+        "property_id": "025bbcfa-dee8-46c3-ac4c-c35d73b94d5c",
+        "provider_id": "ce8a86a3-ee53-4f42-a2ae-1cdddeef3a93",
+        "identifier": "BAY-B1",
+        "title": "Host B Exclusive Covered Bay",
+        "parking_type": "covered",
+        "hourly_rate": 60,
+        "status": "approved",
+        "is_active": true,
+        "created_at": "2026-11-29T07:04:23.181Z",
+        "updated_at": "2026-11-29T07:04:23.181Z",
+        "space_public_id": "PBN-S-7TJ4H4WB"
+      }
+    ],
+    [
+      "spc-concurrency-rvuka",
+      {
+        "id": "spc-concurrency-rvuka",
+        "property_id": "ec233b63-f105-40f6-aa5a-47e697b85601",
+        "provider_id": "774d55fe-e16e-4b42-a270-0d9af66312ac",
+        "identifier": "CONC-01",
+        "title": "Concurrency Test Space",
+        "parking_type": "covered",
+        "hourly_rate": 50,
+        "status": "approved",
+        "is_active": true,
+        "created_at": "2026-11-29T07:04:23.111Z",
+        "updated_at": "2026-11-29T07:04:23.111Z",
+        "space_public_id": "PBN-S-8ZYP633M"
+      }
+    ],
+    [
+      "spc-test-title-gi632",
+      {
+        "id": "spc-test-title-gi632",
+        "property_id": "prop-test-01",
+        "provider_id": "usr-host-ahmedabad-01",
+        "identifier": "Slot T-99",
+        "title": "Covered Parking at Titanium City Centre, Prahlad Nagar",
+        "parking_type": "covered",
+        "hourly_rate": 40,
+        "min_duration_hours": 1,
+        "max_duration_hours": 24,
+        "security_features": [
+          "cctv",
+          "gated_security"
+        ],
+        "has_ev_charging": true,
+        "status": "submitted",
+        "is_active": false,
+        "created_at": "2026-11-29T07:04:23.992Z",
+        "updated_at": "2026-11-29T07:04:23.992Z",
+        "space_public_id": "PBN-S-4UDLHGMJ",
+        "owner_public_id": "PBN-O-HST001"
+      }
+    ],
+    [
+      "spc-test-photo-1795935867829",
+      {
+        "id": "spc-test-photo-1795935867829",
+        "property_id": "prop-test-photo-1795935867829",
+        "provider_id": "hst-test-photo-1795935867829",
+        "identifier": "Slot C-22",
+        "title": "VIP Stilt Bay near Taj Skyline",
+        "landmark": "Opposite Taj Skyline",
+        "google_maps_link": "https://maps.app.goo.gl/tajSkylinePin",
+        "parking_type": "covered",
+        "hourly_rate": 70,
+        "min_duration_hours": 1,
+        "max_duration_hours": 24,
+        "status": "approved",
+        "is_active": true,
+        "security_features": [
+          "cctv",
+          "valet"
+        ],
+        "has_ev_charging": true,
+        "property": {
+          "id": "prop-test-photo-1795935867829",
+          "provider_id": "hst-test-photo-1795935867829",
+          "title": "Shivalik Complex",
+          "property_type": "commercial_lot",
+          "address_line1": "Sindhu Bhavan Road",
+          "landmark": "Opposite Taj Skyline",
+          "area": "Bodakdev",
+          "city": "Ahmedabad",
+          "postal_code": "380054",
+          "latitude": 23.0456,
+          "longitude": 72.5123,
+          "google_maps_link": "https://maps.app.goo.gl/tajSkylinePin",
+          "created_at": "2026-11-29T07:04:27.829Z"
+        },
+        "photos": [
+          {
+            "id": "photo-1",
+            "space_id": "spc-test-photo-1795935867829",
+            "storage_path": "https://images.unsplash.com/photo-1506521781263-d8422e82f27a?auto=format&fit=crop&w=800&q=80",
+            "is_primary": true,
+            "display_order": 0,
+            "created_at": "2026-11-29T07:04:27.829Z"
+          },
+          {
+            "id": "photo-2",
+            "space_id": "spc-test-photo-1795935867829",
+            "storage_path": "https://images.unsplash.com/photo-1590674899484-d5640e854abe?auto=format&fit=crop&w=800&q=80",
+            "is_primary": false,
+            "display_order": 1,
+            "created_at": "2026-11-29T07:04:27.829Z"
+          }
+        ],
+        "created_at": "2026-11-29T07:04:27.829Z",
+        "updated_at": "2026-11-29T07:04:27.829Z",
+        "space_public_id": "PBN-S-QXGE75NB"
       }
     ],
     [
@@ -6211,91 +6376,6 @@
         "updated_at": "2026-11-29T08:33:59.600Z",
         "space_public_id": "PBN-S-RMTABCVC",
         "owner_public_id": "PBN-O-HST001"
-      }
-    ],
-    [
-      "277ed480-40fe-469e-a608-1e1e89b9ca60",
-      {
-        "id": "277ed480-40fe-469e-a608-1e1e89b9ca60",
-        "property_id": "ec233b63-f105-40f6-aa5a-47e697b85601",
-        "provider_id": "774d55fe-e16e-4b42-a270-0d9af66312ac",
-        "identifier": "CONC-01",
-        "title": "Concurrency Test Space",
-        "parking_type": "covered",
-        "hourly_rate": 50,
-        "status": "approved",
-        "is_active": true,
-        "created_at": "2026-11-29T08:41:54.096Z",
-        "updated_at": "2026-11-29T08:41:54.097Z",
-        "space_public_id": "PBN-S-CCLRLXLS"
-      }
-    ],
-    [
-      "7545b359-3362-44b4-aaca-c3e7293e4a81",
-      {
-        "id": "7545b359-3362-44b4-aaca-c3e7293e4a81",
-        "property_id": "ec233b63-f105-40f6-aa5a-47e697b85601",
-        "provider_id": "774d55fe-e16e-4b42-a270-0d9af66312ac",
-        "identifier": "CONC-01",
-        "title": "Concurrency Test Space",
-        "parking_type": "covered",
-        "hourly_rate": 50,
-        "status": "approved",
-        "is_active": true,
-        "created_at": "2026-11-29T08:42:10.914Z",
-        "updated_at": "2026-11-29T08:42:10.915Z",
-        "space_public_id": "PBN-S-QPMZMY4D"
-      }
-    ],
-    [
-      "d2b88fed-9296-41b7-a942-50181943ff03",
-      {
-        "id": "d2b88fed-9296-41b7-a942-50181943ff03",
-        "property_id": "ec233b63-f105-40f6-aa5a-47e697b85601",
-        "provider_id": "774d55fe-e16e-4b42-a270-0d9af66312ac",
-        "identifier": "CONC-01",
-        "title": "Concurrency Test Space",
-        "parking_type": "covered",
-        "hourly_rate": 50,
-        "status": "approved",
-        "is_active": true,
-        "created_at": "2026-11-29T08:45:17.727Z",
-        "updated_at": "2026-11-29T08:45:17.728Z",
-        "space_public_id": "PBN-S-8US9Y4Z3"
-      }
-    ],
-    [
-      "029319ca-fa36-4109-ad2d-8dc65e571511",
-      {
-        "id": "029319ca-fa36-4109-ad2d-8dc65e571511",
-        "property_id": "ec233b63-f105-40f6-aa5a-47e697b85601",
-        "provider_id": "774d55fe-e16e-4b42-a270-0d9af66312ac",
-        "identifier": "CONC-01",
-        "title": "Concurrency Test Space",
-        "parking_type": "covered",
-        "hourly_rate": 50,
-        "status": "approved",
-        "is_active": true,
-        "created_at": "2026-11-29T08:45:35.199Z",
-        "updated_at": "2026-11-29T08:45:35.200Z",
-        "space_public_id": "PBN-S-MTSAZQ3Q"
-      }
-    ],
-    [
-      "823f4617-4273-48dc-a926-f30a96310c16",
-      {
-        "id": "823f4617-4273-48dc-a926-f30a96310c16",
-        "property_id": "ec233b63-f105-40f6-aa5a-47e697b85601",
-        "provider_id": "774d55fe-e16e-4b42-a270-0d9af66312ac",
-        "identifier": "CONC-01",
-        "title": "Concurrency Test Space",
-        "parking_type": "covered",
-        "hourly_rate": 50,
-        "status": "approved",
-        "is_active": true,
-        "created_at": "2026-11-29T08:46:20.997Z",
-        "updated_at": "2026-11-29T08:46:20.997Z",
-        "space_public_id": "PBN-S-W64SMS29"
       }
     ],
     [

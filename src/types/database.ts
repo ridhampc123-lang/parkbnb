@@ -319,3 +319,38 @@ export interface PlatformSettings {
   activeZones: string[];
   listingTitleOptions?: string[];
 }
+
+export interface DashboardMetrics {
+  totalCustomers: number;
+  activeCustomers: number;
+  suspendedCustomers: number;
+  totalProviders?: number;
+  totalParkingOwners: number;
+  verifiedOwners: number;
+  pendingOwnerVerification: number;
+  pendingVerifications?: number;
+  rejectedOwners: number;
+  totalListings: number;
+  activeListings: number;
+  pendingListings: number;
+  rejectedListings: number;
+  availableParkingSpaces: number;
+  totalBookings: number;
+  upcomingBookings: number;
+  activeBookings: number;
+  completedBookings: number;
+  cancelledBookings: number;
+  confirmedBookings?: number;
+  disputedBookings?: number;
+  paymentTotals: number;
+  grossTransactionVolume?: number;
+  gmv?: number;
+  platformRevenue: number;
+  ownerPayableBalance: number;
+  pendingPayouts: number;
+  pendingHostPayouts?: number;
+  refundRequests: number;
+  supportTickets: number;
+  openDisputes: number;
+  maintenanceMode: boolean;
+}

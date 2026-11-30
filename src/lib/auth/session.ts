@@ -119,28 +119,19 @@ export async function getServerSession(): Promise<UserSession> {
           // Cold start
         }
 
-        // Multi-container fail-safe: Synthesize verified profile directly from authenticated JWT claims
+        // Strictly verify that the user profile actually exists in the database.
+        // If the user was deleted, purged, or does not exist, reject the session immediately.
+        // Never synthesize a ghost user from a stale or orphaned cookie.
         if (!profile) {
-          profile = {
-            id: tokenPayload.sub,
-            customer_public_id: generateCustomerPublicId(),
-            full_name: tokenPayload.name || 'Valued User',
-            email: tokenPayload.email || null,
-            phone: tokenPayload.phone || null,
-            phone_verified: !!tokenPayload.phone,
-            role: tokenPayload.role || 'customer',
-            status: 'active',
-            privacy_settings: {
-              marketing_emails: false,
-              in_app_notifications: true,
-            },
-            created_at: new Date(tokenPayload.iat * 1000).toISOString(),
-            updated_at: new Date().toISOString(),
+          return {
+            user: null,
+            profile: null,
+            role: 'customer',
+            isAuthenticated: false,
           };
-          getLocalStore().createProfile(profile);
         }
 
-        if (profile && profile.status !== 'suspended') {
+        if (profile.status !== 'suspended') {
           return {
             user: {
               id: profile.id,

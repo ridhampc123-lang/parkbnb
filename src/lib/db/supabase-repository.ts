@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import { getSupabaseServerClient } from '@/lib/supabase/server';
 import { getSupabaseServiceRoleClient } from '@/lib/supabase/service-role';
+import { getSupabaseConfigStatus } from '@/lib/supabase/config';
 import { getLocalStore } from '@/lib/store/marketplace-store';
 import {
   Profile,
@@ -15,6 +16,7 @@ import {
   BookingStatus,
   VehicleType,
   AuditLogEntry,
+  DashboardMetrics,
 } from '@/types/database';
 import {
   generateCustomerPublicId,
@@ -369,7 +371,7 @@ export class SupabaseRepository {
     unpaidBalance: number;
     spaces: ParkingSpace[];
   }>> {
-    const store = getLocalStore();
+    const config = getSupabaseConfigStatus();
     const supabase = await this.getClient();
     if (supabase) {
       try {
@@ -385,48 +387,60 @@ export class SupabaseRepository {
           supabase.from('bookings').select('*'),
         ]);
 
-        if (profilesData && Array.isArray(profilesData)) {
-          profilesData.forEach(p => store.createProfile(p as Profile));
-        }
         if (providersData && Array.isArray(providersData)) {
-          providersData.forEach(p => store.saveProviderProfile(p as ProviderProfile));
-        }
-        if (spacesData && Array.isArray(spacesData)) {
-          spacesData.forEach(s => store.createSpace(s as ParkingSpace));
-        }
-        if (bookingsData && Array.isArray(bookingsData)) {
-          bookingsData.forEach(b => store.createBooking(b as Booking));
-        }
+          const profilesList = (profilesData as Profile[]) || [];
+          const spacesList = (spacesData as ParkingSpace[]) || [];
+          const bookingsList = (bookingsData as Booking[]) || [];
 
-        // Auto-heal: Ensure any user in profiles with role === 'provider' has a provider_profile in store
-        const allProfiles = store.getAllProfiles();
-        const providerProfilesList = (providersData as ProviderProfile[]) || [];
-        const providerMap = new Map(providerProfilesList.map(p => [p.id, p]));
+          const profileMap = new Map(profilesList.map(p => [p.id, p]));
+          const results: Array<{
+            profile: Profile;
+            provider: ProviderProfile;
+            spacesCount: number;
+            activeSpacesCount: number;
+            totalEarnings: number;
+            unpaidBalance: number;
+            spaces: ParkingSpace[];
+          }> = [];
 
-        for (const prof of allProfiles) {
-          if (prof.role === 'provider' && !providerMap.has(prof.id) && !store.getProviderProfile(prof.id)) {
-            const autoProv: ProviderProfile = {
-              id: prof.id,
-              owner_public_id: generateOwnerPublicId(),
-              provider_type: 'individual_residential',
-              verification_status: 'approved',
-              bank_account_holder: prof.full_name,
-              payout_preference: 'bank_transfer',
-              created_at: prof.created_at,
-              updated_at: prof.updated_at,
-            };
-            store.saveProviderProfile(autoProv);
+          for (const prov of providersData as ProviderProfile[]) {
+            const prof = profileMap.get(prov.id);
+            // Strictly only display users whose actual role is 'provider'
+            if (!prof || prof.role !== 'provider') continue;
+
+            const hostSpaces = spacesList.filter(s => s.provider_id === prov.id);
+            const hostBookings = bookingsList.filter(
+              b => b.provider_id === prov.id && (b.status === 'completed' || b.status === 'confirmed')
+            );
+            const totalEarnings = hostBookings.reduce((sum, b) => sum + (b.provider_payout_amount || 0), 0);
+
+            results.push({
+              profile: prof,
+              provider: prov,
+              spacesCount: hostSpaces.length,
+              activeSpacesCount: hostSpaces.filter(s => s.status === 'approved' && s.is_active).length,
+              totalEarnings: Math.round(totalEarnings * 100) / 100,
+              unpaidBalance: 0,
+              spaces: hostSpaces,
+            });
           }
+          return results;
         }
       } catch (err) {
         console.warn('[Repository] getAllHosts sync notice:', err);
       }
     }
 
-    return store.getAllHosts();
+    if (config.isConfigured) {
+      return [];
+    }
+
+    // In isolated test/fallback environments without live database, filter strictly by provider role
+    const store = getLocalStore();
+    return store.getAllHosts().filter(h => h.profile && h.profile.role === 'provider');
   }
 
-  async getAdminMetrics() {
+  async getAdminMetrics(): Promise<DashboardMetrics> {
     const supabase = await this.getClient();
     if (supabase) {
       try {
@@ -507,7 +521,38 @@ export class SupabaseRepository {
         console.warn('[Repository] getAdminMetrics error:', err);
       }
     }
-    return getLocalStore().getAdminMetrics();
+    return {
+      totalCustomers: 0,
+      activeCustomers: 0,
+      suspendedCustomers: 0,
+      totalProviders: 0,
+      totalParkingOwners: 0,
+      verifiedOwners: 0,
+      pendingOwnerVerification: 0,
+      pendingVerifications: 0,
+      rejectedOwners: 0,
+      totalListings: 0,
+      activeListings: 0,
+      pendingListings: 0,
+      rejectedListings: 0,
+      availableParkingSpaces: 0,
+      totalBookings: 0,
+      upcomingBookings: 0,
+      activeBookings: 0,
+      completedBookings: 0,
+      cancelledBookings: 0,
+      disputedBookings: 0,
+      paymentTotals: 0,
+      grossTransactionVolume: 0,
+      platformRevenue: 0,
+      ownerPayableBalance: 0,
+      pendingPayouts: 0,
+      pendingHostPayouts: 0,
+      openDisputes: 0,
+      refundRequests: 0,
+      supportTickets: 0,
+      maintenanceMode: false,
+    };
   }
 
   // -------------------------------------------------------------
@@ -554,6 +599,9 @@ export class SupabaseRepository {
         console.warn('[Repository] getApprovedSpaces error:', e);
       }
     }
+    if (getSupabaseConfigStatus().isConfigured) {
+      return [];
+    }
     const spaces = getLocalStore().getApprovedPublicSpaces();
     if (!filters) return spaces;
     return spaces.filter(s => {
@@ -586,23 +634,33 @@ export class SupabaseRepository {
         console.warn('[Repository] getAllSpaces error:', e);
       }
     }
+    if (getSupabaseConfigStatus().isConfigured) {
+      return [];
+    }
     return getLocalStore().getAllSpaces();
   }
 
   async getSpaceById(id: string): Promise<ParkingSpace | null> {
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
     const validId = ensureValidUuid(id);
     const supabase = await this.getClient();
     if (supabase) {
       try {
-        const { data, error } = await supabase
+        let query = supabase
           .from('parking_spaces')
           .select(`
             *,
             property:properties (*),
             photos:parking_space_photos (*)
-          `)
-          .eq('id', validId)
-          .single();
+          `);
+
+        if (isUuid) {
+          query = query.or(`id.eq.${id},space_public_id.eq.${id}`);
+        } else {
+          query = query.or(`space_public_id.eq.${id},id.eq.${validId}`);
+        }
+
+        const { data, error } = await query.maybeSingle();
 
         if (!error && data) {
           const space = data as unknown as ParkingSpace;
@@ -704,10 +762,11 @@ export class SupabaseRepository {
             full_name: fullName,
             role: 'provider',
             status: 'active',
-            is_verified: true,
+            phone_verified: true,
           });
           if (profileErr) {
-            console.warn('[Repository] profiles upsert notice:', profileErr.message);
+            console.error('[Repository] profiles upsert failed:', profileErr.message);
+            throw new Error(`Failed to ensure host profile: ${profileErr.message}`);
           }
         }
 
@@ -722,7 +781,8 @@ export class SupabaseRepository {
         }
         const { error: provErr } = await supabase.from('provider_profiles').upsert(provPayload);
         if (provErr) {
-          console.warn('[Repository] provider_profiles upsert notice:', provErr.message);
+          console.error('[Repository] provider_profiles upsert failed:', provErr.message);
+          throw new Error(`Failed to ensure provider profile: ${provErr.message}`);
         }
 
         // 3. Ensure property exists in Supabase PostgreSQL
@@ -750,7 +810,8 @@ export class SupabaseRepository {
           propErr = retry.error;
         }
         if (propErr) {
-          console.warn('[Repository] properties upsert notice:', propErr.message);
+          console.error('[Repository] properties upsert failed:', propErr.message);
+          throw new Error(`Failed to ensure property: ${propErr.message}`);
         }
 
         // 4. Insert parking space into PostgreSQL
@@ -805,7 +866,8 @@ export class SupabaseRepository {
         }
 
         if (error) {
-          console.warn('[Repository] createParkingSpace Supabase notice:', error.message);
+          console.error('[Repository] createParkingSpace failed:', error.message);
+          throw new Error(`Failed to save parking space: ${error.message}`);
         }
 
         // 5. Insert photos into parking_space_photos
@@ -844,6 +906,7 @@ export class SupabaseRepository {
   }
 
   async updateParkingSpace(id: string, updates: Partial<ParkingSpace>): Promise<ParkingSpace | null> {
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
     const validId = ensureValidUuid(id);
     const store = getLocalStore();
     const updated = store.updateSpace(validId, updates);
@@ -860,19 +923,29 @@ export class SupabaseRepository {
         delete payload.photos;
         delete payload.vehicle_types;
 
-        const { data, error } = await supabase
-          .from('parking_spaces')
-          .update(payload)
-          .eq('id', validId)
-          .select()
-          .single();
+        let query = supabase.from('parking_spaces').update(payload);
+        if (isUuid) {
+          query = query.eq('id', id);
+        } else {
+          query = query.or(`space_public_id.eq.${id},id.eq.${validId}`);
+        }
+
+        const { data, error } = await query
+          .select(`
+            *,
+            property:properties (*),
+            photos:parking_space_photos (*)
+          `)
+          .maybeSingle();
 
         if (error) {
           console.error('[Repository] updateParkingSpace error:', error.message);
           throw new Error(`Failed to update parking space: ${error.message}`);
         }
         if (data) {
-          return { ...(updated || {}), ...data } as ParkingSpace;
+          const finalSpace = { ...(updated || {}), ...data } as ParkingSpace;
+          store.createSpace(finalSpace);
+          return finalSpace;
         }
       } catch (e: any) {
         console.error('[Repository] updateParkingSpace threw:', e);
@@ -1554,12 +1627,15 @@ export class SupabaseRepository {
           .order('created_at', { ascending: false })
           .limit(limit);
 
-        if (!error && data && data.length > 0) {
+        if (!error && data) {
           return data as unknown as Booking[];
         }
       } catch (e) {
         console.warn('[Repository] getAllBookings error:', e);
       }
+    }
+    if (getSupabaseConfigStatus().isConfigured) {
+      return [];
     }
     return getLocalStore().getAllBookings();
   }

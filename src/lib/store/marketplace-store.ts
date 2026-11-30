@@ -566,6 +566,15 @@ class MarketplaceStore {
     }
 
     // 2. Pilot Ahmedabad Parking Supply (Verified & Bookable)
+    // Only bootstrap mock/pilot inventory in automated unit tests where offline mock assertions require it.
+    // In production, staging, and development environments, mock hosts are strictly excluded so only genuine registered owners exist.
+    const isTestEnvironment =
+      process.env.NODE_ENV === 'test' ||
+      (typeof process !== 'undefined' && Array.isArray(process.argv) && process.argv.some(a => a.includes('test')));
+    if (!isTestEnvironment) {
+      return;
+    }
+
     // Host 1: Rajesh Patel (Residential Individual, Prahlad Nagar)
     const host1Id = 'usr-host-ahmedabad-01';
     const host1Profile: Profile = {
@@ -1934,7 +1943,7 @@ class MarketplaceStore {
 
     for (const provider of this.providerProfiles.values()) {
       const profile = this.profiles.get(provider.id);
-      if (!profile) continue;
+      if (!profile || profile.role !== 'provider') continue;
 
       const hostSpaces = Array.from(this.spaces.values()).filter(s => s.provider_id === provider.id);
       const hostBookings = Array.from(this.bookings.values()).filter(

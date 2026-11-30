@@ -311,9 +311,26 @@ export async function logoutAction() {
   }
 
   const cookieStore = await cookies();
+  cookieStore.set('parkbnb_auth_token', '', {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === 'production',
+    sameSite: 'lax',
+    maxAge: 0,
+    expires: new Date(0),
+    path: '/',
+  });
   cookieStore.delete('parkbnb_auth_token');
 
-  redirect('/login');
+  // Also clear any Supabase session cookies
+  const allCookies = cookieStore.getAll();
+  for (const c of allCookies) {
+    if (c.name.startsWith('sb-') && c.name.includes('-auth-token')) {
+      cookieStore.set(c.name, '', { maxAge: 0, expires: new Date(0), path: '/' });
+      cookieStore.delete(c.name);
+    }
+  }
+
+  redirect('/');
 }
 
 export async function updateHostPayoutDetailsAction(formData: FormData) {
