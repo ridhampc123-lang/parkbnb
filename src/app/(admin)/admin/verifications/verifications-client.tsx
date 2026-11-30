@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { verifySpaceAction } from '@/server/actions/admin-actions';
 import {
   FileCheck,
@@ -18,6 +19,7 @@ import {
 import { ParkingSpace } from '@/types/database';
 
 export function VerificationsClient({ initialSpaces }: { initialSpaces: ParkingSpace[] }) {
+  const router = useRouter();
   const [spaces, setSpaces] = useState<ParkingSpace[]>(initialSpaces);
   const [processingId, setProcessingId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
@@ -34,6 +36,7 @@ export function VerificationsClient({ initialSpaces }: { initialSpaces: ParkingS
 
     if (result.success) {
       setSpaces(prev => prev.filter(s => s.id !== spaceId));
+      router.refresh();
       setFeedback({
         type: 'success',
         text: status === 'approved'

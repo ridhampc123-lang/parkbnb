@@ -470,10 +470,13 @@ export async function verifySpaceAction(params: {
   revalidatePath('/admin/verifications');
   revalidatePath('/admin/listings');
   revalidatePath('/admin');
-  revalidatePath('/search');
+  revalidatePath('/search', 'page');
+  revalidatePath('/search', 'layout');
+  revalidatePath('/(marketplace)/search', 'page');
   revalidatePath('/host/spaces');
   revalidatePath('/host');
-  revalidatePath('/');
+  revalidatePath('/', 'page');
+  revalidatePath('/', 'layout');
   revalidatePath(`/parking/${space.id}`);
   revalidatePath(`/host/spaces/${space.id}`);
 
@@ -523,10 +526,13 @@ export async function toggleSpaceActiveAction(spaceId: string) {
   revalidatePath('/admin/listings');
   revalidatePath('/admin/verifications');
   revalidatePath('/admin');
-  revalidatePath('/search');
+  revalidatePath('/search', 'page');
+  revalidatePath('/search', 'layout');
+  revalidatePath('/(marketplace)/search', 'page');
   revalidatePath('/host/spaces');
   revalidatePath('/host');
-  revalidatePath('/');
+  revalidatePath('/', 'page');
+  revalidatePath('/', 'layout');
   revalidatePath(`/parking/${space.id}`);
   revalidatePath(`/host/spaces/${space.id}`);
 

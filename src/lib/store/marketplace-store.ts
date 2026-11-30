@@ -2871,19 +2871,28 @@ class MarketplaceStore {
   // =============================================================
   // REVIEWS & TICKETS
   // =============================================================
+  public getAllReviews(): Review[] {
+    return this.reviews;
+  }
+
   public getReviewsBySpace(spaceId: string): Review[] {
     return this.reviews
-      .filter(r => r.space_id === spaceId && r.is_approved)
+      .filter(r => (r.space_id === spaceId || r.space_id === this.spaces.get(spaceId)?.id) && r.is_approved)
       .map(r => ({ ...r, customer: this.profiles.get(r.customer_id) }));
   }
 
-  public addReview(review: Omit<Review, 'id' | 'created_at'>): Review {
+  public addReview(review: Omit<Review, 'id' | 'created_at'> & { id?: string }): Review {
+    const existingIdx = this.reviews.findIndex(r => (review.id && r.id === review.id) || (review.booking_id && r.booking_id === review.booking_id));
     const r: Review = {
-      id: 'rev-' + Math.random().toString(36).substring(2, 9),
+      id: review.id || 'rev-' + Math.random().toString(36).substring(2, 9),
       ...review,
       created_at: new Date().toISOString(),
     };
-    this.reviews.push(r);
+    if (existingIdx >= 0) {
+      this.reviews[existingIdx] = { ...this.reviews[existingIdx], ...r };
+    } else {
+      this.reviews.push(r);
+    }
     this.saveToDisk();
     return r;
   }

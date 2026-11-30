@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense, useState, useMemo, useEffect } from 'react';
+import { Suspense, useState, useMemo, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import {
@@ -20,12 +20,14 @@ import {
   X,
   AlertCircle,
   Clock,
-  Calendar
+  Calendar,
+  RefreshCw
 } from 'lucide-react';
 import { ParkingSpace, VehicleType } from '@/types/database';
 import { INDIAN_CITIES } from '@/lib/constants/cities';
 import { calculateDistanceKm, formatDistanceInfo } from '@/lib/geo/distance';
 import { checkBatchAvailabilityAction } from '@/server/actions/booking-actions';
+import { matchesSpaceSearch, normalizeCompact } from '@/lib/search/search-normalizer';
 
 interface ParkingSpaceWithDistance extends ParkingSpace {
   distanceKm?: number;
@@ -35,6 +37,65 @@ interface ParkingSpaceWithDistance extends ParkingSpace {
 }
 
 export function SearchClient({ initialSpaces }: { initialSpaces: ParkingSpace[] }) {
+  const [spaces, setSpaces] = useState<ParkingSpace[]>(initialSpaces);
+  const [isLiveSyncing, setIsLiveSyncing] = useState(false);
+  const [lastSyncedTime, setLastSyncedTime] = useState<string>('Just now');
+
+  // Keep spaces in sync when initialSpaces changes
+  useEffect(() => {
+    setSpaces(initialSpaces);
+  }, [initialSpaces]);
+
+  // Live space revalidation: automatically syncs newly approved spaces without hard refresh
+  const refreshLiveSpaces = useCallback(async (isManual = false) => {
+    if (isManual) setIsLiveSyncing(true);
+    try {
+      const res = await fetch('/api/spaces/live', {
+        cache: 'no-store',
+        headers: { 'Cache-Control': 'no-cache' },
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.success && Array.isArray(data.spaces)) {
+          setSpaces(data.spaces);
+          const now = new Date();
+          setLastSyncedTime(`${now.getHours()}:${String(now.getMinutes()).padStart(2, '0')}`);
+        }
+      }
+    } catch {
+      // Keep existing spaces silently if offline
+    } finally {
+      if (isManual) setIsLiveSyncing(false);
+    }
+  }, []);
+
+  // Sync on tab focus, visibility change, and periodic poll (every 10 seconds)
+  useEffect(() => {
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        refreshLiveSpaces();
+      }
+    };
+    const handleFocus = () => {
+      refreshLiveSpaces();
+    };
+
+    window.addEventListener('focus', handleFocus);
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    const interval = setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        refreshLiveSpaces();
+      }
+    }, 10000);
+
+    return () => {
+      window.removeEventListener('focus', handleFocus);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      clearInterval(interval);
+    };
+  }, [refreshLiveSpaces]);
+
   const searchParams = useSearchParams();
   const initialDestination = searchParams.get('destination') || '';
   const initialCity = searchParams.get('city') || 'all';
@@ -85,7 +146,7 @@ export function SearchClient({ initialSpaces }: { initialSpaces: ParkingSpace[] 
       const eMs = new Date(endIso).getTime();
       if (isNaN(sMs) || isNaN(eMs) || eMs <= sMs) return;
 
-      const spaceIds = initialSpaces.map((s) => s.id);
+      const spaceIds = spaces.map((s) => s.id);
       if (spaceIds.length === 0) return;
 
       setCheckingAvailability(true);
@@ -115,7 +176,7 @@ export function SearchClient({ initialSpaces }: { initialSpaces: ParkingSpace[] 
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [initialSpaces, startDate, startTime, endDate, endTime]);
+  }, [spaces, startDate, startTime, endDate, endTime]);
 
   const occupiedCount = useMemo(() => {
     return Object.values(availabilityMap).filter((v) => v === false).length;
@@ -181,7 +242,7 @@ export function SearchClient({ initialSpaces }: { initialSpaces: ParkingSpace[] 
 
   // Filter and sort verified listings across India with live distance math
   const filteredSpaces: ParkingSpaceWithDistance[] = useMemo(() => {
-    const list: ParkingSpaceWithDistance[] = initialSpaces.map((space) => {
+    const list: ParkingSpaceWithDistance[] = spaces.map((space) => {
       if (!customerCoords) {
         return space;
       }
@@ -200,11 +261,13 @@ export function SearchClient({ initialSpaces }: { initialSpaces: ParkingSpace[] 
 
     return list
       .filter((space) => {
-        // City match
+        // City match with compact normalization
         if (cityFilter !== 'all') {
           const cName = space.property?.city?.toLowerCase() || '';
           const target = cityFilter.toLowerCase();
-          if (!cName.includes(target) && !target.includes(cName)) {
+          const cCompact = normalizeCompact(cName);
+          const tCompact = normalizeCompact(target);
+          if (!cName.includes(target) && !target.includes(cName) && !cCompact.includes(tCompact) && !tCompact.includes(cCompact)) {
             return false;
           }
         }
@@ -214,14 +277,12 @@ export function SearchClient({ initialSpaces }: { initialSpaces: ParkingSpace[] 
           if (space.distanceKm > maxRadiusKm) return false;
         }
 
-        // Destination match (area, city, title, address)
+        // Destination match with intelligent acronym / compact / multi-token normalizer
+        // Handles "I I M" vs "iim", "S.G. Highway" vs "sg highway", landmarks, addresses, pincodes
         if (destination.trim()) {
-          const q = destination.toLowerCase();
-          const matchArea = space.property?.area?.toLowerCase().includes(q);
-          const matchCity = space.property?.city?.toLowerCase().includes(q);
-          const matchTitle = space.title?.toLowerCase().includes(q);
-          const matchAddress = space.property?.address_line1?.toLowerCase().includes(q);
-          if (!matchArea && !matchCity && !matchTitle && !matchAddress) return false;
+          if (!matchesSpaceSearch(space, destination)) {
+            return false;
+          }
         }
 
         // Vehicle type filter
@@ -259,7 +320,7 @@ export function SearchClient({ initialSpaces }: { initialSpaces: ParkingSpace[] 
         return b.hourly_rate - a.hourly_rate;
       });
   }, [
-    initialSpaces,
+    spaces,
     cityFilter,
     destination,
     vehicleFilter,
@@ -479,10 +540,10 @@ export function SearchClient({ initialSpaces }: { initialSpaces: ParkingSpace[] 
                 : 'bg-surface text-muted-foreground border-border hover:bg-surface-muted'
             }`}
           >
-            All India ({initialSpaces.length})
+            All India ({spaces.length})
           </button>
           {INDIAN_CITIES.map((c) => {
-            const count = initialSpaces.filter(
+            const count = spaces.filter(
               (s) => s.property?.city?.toLowerCase() === c.name.toLowerCase()
             ).length;
             const isSelected = cityFilter.toLowerCase() === c.name.toLowerCase();
@@ -510,6 +571,22 @@ export function SearchClient({ initialSpaces }: { initialSpaces: ParkingSpace[] 
               </button>
             );
           })}
+
+          {/* Real-time Live Sync Indicator & Trigger */}
+          <button
+            type="button"
+            onClick={() => refreshLiveSpaces(true)}
+            disabled={isLiveSyncing}
+            title="Auto-synced with live database. Click to check for newly approved spaces instantly."
+            className="ml-auto text-[11px] px-2.5 py-0.5 rounded-full shrink-0 border border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 transition-colors flex items-center gap-1.5 font-semibold"
+          >
+            <span className="relative flex h-2 w-2">
+              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+              <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
+            </span>
+            <span>Live</span>
+            <RefreshCw className={`w-3 h-3 text-emerald-700 ${isLiveSyncing ? 'animate-spin' : ''}`} />
+          </button>
         </div>
 
         {/* Real-Time Parking Time Range & Availability Controls */}

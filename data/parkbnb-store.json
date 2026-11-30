@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "saved_at": "2026-11-30T07:20:05.741Z",
+  "saved_at": "2026-11-30T07:44:15.651Z",
   "profiles": [
     [
       "usr-admin-system-01",
@@ -21,31 +21,16 @@
       "518fda95-5693-423b-b63b-9b689eeb31e6",
       {
         "id": "518fda95-5693-423b-b63b-9b689eeb31e6",
+        "customer_public_id": "PBN-C-EXLBJM6C",
         "full_name": "ParkBnB Master Admin",
         "email": "admin@parkbnb.in",
         "phone": "9876543210",
         "phone_verified": true,
         "role": "super_admin",
+        "status": "active",
         "avatar_url": null,
         "created_at": "2026-11-21T15:30:02.099808+00:00",
-        "updated_at": "2026-11-26T02:20:13.24+00:00",
-        "customer_public_id": "PBN-C-EXLBJM6C",
-        "phone_verified_at": null,
-        "status": "active",
-        "privacy_settings": {
-          "marketing_emails": false,
-          "in_app_notifications": true
-        },
-        "notification_preferences": {
-          "sms": true,
-          "email": false,
-          "whatsapp": true
-        },
-        "preferred_vehicle_id": null,
-        "last_active_at": "2026-11-26T07:56:44.104163+00:00",
-        "risk_score": 0,
-        "password_hash": "61cf839dbdd2393968cb0037529e0abb259493ef78697e0867227ace93093025f83d26b42c304b370b843c0d60d4b4cdd11392792b6f1decd0324c782b096c53",
-        "password_salt": "9d5ff55a7ff8b76c5ca7a58e9cba2b0c"
+        "updated_at": "2026-11-26T02:20:13.24+00:00"
       }
     ],
     [
@@ -68,16 +53,63 @@
       "8c8ea401-98f3-4fc1-8a54-1ab483e75ed7",
       {
         "id": "8c8ea401-98f3-4fc1-8a54-1ab483e75ed7",
-        "customer_public_id": "PBN-C-PHXCLL78",
         "full_name": "Rahul Patel",
         "email": "rahul@gmail.com",
         "phone": "9874563215",
-        "phone_verified": false,
+        "phone_verified": true,
         "role": "provider",
-        "status": "active",
         "avatar_url": null,
         "created_at": "2026-11-30T07:03:31.529931+00:00",
-        "updated_at": "2026-11-30T07:03:31.046+00:00"
+        "updated_at": "2026-11-30T07:28:10.509+00:00",
+        "customer_public_id": "PBN-C-PHXCLL78",
+        "phone_verified_at": "2026-11-30T07:28:10.507+00:00",
+        "status": "active",
+        "privacy_settings": {
+          "marketing_emails": false,
+          "in_app_notifications": true
+        },
+        "notification_preferences": {
+          "sms": true,
+          "email": false,
+          "whatsapp": true
+        },
+        "preferred_vehicle_id": null,
+        "last_active_at": "2026-11-30T07:28:10.507+00:00",
+        "risk_score": 0,
+        "password_hash": "aaed32926de3b9ce2d8b243a497960fdc1b47ecd8542a137d40d4d0417fbb046861e425c7fd675b70ca969bdca7edbbb6026f3dbb76b3218fc3b917ea650c14b",
+        "password_salt": "b7b4c7717723b4476d94d1bbe289d890"
+      }
+    ],
+    [
+      "acdb8565-46ac-46ac-b160-4f73ec77668c",
+      {
+        "id": "acdb8565-46ac-46ac-b160-4f73ec77668c",
+        "full_name": "rajnikant",
+        "email": "rajnikant@gmail.com",
+        "phone": "9874512568",
+        "phone_verified": true,
+        "role": "customer",
+        "avatar_url": null,
+        "created_at": "2026-11-30T07:31:18.043225+00:00",
+        "updated_at": "2026-11-30T07:31:48.666+00:00",
+        "customer_public_id": "PBN-C-9J6L3N3N",
+        "phone_verified_at": "2026-11-30T07:31:17.946+00:00",
+        "status": "active",
+        "privacy_settings": {
+          "marketing_emails": false,
+          "data_retention_days": 365,
+          "in_app_notifications": true
+        },
+        "notification_preferences": {
+          "sms": true,
+          "email": false,
+          "whatsapp": true
+        },
+        "preferred_vehicle_id": null,
+        "last_active_at": "2026-11-30T07:31:18.043225+00:00",
+        "risk_score": 0,
+        "password_hash": null,
+        "password_salt": null
       }
     ]
   ],
@@ -264,10 +296,10 @@
         ],
         "has_ev_charging": true,
         "height_limit_meters": 2.5,
-        "status": "submitted",
-        "is_active": false,
+        "status": "approved",
+        "is_active": true,
         "created_at": "2026-11-30T07:06:34.455203+00:00",
-        "updated_at": "2026-11-30T07:06:34.455203+00:00",
+        "updated_at": "2026-11-30T07:23:46.132+00:00",
         "vehicle_types": [
           "car_sedan",
           "car_suv",
@@ -345,10 +377,119 @@
         "is_default": true,
         "created_at": "2026-11-26T07:50:14.310594+00:00"
       }
+    ],
+    [
+      "c64c502f-a600-4bd9-a1e3-99fdf149178f",
+      {
+        "id": "c64c502f-a600-4bd9-a1e3-99fdf149178f",
+        "customer_id": "8c8ea401-98f3-4fc1-8a54-1ab483e75ed7",
+        "vehicle_type": "car_sedan",
+        "registration_number": "GJ01DP9988",
+        "make_model": null,
+        "color": null,
+        "is_default": true,
+        "created_at": "2026-11-30T07:28:35.203871+00:00"
+      }
+    ],
+    [
+      "bd102079-dfe1-4e20-8792-3d524a6574d2",
+      {
+        "id": "bd102079-dfe1-4e20-8792-3d524a6574d2",
+        "customer_id": "acdb8565-46ac-46ac-b160-4f73ec77668c",
+        "vehicle_type": "car_sedan",
+        "registration_number": "GJ01DR4444",
+        "is_default": true,
+        "created_at": "2026-11-30T07:31:49.231Z"
+      }
     ]
   ],
-  "holds": [],
-  "bookings": [],
+  "holds": [
+    [
+      "hld-iaqm9ui",
+      {
+        "id": "hld-iaqm9ui",
+        "space_id": "9eda6342-b1a1-4405-8096-81b750accff4",
+        "customer_id": "8c8ea401-98f3-4fc1-8a54-1ab483e75ed7",
+        "start_time": "2026-11-30T10:00:00Z",
+        "end_time": "2026-11-30T14:00:00Z",
+        "expires_at": "2026-11-30T07:38:36.287Z",
+        "is_active": false,
+        "created_at": "2026-11-30T07:28:36.287Z"
+      }
+    ],
+    [
+      "hld-rz7gicx",
+      {
+        "id": "hld-rz7gicx",
+        "space_id": "1b318cd0-2c1b-4069-99cf-a2ea4cac9744",
+        "customer_id": "acdb8565-46ac-46ac-b160-4f73ec77668c",
+        "start_time": "2026-11-30T10:00:00Z",
+        "end_time": "2026-11-30T14:00:00Z",
+        "expires_at": "2026-11-30T07:41:51.534Z",
+        "is_active": false,
+        "created_at": "2026-11-30T07:31:51.534Z"
+      }
+    ]
+  ],
+  "bookings": [
+    [
+      "f1626121-c3cd-4bf4-8d2c-602d7b142570",
+      {
+        "id": "f1626121-c3cd-4bf4-8d2c-602d7b142570",
+        "booking_reference": "PKB-20261130-OUKJ",
+        "booking_customer_reference": "PBN-REF-Q4VZFK9M",
+        "customer_display_name": "Rahul P.",
+        "space_id": "9eda6342-b1a1-4405-8096-81b750accff4",
+        "customer_id": "8c8ea401-98f3-4fc1-8a54-1ab483e75ed7",
+        "provider_id": "8c8ea401-98f3-4fc1-8a54-1ab483e75ed7",
+        "vehicle_id": "c64c502f-a600-4bd9-a1e3-99fdf149178f",
+        "start_time": "2026-11-30T10:00:00Z",
+        "end_time": "2026-11-30T14:00:00Z",
+        "status": "active",
+        "total_hours": 4,
+        "base_amount": 220,
+        "platform_fee": 33,
+        "tax_amount": 5.94,
+        "total_amount": 258.94,
+        "provider_payout_amount": 220,
+        "created_at": "2026-11-30T07:28:36.287Z",
+        "updated_at": "2026-11-30T07:29:47.110Z",
+        "space_public_id": "PBN-S-KDLHMETB",
+        "owner_public_id": "PBN-O-BNZUZ8ZP",
+        "check_in_at": "2026-11-30T07:29:47.110Z"
+      }
+    ],
+    [
+      "995f6e6e-f60f-4d98-88cd-f295229d2ede",
+      {
+        "id": "995f6e6e-f60f-4d98-88cd-f295229d2ede",
+        "booking_reference": "PKB-20261130-OVW0",
+        "booking_customer_reference": "PBN-REF-WDRUCUG7",
+        "customer_display_name": "rajnikant .",
+        "space_id": "1b318cd0-2c1b-4069-99cf-a2ea4cac9744",
+        "customer_id": "acdb8565-46ac-46ac-b160-4f73ec77668c",
+        "provider_id": "a0c04c60-eddb-4e48-b348-bae1174a8cc2",
+        "vehicle_id": "bd102079-dfe1-4e20-8792-3d524a6574d2",
+        "start_time": "2026-11-30T10:00:00Z",
+        "end_time": "2026-11-30T14:00:00Z",
+        "status": "completed",
+        "total_hours": 4,
+        "base_amount": 200,
+        "platform_fee": 30,
+        "tax_amount": 5.4,
+        "total_amount": 235.4,
+        "provider_payout_amount": 200,
+        "created_at": "2026-11-30T07:31:51.534Z",
+        "updated_at": "2026-11-30T07:32:58.892Z",
+        "space_public_id": "PBN-S-FRC92M4R",
+        "owner_public_id": "PBN-O-PEUN465D",
+        "check_out_at": "2026-11-30T07:32:58.892Z",
+        "check_in_at": "2026-11-30T07:32:45.823Z",
+        "overstay_minutes": null,
+        "overstay_amount": null
+      }
+    ]
+  ],
   "credentials": [
     [
       "admin@parkbnb.in",
@@ -362,16 +503,292 @@
         "phone": "9876543210",
         "createdAt": "2026-11-30T06:29:39.603Z"
       }
+    ],
+    [
+      "rajnikant@gmail.com",
+      {
+        "userId": "acdb8565-46ac-46ac-b160-4f73ec77668c",
+        "email": "rajnikant@gmail.com",
+        "passwordHash": "9c28db5136fdb5e8c8878f7a0b494578560943580336a1ce6d1dc9531731143137e02c5707bb437a705b3f0e608e0fb21217baa6eb68c0bc4bd81167e88bdde1",
+        "salt": "997adf7ca4a7dd2bf0d83ecf65206150",
+        "role": "customer",
+        "fullName": "rajnikant",
+        "phone": "9874512568",
+        "createdAt": "2026-11-30T07:31:48.968Z"
+      }
+    ]
+  ],
+  "otps": [
+    [
+      "9874563215",
+      [
+        {
+          "id": "otp-4mxbbz1",
+          "phone": "9874563215",
+          "otp_hash": "741dc1e7bad8444eb5733b701c4476e49bce2e5d671a0b3a10eaa7398231bdaa",
+          "attempts": 0,
+          "max_attempts": 3,
+          "expires_at": "2026-11-30T07:38:06.366Z",
+          "created_at": "2026-11-30T07:28:06.366Z",
+          "verified_at": "2026-11-30T07:28:09.985Z"
+        }
+      ]
+    ],
+    [
+      "9874512568",
+      [
+        {
+          "id": "otp-9j6tnsn",
+          "phone": "9874512568",
+          "otp_hash": "82c07161d6591293d9f487fd0d231cfaa700be91aee24963c8cd5dbcf4a2b252",
+          "attempts": 0,
+          "max_attempts": 3,
+          "expires_at": "2026-11-30T07:41:13.690Z",
+          "created_at": "2026-11-30T07:31:13.690Z",
+          "verified_at": "2026-11-30T07:31:16.302Z"
+        }
+      ]
     ]
   ],
   "notifications": [],
   "availabilityBlocks": [],
   "refundRecords": [],
   "deletionRequests": [],
-  "ledger": [],
-  "reviews": [],
+  "ledger": [
+    {
+      "id": "0e8dcc19-6d53-4ee9-8f05-ca330e19b216",
+      "booking_id": "f1626121-c3cd-4bf4-8d2c-602d7b142570",
+      "entry_type": "CUSTOMER_PAYMENT",
+      "debit_account": "GATEWAY_ESCROW",
+      "credit_account": "PLATFORM_UNEARNED",
+      "amount": 258.94,
+      "currency": "INR",
+      "description": "Customer payment for booking PKB-20261130-OUKJ",
+      "reference_id": "pay_s6rcta928z",
+      "created_at": "2026-11-30T07:28:49.659Z"
+    },
+    {
+      "id": "118e38ca-5cd7-4500-bdf6-097ee1d1169f",
+      "booking_id": "f1626121-c3cd-4bf4-8d2c-602d7b142570",
+      "entry_type": "PLATFORM_COMMISSION",
+      "debit_account": "PLATFORM_UNEARNED",
+      "credit_account": "PLATFORM_REVENUE",
+      "amount": 38.94,
+      "currency": "INR",
+      "description": "Platform fee + GST for booking PKB-20261130-OUKJ",
+      "reference_id": "f1626121-c3cd-4bf4-8d2c-602d7b142570",
+      "created_at": "2026-11-30T07:28:50.332Z"
+    },
+    {
+      "id": "4c289fcc-73e3-4367-b6a6-2beb5215e67d",
+      "booking_id": "f1626121-c3cd-4bf4-8d2c-602d7b142570",
+      "entry_type": "PROVIDER_PAYABLE",
+      "debit_account": "PLATFORM_UNEARNED",
+      "credit_account": "PROVIDER_ESCROW:8c8ea401-98f3-4fc1-8a54-1ab483e75ed7",
+      "amount": 220,
+      "currency": "INR",
+      "description": "Net payable to provider for booking PKB-20261130-OUKJ",
+      "reference_id": "f1626121-c3cd-4bf4-8d2c-602d7b142570",
+      "created_at": "2026-11-30T07:28:50.803Z"
+    },
+    {
+      "id": "8a51619e-baaa-42fc-9e9e-1bdc9e4dc6fd",
+      "booking_id": "995f6e6e-f60f-4d98-88cd-f295229d2ede",
+      "entry_type": "CUSTOMER_PAYMENT",
+      "debit_account": "GATEWAY_ESCROW",
+      "credit_account": "PLATFORM_UNEARNED",
+      "amount": 235.4,
+      "currency": "INR",
+      "description": "Customer payment for booking PKB-20261130-OVW0",
+      "reference_id": "pay_p9iad75qsg",
+      "created_at": "2026-11-30T07:32:00.683Z"
+    },
+    {
+      "id": "2a8065eb-d0f9-4bd4-bc13-71db342045c2",
+      "booking_id": "995f6e6e-f60f-4d98-88cd-f295229d2ede",
+      "entry_type": "PLATFORM_COMMISSION",
+      "debit_account": "PLATFORM_UNEARNED",
+      "credit_account": "PLATFORM_REVENUE",
+      "amount": 35.4,
+      "currency": "INR",
+      "description": "Platform fee + GST for booking PKB-20261130-OVW0",
+      "reference_id": "995f6e6e-f60f-4d98-88cd-f295229d2ede",
+      "created_at": "2026-11-30T07:32:01.114Z"
+    },
+    {
+      "id": "f148715f-ee25-489b-b9ca-7128174ccfe3",
+      "booking_id": "995f6e6e-f60f-4d98-88cd-f295229d2ede",
+      "entry_type": "PROVIDER_PAYABLE",
+      "debit_account": "PLATFORM_UNEARNED",
+      "credit_account": "PROVIDER_ESCROW:a0c04c60-eddb-4e48-b348-bae1174a8cc2",
+      "amount": 200,
+      "currency": "INR",
+      "description": "Net payable to provider for booking PKB-20261130-OVW0",
+      "reference_id": "995f6e6e-f60f-4d98-88cd-f295229d2ede",
+      "created_at": "2026-11-30T07:32:01.294Z"
+    }
+  ],
+  "reviews": [
+    {
+      "id": "rev-hemj0g8",
+      "booking_id": "995f6e6e-f60f-4d98-88cd-f295229d2ede",
+      "space_id": "1b318cd0-2c1b-4069-99cf-a2ea4cac9744",
+      "customer_id": "acdb8565-46ac-46ac-b160-4f73ec77668c",
+      "rating": 4,
+      "comment": "good",
+      "is_approved": true,
+      "created_at": "2026-11-30T07:33:38.591Z"
+    }
+  ],
   "tickets": [],
   "auditLogs": [
+    {
+      "id": "aud-7y2q5bo",
+      "timestamp": "2026-11-30T07:32:58.893Z",
+      "operator_email": "rajnikant@gmail.com",
+      "action": "GATE_CHECK_OUT",
+      "category": "booking",
+      "target_id": "995f6e6e-f60f-4d98-88cd-f295229d2ede",
+      "details": "Customer released spot. Overstay minutes: 0"
+    },
+    {
+      "id": "aud-0l9o8ik",
+      "timestamp": "2026-11-30T07:32:58.892Z",
+      "operator_email": "customer",
+      "action": "DRIVER_SELF_CHECK_OUT",
+      "category": "booking",
+      "target_id": "995f6e6e-f60f-4d98-88cd-f295229d2ede",
+      "target_name": "PKB-20261130-OVW0",
+      "details": "Driver confirmed departure. Slot undefined released back to inventory."
+    },
+    {
+      "id": "aud-u6qflfv",
+      "timestamp": "2026-11-30T07:32:45.824Z",
+      "operator_email": "rajnikant@gmail.com",
+      "action": "GATE_CHECK_IN",
+      "category": "booking",
+      "target_id": "995f6e6e-f60f-4d98-88cd-f295229d2ede",
+      "details": "Customer verified gate arrival and checked in."
+    },
+    {
+      "id": "aud-firab1h",
+      "timestamp": "2026-11-30T07:32:45.823Z",
+      "operator_email": "customer",
+      "action": "DRIVER_SELF_CHECK_IN",
+      "category": "booking",
+      "target_id": "995f6e6e-f60f-4d98-88cd-f295229d2ede",
+      "target_name": "PKB-20261130-OVW0",
+      "details": "Driver self-checked in at gate for vehicle Plate. Slot assigned: undefined"
+    },
+    {
+      "id": "aud-pscya1u",
+      "timestamp": "2026-11-30T07:32:01.665Z",
+      "operator_email": "rajnikant@gmail.com",
+      "action": "BOOKING_PAYMENT_CONFIRMED",
+      "category": "booking",
+      "target_id": "995f6e6e-f60f-4d98-88cd-f295229d2ede",
+      "target_name": "PKB-20261130-OVW0",
+      "details": "Booking confirmed with payment ID: pay_p9iad75qsg. Net payable: ₹200"
+    },
+    {
+      "id": "aud-kn8myuz",
+      "timestamp": "2026-11-30T07:31:52.013Z",
+      "operator_email": "rajnikant@gmail.com",
+      "action": "BOOKING_HOLD_CREATED",
+      "category": "booking",
+      "target_id": "995f6e6e-f60f-4d98-88cd-f295229d2ede",
+      "target_name": "PKB-20261130-OVW0",
+      "details": "10-minute hold created for space Covered Basement Parking Bay. Amount: ₹235.4"
+    },
+    {
+      "id": "aud-frymbac",
+      "timestamp": "2026-11-30T07:31:48.970Z",
+      "operator_email": "rajnikant@gmail.com",
+      "action": "PASSWORD_SET_ON_CHECKOUT",
+      "category": "auth",
+      "target_id": "acdb8565-46ac-46ac-b160-4f73ec77668c",
+      "target_name": "rajnikant",
+      "details": "Customer created account password during booking checkout."
+    },
+    {
+      "id": "aud-jw0zkzh",
+      "timestamp": "2026-11-30T07:31:18.224Z",
+      "operator_email": "system-auth",
+      "action": "CUSTOMER_REGISTERED_VIA_OTP",
+      "category": "user",
+      "target_id": "acdb8565-46ac-46ac-b160-4f73ec77668c",
+      "target_name": "Valued Guest",
+      "details": "New customer account created and verified with phone +91-9874512568."
+    },
+    {
+      "id": "aud-grvws4z",
+      "timestamp": "2026-11-30T07:31:13.691Z",
+      "operator_email": "system-auth",
+      "action": "OTP_DISPATCHED",
+      "category": "auth",
+      "target_id": "9874512568",
+      "target_name": "Customer Phone Verification",
+      "details": "6-digit OTP generated and hashed for mobile +91-9874512568. Expires in 10 minutes."
+    },
+    {
+      "id": "aud-j484co0",
+      "timestamp": "2026-11-30T07:29:47.111Z",
+      "operator_email": "rahul@gmail.com",
+      "action": "GATE_CHECK_IN",
+      "category": "booking",
+      "target_id": "f1626121-c3cd-4bf4-8d2c-602d7b142570",
+      "details": "Customer verified gate arrival and checked in."
+    },
+    {
+      "id": "aud-28s93o8",
+      "timestamp": "2026-11-30T07:29:47.110Z",
+      "operator_email": "customer",
+      "action": "DRIVER_SELF_CHECK_IN",
+      "category": "booking",
+      "target_id": "f1626121-c3cd-4bf4-8d2c-602d7b142570",
+      "target_name": "PKB-20261130-OUKJ",
+      "details": "Driver self-checked in at gate for vehicle Plate. Slot assigned: undefined"
+    },
+    {
+      "id": "aud-ohqq9ye",
+      "timestamp": "2026-11-30T07:28:51.382Z",
+      "operator_email": "rahul@gmail.com",
+      "action": "BOOKING_PAYMENT_CONFIRMED",
+      "category": "booking",
+      "target_id": "f1626121-c3cd-4bf4-8d2c-602d7b142570",
+      "target_name": "PKB-20261130-OUKJ",
+      "details": "Booking confirmed with payment ID: pay_s6rcta928z. Net payable: ₹220"
+    },
+    {
+      "id": "aud-d483qau",
+      "timestamp": "2026-11-30T07:28:36.460Z",
+      "operator_email": "rahul@gmail.com",
+      "action": "BOOKING_HOLD_CREATED",
+      "category": "booking",
+      "target_id": "f1626121-c3cd-4bf4-8d2c-602d7b142570",
+      "target_name": "PKB-20261130-OUKJ",
+      "details": "10-minute hold created for space Covered Basement Parking Bay. Amount: ₹258.94"
+    },
+    {
+      "id": "aud-259gdzz",
+      "timestamp": "2026-11-30T07:28:10.715Z",
+      "operator_email": "system-auth",
+      "action": "CUSTOMER_AUTHENTICATED_VIA_OTP",
+      "category": "auth",
+      "target_id": "8c8ea401-98f3-4fc1-8a54-1ab483e75ed7",
+      "target_name": "Rahul Patel",
+      "details": "Returning customer authenticated with verified phone +91-9874563215."
+    },
+    {
+      "id": "aud-ffzwes6",
+      "timestamp": "2026-11-30T07:28:06.368Z",
+      "operator_email": "system-auth",
+      "action": "OTP_DISPATCHED",
+      "category": "auth",
+      "target_id": "9874563215",
+      "target_name": "Customer Phone Verification",
+      "details": "6-digit OTP generated and hashed for mobile +91-9874563215. Expires in 10 minutes."
+    },
     {
       "id": "aud-r3jlfr2",
       "timestamp": "2026-11-30T07:18:32.736Z",

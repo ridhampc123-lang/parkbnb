@@ -258,7 +258,11 @@ export async function createSpaceAction(formData: FormData) {
   revalidatePath('/admin/verifications');
   revalidatePath('/admin/listings');
   revalidatePath('/admin');
-  revalidatePath('/search');
+  revalidatePath('/search', 'page');
+  revalidatePath('/search', 'layout');
+  revalidatePath('/(marketplace)/search', 'page');
+  revalidatePath('/', 'page');
+  revalidatePath('/', 'layout');
 
   return { success: true, spaceId, space: savedSpace };
 }
@@ -323,7 +327,11 @@ export async function hostUpdatePricingAction(params: {
 
   revalidatePath('/host/spaces');
   revalidatePath('/admin/listings');
-  revalidatePath('/search');
+  revalidatePath('/search', 'page');
+  revalidatePath('/search', 'layout');
+  revalidatePath('/(marketplace)/search', 'page');
+  revalidatePath('/', 'page');
+  revalidatePath('/', 'layout');
   revalidatePath(`/parking/${spaceId}`);
 
   return { success: true, space: updated };
@@ -357,7 +365,11 @@ export async function hostToggleSpaceStatusAction(spaceId: string, isActive: boo
 
   revalidatePath('/host/spaces');
   revalidatePath('/admin/listings');
-  revalidatePath('/search');
+  revalidatePath('/search', 'page');
+  revalidatePath('/search', 'layout');
+  revalidatePath('/(marketplace)/search', 'page');
+  revalidatePath('/', 'page');
+  revalidatePath('/', 'layout');
 
   return { success: true, space: updated };
 }
@@ -409,7 +421,11 @@ export async function hostDeleteSpaceAction(spaceId: string) {
 
   revalidatePath('/host/spaces');
   revalidatePath('/admin/listings');
-  revalidatePath('/search');
+  revalidatePath('/search', 'page');
+  revalidatePath('/search', 'layout');
+  revalidatePath('/(marketplace)/search', 'page');
+  revalidatePath('/', 'page');
+  revalidatePath('/', 'layout');
 
   return { success: true };
 }

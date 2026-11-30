@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { toggleSpaceActiveAction, updateSpacePricingAction } from '@/server/actions/admin-actions';
 import {
   Car,
@@ -19,8 +20,10 @@ import {
   Filter
 } from 'lucide-react';
 import { ParkingSpace } from '@/types/database';
+import { matchesSpaceSearch } from '@/lib/search/search-normalizer';
 
 export function ListingsClient({ initialSpaces }: { initialSpaces: ParkingSpace[] }) {
+  const router = useRouter();
   const [spaces, setSpaces] = useState<ParkingSpace[]>(initialSpaces);
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
@@ -38,6 +41,7 @@ export function ListingsClient({ initialSpaces }: { initialSpaces: ParkingSpace[
         is_active: result.is_active,
         status: (result as any).status || (result.is_active ? 'approved' : s.status)
       } : s));
+      router.refresh();
       setFeedback(`Space status updated: ${result.is_active ? 'Approved & Live' : 'Suspended'}.`);
     } else {
       alert(result.error || 'Action failed');
@@ -65,6 +69,7 @@ export function ListingsClient({ initialSpaces }: { initialSpaces: ParkingSpace[
             : s
         )
       );
+      router.refresh();
       setFeedback(`Price updated for ${editPriceSpace.title}.`);
       setEditPriceSpace(null);
     } else {
@@ -75,11 +80,9 @@ export function ListingsClient({ initialSpaces }: { initialSpaces: ParkingSpace[
   const filtered = spaces.filter((s) => {
     if (statusFilter !== 'all' && s.status !== statusFilter) return false;
     if (query.trim()) {
-      const q = query.toLowerCase();
-      const matchTitle = s.title.toLowerCase().includes(q);
-      const matchArea = s.property?.area?.toLowerCase().includes(q);
-      const matchId = s.identifier.toLowerCase().includes(q);
-      if (!matchTitle && !matchArea && !matchId) return false;
+      if (!matchesSpaceSearch(s, query) && !s.identifier?.toLowerCase().includes(query.toLowerCase())) {
+        return false;
+      }
     }
     return true;
   });
