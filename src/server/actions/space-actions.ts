@@ -113,11 +113,11 @@ export async function createSpaceAction(formData: FormData) {
   const payout_preference = (formData.get('payout_preference') as 'bank_transfer' | 'upi') || 'bank_transfer';
 
   if (bank_account_number || bank_ifsc_code || upi_id) {
-    const existingProvider = store.getProviderProfile(session.user.id);
+    const existingProvider = (await repository.getProviderProfile(session.user.id)) || store.getProviderProfile(session.user.id);
     await repository.upsertProviderProfile({
       id: session.user.id,
       provider_type: 'individual_residential',
-      verification_status: existingProvider?.verification_status || 'draft',
+      verification_status: existingProvider?.verification_status || 'approved',
       bank_name: bank_name || existingProvider?.bank_name || null,
       bank_account_holder: bank_account_holder || existingProvider?.bank_account_holder || session.profile?.full_name || null,
       bank_account_number: bank_account_number || existingProvider?.bank_account_number || null,
@@ -198,7 +198,7 @@ export async function createSpaceAction(formData: FormData) {
   }
 
   // 3. Create Parking Space (Strictly pending review until Admin approves)
-  const existingProvider = store.getProviderProfile(session.user.id);
+  const existingProvider = (await repository.getProviderProfile(session.user.id)) || store.getProviderProfile(session.user.id);
   const ownerPublicId = existingProvider?.owner_public_id || generateOwnerPublicId();
   const spacePublicId = generateSpacePublicId();
 
@@ -260,7 +260,7 @@ export async function createSpaceAction(formData: FormData) {
   revalidatePath('/admin');
   revalidatePath('/search');
 
-  return { success: true, spaceId };
+  return { success: true, spaceId, space: savedSpace };
 }
 
 export async function getPublicApprovedSpacesAction(): Promise<ParkingSpace[]> {

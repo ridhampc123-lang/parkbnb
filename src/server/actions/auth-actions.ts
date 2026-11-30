@@ -262,12 +262,14 @@ export async function registerAction(formData: FormData) {
   };
   await repository.upsertProfile(newProfile);
 
+  let providerProfile: ProviderProfile | null = null;
   if (role === 'provider') {
-    const newProvider: ProviderProfile = {
+    providerProfile = {
       id: userId,
       owner_public_id: generateOwnerPublicId(),
       provider_type: 'individual_residential',
-      verification_status: 'draft',
+      verification_status: 'approved',
+      verified_at: new Date().toISOString(),
       bank_name: bank_name || null,
       bank_account_number: bank_account_number || null,
       bank_account_holder: bank_account_holder || full_name,
@@ -277,7 +279,7 @@ export async function registerAction(formData: FormData) {
       created_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
     };
-    await repository.upsertProviderProfile(newProvider);
+    await repository.upsertProviderProfile(providerProfile);
   }
 
   // 5. Issue persistent 30-day session token cookie
@@ -297,7 +299,20 @@ export async function registerAction(formData: FormData) {
     path: '/',
   });
 
-  return { success: true, role, userId };
+  return {
+    success: true,
+    role,
+    userId,
+    profile: {
+      id: userId,
+      customer_public_id: customerPublicId,
+      owner_public_id: providerProfile?.owner_public_id,
+      full_name,
+      email,
+      phone: phone || null,
+      role,
+    },
+  };
 }
 
 export async function logoutAction() {

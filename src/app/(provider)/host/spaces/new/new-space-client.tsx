@@ -4,9 +4,10 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { createSpaceAction } from '@/server/actions/space-actions';
+import { SpaceCreatedCelebrationModal } from '@/components/ui/celebration-modals';
 import { INDIAN_CITIES } from '@/lib/constants/cities';
 import { resolvePincode, parseGoogleMapsUrl, isValidPincode } from '@/lib/location/pincode-directory';
-import { ProviderProfile } from '@/types/database';
+import { ProviderProfile, ParkingSpace } from '@/types/database';
 import {
   Building,
   MapPin,
@@ -149,6 +150,21 @@ export function NewSpaceClient({
   const [ifsc, setIfsc] = useState(existingProvider?.bank_ifsc_code || '');
   const [upi, setUpi] = useState(existingProvider?.upi_id || '');
   const [payoutPref, setPayoutPref] = useState<'bank_transfer' | 'upi'>(existingProvider?.payout_preference || 'bank_transfer');
+
+  // Celebration Modal State
+  const [createdSpace, setCreatedSpace] = useState<ParkingSpace | null>(null);
+  const [showSpaceCelebration, setShowSpaceCelebration] = useState(false);
+
+  function handleViewSpaces() {
+    setShowSpaceCelebration(false);
+    router.push('/host/spaces');
+    router.refresh();
+  }
+
+  function handleAddAnother() {
+    setShowSpaceCelebration(false);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
 
   const currentCity = INDIAN_CITIES.find(c => c.id === selectedCityId) || INDIAN_CITIES[0];
 
@@ -443,7 +459,57 @@ export function NewSpaceClient({
       setError(result.error);
       setLoading(false);
     } else if (result.success) {
-      router.push('/host/spaces');
+      setLoading(false);
+      const spaceData = (result as any).space;
+      if (spaceData) {
+        setCreatedSpace(spaceData);
+      } else {
+        const rawIdentifier = (formData.get('identifier') as string) || 'Bay Reserved';
+        const rawSec = formData.getAll('security_features') as string[];
+        setCreatedSpace({
+          id: (result as any).spaceId || 'new-space',
+          space_public_id: 'PBN-S-' + Math.random().toString(36).substring(2, 8).toUpperCase(),
+          property_id: 'prop',
+          provider_id: existingProvider?.id || 'host',
+          identifier: rawIdentifier,
+          title: finalTitle,
+          parking_type: parkingType as any,
+          hourly_rate: Number(hourlyRate),
+          daily_rate: dailyRate ? Number(dailyRate) : null,
+          monthly_rate: monthlyRate ? Number(monthlyRate) : null,
+          min_duration_hours: 1,
+          max_duration_hours: 720,
+          status: 'submitted',
+          is_active: false,
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+          property: {
+            id: 'prop',
+            provider_id: 'host',
+            title: propertyTitle || 'Residential Parking Space',
+            property_type: 'residential',
+            address_line1: addressLine1,
+            landmark,
+            area,
+            city: currentCity.name,
+            postal_code: postalCode,
+            latitude,
+            longitude,
+            created_at: new Date().toISOString(),
+          },
+          photos: photos.map(p => ({
+            id: p.id,
+            space_id: 'space',
+            storage_path: p.url,
+            is_primary: p.is_primary,
+            display_order: 0,
+            created_at: new Date().toISOString(),
+          })),
+          security_features: rawSec.length > 0 ? rawSec : ['cctv', 'gated_security'],
+          has_ev_charging: hasEv,
+        } as any);
+      }
+      setShowSpaceCelebration(true);
     }
   }
 
@@ -1395,6 +1461,16 @@ export function NewSpaceClient({
           </div>
         </form>
       </div>
+
+      {showSpaceCelebration && createdSpace && (
+        <SpaceCreatedCelebrationModal
+          isOpen={showSpaceCelebration}
+          onClose={handleViewSpaces}
+          space={createdSpace}
+          onAddAnother={handleAddAnother}
+          onViewSpaces={handleViewSpaces}
+        />
+      )}
     </div>
   );
 }

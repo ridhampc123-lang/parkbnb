@@ -1,5 +1,5 @@
 import { getServerSession } from '@/lib/auth/session';
-import { getLocalStore } from '@/lib/store/marketplace-store';
+import { repository } from '@/lib/db/supabase-repository';
 import { redirect } from 'next/navigation';
 import { HostOnboardingClient } from './onboarding-client';
 
@@ -11,8 +11,7 @@ export default async function HostOnboardingPage() {
     redirect('/login');
   }
 
-  const store = getLocalStore();
-  const provider = store.getProviderProfile(session.user!.id);
+  const provider = await repository.getProviderProfile(session.user!.id);
   const profile = session.profile;
 
   return (

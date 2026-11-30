@@ -42,7 +42,8 @@ import {
   getCustomerMemoryAction,
   saveCustomerVehicleAction
 } from '@/server/actions/otp-actions';
-import { ParkingSpace, CustomerVehicle, VehicleType, Profile } from '@/types/database';
+import { BookingConfirmedCelebrationModal } from '@/components/ui/celebration-modals';
+import { ParkingSpace, CustomerVehicle, VehicleType, Profile, Booking } from '@/types/database';
 
 export function SpaceDetailClient({ space }: { space: ParkingSpace }) {
   const router = useRouter();
@@ -114,6 +115,10 @@ export function SpaceDetailClient({ space }: { space: ParkingSpace }) {
   const [loading, setLoading] = useState(false);
   const [paymentProcessing, setPaymentProcessing] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  // Celebration Modal State
+  const [confirmedBookingRecord, setConfirmedBookingRecord] = useState<Booking | null>(null);
+  const [showBookingCelebration, setShowBookingCelebration] = useState(false);
 
   // Photo Gallery & Directions
   const [selectedPhotoIdx, setSelectedPhotoIdx] = useState(0);
@@ -503,6 +508,33 @@ export function SpaceDetailClient({ space }: { space: ParkingSpace }) {
     } else {
       setIsHoldActive(false);
       setCheckoutStep('confirmed');
+      const bRecord = (result as any).booking;
+      const activeVehicle = savedVehicles.find(v => v.id === selectedVehicleId);
+      const vehicleNumber = activeVehicle?.registration_number || (activeVehicle as any)?.license_plate || newVehiclePlate || 'GJ-01-XX-0000';
+
+      if (bRecord) {
+        setConfirmedBookingRecord({
+          ...bRecord,
+          vehicle_number: bRecord.vehicle_number || vehicleNumber,
+        });
+      } else {
+        setConfirmedBookingRecord({
+          id: bookingId,
+          booking_reference: bookingRef || 'PKB-' + Math.random().toString(36).substring(2, 8).toUpperCase(),
+          space_id: space.id,
+          provider_id: space.provider_id,
+          customer_id: 'customer',
+          start_time: startTime,
+          end_time: endTime,
+          total_amount: pricingSnapshot?.totalAmount || Number(space.hourly_rate),
+          status: 'confirmed',
+          payment_status: 'paid',
+          vehicle_number: vehicleNumber,
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        } as any);
+      }
+      setShowBookingCelebration(true);
     }
   }
 
@@ -1447,6 +1479,19 @@ export function SpaceDetailClient({ space }: { space: ParkingSpace }) {
             )}
           </div>
         </div>
+      )}
+
+      {showBookingCelebration && confirmedBookingRecord && (
+        <BookingConfirmedCelebrationModal
+          isOpen={showBookingCelebration}
+          onClose={() => setShowBookingCelebration(false)}
+          booking={confirmedBookingRecord}
+          space={space}
+          onViewPass={() => {
+            setShowBookingCelebration(false);
+            router.push(`/account/bookings/${confirmedBookingRecord.id}`);
+          }}
+        />
       )}
     </div>
   );

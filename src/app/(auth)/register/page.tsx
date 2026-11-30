@@ -4,6 +4,7 @@ import { Suspense, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { registerAction } from '@/server/actions/auth-actions';
+import { AccountCreatedCelebrationModal } from '@/components/ui/celebration-modals';
 import {
   Car,
   Mail,
@@ -28,6 +29,16 @@ function RegisterForm() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
+  // Celebration Modal State
+  const [showCelebration, setShowCelebration] = useState(false);
+  const [createdUserData, setCreatedUserData] = useState<{
+    fullName: string;
+    email: string;
+    phone?: string | null;
+    role: string;
+    publicId?: string;
+  } | null>(null);
+
   // Host Payout Fields
   const [bankHolder, setBankHolder] = useState('');
   const [bankName, setBankName] = useState('');
@@ -36,6 +47,16 @@ function RegisterForm() {
   const [ifsc, setIfsc] = useState('');
   const [upi, setUpi] = useState('');
   const [payoutPref, setPayoutPref] = useState<'bank_transfer' | 'upi'>('bank_transfer');
+
+  function handleCelebrationProceed() {
+    setShowCelebration(false);
+    if (role === 'provider') {
+      router.push('/host');
+    } else {
+      router.push('/account');
+    }
+    router.refresh();
+  }
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -82,12 +103,16 @@ function RegisterForm() {
       setError(result.error);
       setLoading(false);
     } else if (result?.success) {
-      if (role === 'provider') {
-        router.push('/host');
-      } else {
-        router.push('/account');
-      }
-      router.refresh();
+      setLoading(false);
+      const userProfile = (result as any).profile;
+      setCreatedUserData({
+        fullName: userProfile?.full_name || (formData.get('full_name') as string) || 'Valued User',
+        email: userProfile?.email || (formData.get('email') as string) || '',
+        phone: userProfile?.phone || (formData.get('phone') as string) || null,
+        role: result.role || role,
+        publicId: userProfile?.owner_public_id || userProfile?.customer_public_id,
+      });
+      setShowCelebration(true);
     }
   }
 
@@ -354,6 +379,15 @@ function RegisterForm() {
           Sign in
         </Link>
       </div>
+
+      {showCelebration && createdUserData && (
+        <AccountCreatedCelebrationModal
+          isOpen={showCelebration}
+          onClose={handleCelebrationProceed}
+          user={createdUserData}
+          onProceed={handleCelebrationProceed}
+        />
+      )}
     </div>
   );
 }

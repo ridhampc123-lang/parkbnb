@@ -123,6 +123,19 @@ export async function getServerSession(): Promise<UserSession> {
         // If the user was deleted, purged, or does not exist, reject the session immediately.
         // Never synthesize a ghost user from a stale or orphaned cookie.
         if (!profile) {
+          try {
+            cookieStore.set('parkbnb_auth_token', '', {
+              httpOnly: true,
+              secure: process.env.NODE_ENV === 'production',
+              sameSite: 'lax',
+              maxAge: 0,
+              expires: new Date(0),
+              path: '/',
+            });
+            cookieStore.delete('parkbnb_auth_token');
+          } catch {
+            // Read-only cookie context in some Next.js edge cases
+          }
           return {
             user: null,
             profile: null,

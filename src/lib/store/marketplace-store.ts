@@ -189,53 +189,6 @@ class MarketplaceStore {
       }
       const storeFile = process.env.PARKBNB_STORE_FILE || path.join(dataDir, 'parkbnb-store.json');
 
-      // Seamless multi-process merge: retain any entries written concurrently by other worker processes
-      if (fs.existsSync(storeFile)) {
-        try {
-          const raw = fs.readFileSync(storeFile, 'utf8');
-          if (raw && raw.trim().length > 0) {
-            const diskData = JSON.parse(raw);
-            if (Array.isArray(diskData.profiles)) {
-              for (const [k, v] of diskData.profiles) {
-                if (!this.profiles.has(k)) this.profiles.set(k, v);
-              }
-            }
-            if (Array.isArray(diskData.providerProfiles)) {
-              for (const [k, v] of diskData.providerProfiles) {
-                if (!this.providerProfiles.has(k)) this.providerProfiles.set(k, v);
-              }
-            }
-            if (Array.isArray(diskData.properties)) {
-              for (const [k, v] of diskData.properties) {
-                if (!this.properties.has(k)) this.properties.set(k, v);
-              }
-            }
-            if (Array.isArray(diskData.spaces)) {
-              for (const [k, v] of diskData.spaces) {
-                if (!this.spaces.has(k)) this.spaces.set(k, v);
-              }
-            }
-            if (Array.isArray(diskData.vehicles)) {
-              for (const [k, v] of diskData.vehicles) {
-                if (!this.vehicles.has(k)) this.vehicles.set(k, v);
-              }
-            }
-            if (Array.isArray(diskData.bookings)) {
-              for (const [k, v] of diskData.bookings) {
-                if (!this.bookings.has(k)) this.bookings.set(k, v);
-              }
-            }
-            if (Array.isArray(diskData.credentials)) {
-              for (const [k, v] of diskData.credentials) {
-                if (!this.credentials.has(k)) this.credentials.set(k, v);
-              }
-            }
-          }
-        } catch {
-          // Graceful non-blocking catch if concurrent file read is mid-write
-        }
-      }
-
       const payload = {
         version: 1,
         saved_at: new Date().toISOString(),
@@ -271,8 +224,8 @@ class MarketplaceStore {
       } catch {
         fs.writeFileSync(storeFile, serialized, 'utf8');
       }
-    } catch (err) {
-      console.warn('[MarketplaceStore] Failed to write store to disk:', err);
+    } catch {
+      // Non-blocking in read-only environments
     }
   }
 
@@ -395,6 +348,12 @@ class MarketplaceStore {
       // 1. Sync Profiles
       const { data: profilesData } = await supabase.from('profiles').select('*');
       if (profilesData && Array.isArray(profilesData)) {
+        const validProfileIds = new Set(profilesData.map(p => p.id));
+        for (const id of Array.from(this.profiles.keys())) {
+          if (!validProfileIds.has(id) && !id.startsWith('usr-admin-system-')) {
+            this.profiles.delete(id);
+          }
+        }
         for (const p of profilesData) {
           const existing = this.profiles.get(p.id);
           this.profiles.set(p.id, {
@@ -416,6 +375,12 @@ class MarketplaceStore {
       // 2. Sync Provider Profiles
       const { data: providerData } = await supabase.from('provider_profiles').select('*');
       if (providerData && Array.isArray(providerData)) {
+        const validProviderIds = new Set(providerData.map(p => p.id));
+        for (const id of Array.from(this.providerProfiles.keys())) {
+          if (!validProviderIds.has(id)) {
+            this.providerProfiles.delete(id);
+          }
+        }
         for (const p of providerData) {
           const existing = this.providerProfiles.get(p.id);
           this.providerProfiles.set(p.id, {
@@ -444,6 +409,12 @@ class MarketplaceStore {
       // 3. Sync Properties
       const { data: propertiesData } = await supabase.from('properties').select('*');
       if (propertiesData && Array.isArray(propertiesData)) {
+        const validPropIds = new Set(propertiesData.map(pr => pr.id));
+        for (const id of Array.from(this.properties.keys())) {
+          if (!validPropIds.has(id)) {
+            this.properties.delete(id);
+          }
+        }
         for (const prop of propertiesData) {
           this.properties.set(prop.id, {
             id: prop.id,
@@ -473,6 +444,12 @@ class MarketplaceStore {
           photos:parking_space_photos (*)
         `);
       if (spacesData && Array.isArray(spacesData)) {
+        const validSpaceIds = new Set(spacesData.map(sp => sp.id));
+        for (const id of Array.from(this.spaces.keys())) {
+          if (!validSpaceIds.has(id)) {
+            this.spaces.delete(id);
+          }
+        }
         for (const s of spacesData) {
           const provider = this.providerProfiles.get(s.provider_id);
           const existing = this.spaces.get(s.id);
@@ -493,6 +470,12 @@ class MarketplaceStore {
       // 5. Sync Customer Vehicles
       const { data: vehiclesData } = await supabase.from('customer_vehicles').select('*');
       if (vehiclesData && Array.isArray(vehiclesData)) {
+        const validVehicleIds = new Set(vehiclesData.map(vh => vh.id));
+        for (const id of Array.from(this.vehicles.keys())) {
+          if (!validVehicleIds.has(id)) {
+            this.vehicles.delete(id);
+          }
+        }
         for (const v of vehiclesData) {
           this.vehicles.set(v.id, v);
         }
@@ -501,6 +484,12 @@ class MarketplaceStore {
       // 6. Sync Bookings
       const { data: bookingsData } = await supabase.from('bookings').select('*');
       if (bookingsData && Array.isArray(bookingsData)) {
+        const validBookingIds = new Set(bookingsData.map(bk => bk.id));
+        for (const id of Array.from(this.bookings.keys())) {
+          if (!validBookingIds.has(id)) {
+            this.bookings.delete(id);
+          }
+        }
         for (const b of bookingsData) {
           const existing = this.bookings.get(b.id);
           this.bookings.set(b.id, {
@@ -1782,13 +1771,15 @@ class MarketplaceStore {
           id,
           owner_public_id: generateOwnerPublicId(),
           provider_type: 'individual_residential',
-          verification_status: 'draft',
+          verification_status: 'approved',
+          verified_at: new Date().toISOString(),
           bank_account_holder: profile.full_name,
           payout_preference: 'bank_transfer',
           created_at: profile.created_at || new Date().toISOString(),
           updated_at: new Date().toISOString(),
         };
         this.providerProfiles.set(id, provider);
+        this.saveToDisk();
       }
     }
     return provider;

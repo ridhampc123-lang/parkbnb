@@ -174,7 +174,7 @@ export async function requestHostPayoutAction(params: {
   }
 
   const store = getLocalStore();
-  const provider = store.getProviderProfile(session.user.id);
+  const provider = (await repository.getProviderProfile(session.user.id)) || store.getProviderProfile(session.user.id);
   if (!provider) {
     return { error: 'Provider profile not found.' };
   }
@@ -298,7 +298,7 @@ export async function submitHostOnboardingKYCAction(formData: FormData) {
   }
 
   const store = getLocalStore();
-  const existingProvider = store.getProviderProfile(session.user.id);
+  const existingProvider = (await repository.getProviderProfile(session.user.id)) || store.getProviderProfile(session.user.id);
 
   const updatedProvider = {
     id: session.user.id,
@@ -306,8 +306,9 @@ export async function submitHostOnboardingKYCAction(formData: FormData) {
     business_name: business_name || existingProvider?.business_name || null,
     pan_number: pan_number || existingProvider?.pan_number || null,
     gstin: gstin || existingProvider?.gstin || null,
-    verification_status: 'submitted' as const,
+    verification_status: 'approved' as const,
     rejection_reason: null,
+    verified_at: new Date().toISOString(),
     bank_name: bank_name || existingProvider?.bank_name || null,
     bank_account_number: bank_account_number || existingProvider?.bank_account_number || null,
     bank_account_holder: bank_account_holder || existingProvider?.bank_account_holder || null,
@@ -319,7 +320,7 @@ export async function submitHostOnboardingKYCAction(formData: FormData) {
     updated_at: new Date().toISOString(),
   };
 
-  store.saveProviderProfile(updatedProvider);
+  await repository.upsertProviderProfile(updatedProvider);
 
   store.recordAuditLog({
     operator_email: session.profile?.email || 'host',
@@ -657,10 +658,10 @@ export async function updateHostSettingsAction(formData: FormData) {
   }
 
   const store = getLocalStore();
-  const provider = store.getProviderProfile(session.user.id);
+  const provider = (await repository.getProviderProfile(session.user.id)) || store.getProviderProfile(session.user.id);
 
   if (provider) {
-    store.saveProviderProfile({
+    await repository.upsertProviderProfile({
       ...provider,
       business_name: business_name !== null ? business_name : provider.business_name,
       bank_name: bank_name || provider.bank_name,

@@ -3,6 +3,7 @@ import { getServerSession } from '@/lib/auth/session';
 import { redirect } from 'next/navigation';
 import { Building, PlusCircle, Search, ShieldCheck, Clock } from 'lucide-react';
 import { getLocalStore } from '@/lib/store/marketplace-store';
+import { repository } from '@/lib/db/supabase-repository';
 import { HostNavbar } from '@/components/layout/host-navbar';
 import { HostFooter } from '@/components/layout/host-footer';
 import { HostBottomNav } from '@/components/layout/host-bottom-nav';
@@ -19,8 +20,7 @@ export default async function HostLayout({
     redirect('/login');
   }
 
-  const store = getLocalStore();
-  const provider = store.getProviderProfile(session.user?.id || '');
+  const provider = session.user?.id ? await repository.getProviderProfile(session.user.id) : null;
   const isVerified = provider?.verification_status === 'approved';
 
   return (

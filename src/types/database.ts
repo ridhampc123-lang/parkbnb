@@ -174,6 +174,7 @@ export interface Booking {
   customer_id: string;
   provider_id: string;
   vehicle_id: string;
+  vehicle_number?: string | null;
   start_time: string;
   end_time: string;
   status: BookingStatus;

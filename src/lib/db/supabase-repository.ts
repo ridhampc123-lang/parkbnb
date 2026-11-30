@@ -66,6 +66,7 @@ export class SupabaseRepository {
   // -------------------------------------------------------------
 
   async getProfileById(id: string): Promise<Profile | null> {
+    const config = getSupabaseConfigStatus();
     const supabase = await this.getClient();
     if (supabase) {
       try {
@@ -80,15 +81,26 @@ export class SupabaseRepository {
           getLocalStore().createProfile(profile);
           return profile;
         }
+
+        // When cloud database affirmatively returns no row, user does not exist
+        if (error && error.code === 'PGRST116') {
+          return null;
+        }
       } catch (e) {
         console.warn('[Repository] getProfileById error:', e);
       }
     }
+
+    if (config.isConfigured) {
+      return null;
+    }
+
     return getLocalStore().getProfileById(id) || null;
   }
 
   async getProfileByEmail(email: string): Promise<Profile | null> {
     const cleanEmail = email.trim().toLowerCase();
+    const config = getSupabaseConfigStatus();
     const supabase = await this.getClient();
     if (supabase) {
       try {
@@ -103,15 +115,25 @@ export class SupabaseRepository {
           getLocalStore().createProfile(profile);
           return profile;
         }
+
+        if (error && error.code === 'PGRST116') {
+          return null;
+        }
       } catch (e) {
         console.warn('[Repository] getProfileByEmail error:', e);
       }
     }
+
+    if (config.isConfigured) {
+      return null;
+    }
+
     return getLocalStore().getProfileByEmail(cleanEmail) || null;
   }
 
   async getProfileByPhone(phone: string): Promise<Profile | null> {
     const cleanPhone = phone.replace(/\D/g, '').slice(-10);
+    const config = getSupabaseConfigStatus();
     const supabase = await this.getClient();
     if (supabase) {
       try {
@@ -126,14 +148,24 @@ export class SupabaseRepository {
           getLocalStore().createProfile(profile);
           return profile;
         }
+
+        if (error && error.code === 'PGRST116') {
+          return null;
+        }
       } catch (e) {
         console.warn('[Repository] getProfileByPhone error:', e);
       }
     }
+
+    if (config.isConfigured) {
+      return null;
+    }
+
     return getLocalStore().getProfileByPhone(cleanPhone) || null;
   }
 
   async getAllProfiles(): Promise<Profile[]> {
+    const config = getSupabaseConfigStatus();
     const supabase = await this.getClient();
     if (supabase) {
       try {
@@ -151,6 +183,11 @@ export class SupabaseRepository {
         console.warn('[Repository] getAllProfiles error:', e);
       }
     }
+
+    if (config.isConfigured) {
+      return [];
+    }
+
     return getLocalStore().getAllProfiles();
   }
 
@@ -274,13 +311,14 @@ export class SupabaseRepository {
 
     const mergedProvider: ProviderProfile = {
       id: provider.id,
+      owner_public_id: provider.owner_public_id || existing?.owner_public_id || generateOwnerPublicId(),
       provider_type: provider.provider_type || existing?.provider_type || 'individual_residential',
       business_name: provider.business_name || existing?.business_name || null,
       pan_number: provider.pan_number || existing?.pan_number || null,
       gstin: provider.gstin || existing?.gstin || null,
-      verification_status: provider.verification_status || existing?.verification_status || 'draft',
+      verification_status: provider.verification_status || existing?.verification_status || 'approved',
       rejection_reason: provider.rejection_reason || existing?.rejection_reason || null,
-      verified_at: provider.verified_at || existing?.verified_at || null,
+      verified_at: provider.verified_at || existing?.verified_at || ((provider.verification_status || existing?.verification_status || 'approved') === 'approved' ? new Date().toISOString() : null),
       verified_by: provider.verified_by || existing?.verified_by || null,
       bank_name: provider.bank_name || existing?.bank_name || null,
       bank_account_number: provider.bank_account_number || existing?.bank_account_number || null,
@@ -337,29 +375,37 @@ export class SupabaseRepository {
   }
 
   async getProviderProfile(id: string): Promise<ProviderProfile | null> {
-    const store = getLocalStore();
-    const existing = store.getProviderProfile(id);
-    if (existing) return existing;
-
+    const validId = ensureValidUuid(id);
+    const config = getSupabaseConfigStatus();
     const supabase = await this.getClient();
     if (supabase) {
       try {
         const { data, error } = await supabase
           .from('provider_profiles')
           .select('*')
-          .eq('id', id)
+          .eq('id', validId)
           .single();
 
         if (!error && data) {
           const provider = data as ProviderProfile;
-          store.saveProviderProfile(provider);
+          getLocalStore().saveProviderProfile(provider);
           return provider;
+        }
+
+        if (error && error.code === 'PGRST116') {
+          return null;
         }
       } catch (e) {
         console.warn('[Repository] getProviderProfile error:', e);
       }
     }
-    return null;
+
+    if (config.isConfigured) {
+      return null;
+    }
+
+    const store = getLocalStore();
+    return store.getProviderProfile(id) || null;
   }
 
   async getAllHosts(): Promise<Array<{
