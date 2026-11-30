@@ -1,67 +1,52 @@
 {
   "version": 1,
-  "saved_at": "2026-11-30T06:24:59.885Z",
+  "saved_at": "2026-11-30T06:29:42.129Z",
   "profiles": [
+    [
+      "usr-admin-system-01",
+      {
+        "id": "usr-admin-system-01",
+        "customer_public_id": "PBN-C-ADMIN001",
+        "full_name": "ParkBnB Administrator",
+        "email": "admin@parkbnb.in",
+        "phone": "9876543210",
+        "phone_verified": true,
+        "role": "super_admin",
+        "status": "active",
+        "created_at": "2026-11-30T06:29:39.459Z",
+        "updated_at": "2026-11-30T06:29:39.459Z"
+      }
+    ],
     [
       "518fda95-5693-423b-b63b-9b689eeb31e6",
       {
         "id": "518fda95-5693-423b-b63b-9b689eeb31e6",
+        "customer_public_id": "PBN-C-FBYKARXU",
         "full_name": "ParkBnB Master Admin",
         "email": "admin@parkbnb.in",
         "phone": "9876543210",
         "phone_verified": true,
         "role": "super_admin",
+        "status": "active",
         "avatar_url": null,
         "created_at": "2026-11-21T15:30:02.099808+00:00",
-        "updated_at": "2026-11-26T02:20:13.24+00:00",
-        "customer_public_id": null,
-        "phone_verified_at": null,
-        "status": "active",
-        "privacy_settings": {
-          "marketing_emails": false,
-          "in_app_notifications": true
-        },
-        "notification_preferences": {
-          "sms": true,
-          "email": false,
-          "whatsapp": true
-        },
-        "preferred_vehicle_id": null,
-        "last_active_at": "2026-11-26T07:56:44.104163+00:00",
-        "risk_score": 0,
-        "password_hash": null,
-        "password_salt": null
+        "updated_at": "2026-11-26T02:20:13.24+00:00"
       }
     ],
     [
       "a0c04c60-eddb-4e48-b348-bae1174a8cc2",
       {
         "id": "a0c04c60-eddb-4e48-b348-bae1174a8cc2",
+        "customer_public_id": "PBN-C-R4THSKS9",
         "full_name": "Amit patel",
         "email": "amit@gmail.com",
         "phone": "9874125632",
         "phone_verified": false,
         "role": "provider",
+        "status": "active",
         "avatar_url": null,
         "created_at": "2026-11-30T05:49:28.703865+00:00",
-        "updated_at": "2026-11-30T05:49:28.585+00:00",
-        "customer_public_id": "PBN-C-R4THSKS9",
-        "phone_verified_at": null,
-        "status": "active",
-        "privacy_settings": {
-          "marketing_emails": false,
-          "in_app_notifications": true
-        },
-        "notification_preferences": {
-          "sms": true,
-          "email": false,
-          "whatsapp": true
-        },
-        "preferred_vehicle_id": null,
-        "last_active_at": "2026-11-30T05:49:28.703865+00:00",
-        "risk_score": 0,
-        "password_hash": "3e68c0cb0a6322009336746ef8683a15ed39108ef3b209608a68964b95f7e661b156cf258aa73bf6ccbbebd098a3c5775d9b535cadc70c1924951e61ecf2353b",
-        "password_salt": "3f212be6af4042630b30fa57f371ff71"
+        "updated_at": "2026-11-30T05:49:28.585+00:00"
       }
     ]
   ],
@@ -70,23 +55,23 @@
       "a0c04c60-eddb-4e48-b348-bae1174a8cc2",
       {
         "id": "a0c04c60-eddb-4e48-b348-bae1174a8cc2",
+        "owner_public_id": "PBN-O-PEUN465D",
         "provider_type": "individual_residential",
         "business_name": null,
         "pan_number": null,
         "gstin": null,
         "verification_status": "approved",
-        "rejection_reason": null,
         "verified_at": null,
         "verified_by": null,
+        "bank_name": null,
+        "bank_account_holder": null,
         "bank_account_number": null,
         "bank_ifsc_code": null,
-        "bank_account_holder": null,
-        "created_at": "2026-11-30T05:52:40.589225+00:00",
-        "updated_at": "2026-11-30T05:52:40.589225+00:00",
-        "owner_public_id": "PBN-O-PEUN465D",
         "upi_id": null,
         "payout_preference": "bank_transfer",
-        "commission_rate": 0.15
+        "commission_rate": 0.15,
+        "created_at": "2026-11-30T05:52:40.589225+00:00",
+        "updated_at": "2026-11-30T05:52:40.589225+00:00"
       }
     ]
   ],
@@ -101,13 +86,13 @@
         "address_line1": "Dkdjghg",
         "address_line2": null,
         "landmark": "Ndjdj",
+        "google_maps_link": "https://www.google.com/maps/search/?api=1&query=23.0338,72.515",
         "area": "Bodakdev",
         "city": "Ahmedabad",
         "postal_code": "380015",
         "latitude": 23.0338,
         "longitude": 72.515,
-        "created_at": "2026-11-30T05:52:41.285945+00:00",
-        "google_maps_link": "https://www.google.com/maps/search/?api=1&query=23.0338,72.515"
+        "created_at": "2026-11-30T05:52:41.285945+00:00"
       }
     ]
   ],
@@ -225,9 +210,23 @@
       }
     ]
   ],
-  "bookings": [],
-  "credentials": [],
   "holds": [],
+  "bookings": [],
+  "credentials": [
+    [
+      "admin@parkbnb.in",
+      {
+        "userId": "usr-admin-system-01",
+        "email": "admin@parkbnb.in",
+        "passwordHash": "60316f243cce9e8de4028f9f7ddb20c67a929d12878a7a3c30e2b62cf7de5241c3407dadf6383d5edaf6e603d8e09e5c8fab801f63a0db6ada2709b2c450f73d",
+        "salt": "18ff1f692fe35be19b45efe8c7b176e5",
+        "role": "super_admin",
+        "fullName": "ParkBnB Administrator",
+        "phone": "9876543210",
+        "createdAt": "2026-11-30T06:29:39.603Z"
+      }
+    ]
+  ],
   "notifications": [],
   "availabilityBlocks": [],
   "refundRecords": [],
@@ -238,6 +237,31 @@
   "auditLogs": [],
   "customerDataAccessLogs": [],
   "settings": {
+    "platformCommissionRate": 0.15,
+    "gstRate": 0.18,
+    "temporaryHoldMinutes": 10,
+    "cancellationWindowHours": 2,
+    "emergencyMaintenanceMode": false,
+    "instantPayoutsEnabled": true,
+    "supportHotline": "+91 79 4900 1234",
+    "supportEmail": "ops@parkbnb.in",
+    "activeZones": [
+      "Prahlad Nagar",
+      "Sindhu Bhavan Road / Bodakdev",
+      "Navrangpura & CG Road",
+      "Ashram Road",
+      "Vastrapur"
+    ],
+    "listingTitleOptions": [
+      "Covered Basement Parking Bay",
+      "Prime Surface Parking Slot with Security",
+      "Residential Gated Stilt Parking",
+      "Covered Parking Bay with EV Charging Socket",
+      "Commercial Multi-Level Parking Slot",
+      "Secure Overnight Parking Bay",
+      "Private Driveway Parking Space",
+      "Open-Air Visitor Parking Bay"
+    ],
     "auto_approve_listings": true,
     "platform_fee_percent": 15
   }

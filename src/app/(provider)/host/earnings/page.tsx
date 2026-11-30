@@ -24,7 +24,7 @@ export default async function HostEarningsPage() {
 
   return (
     <EarningsClient
-      provider={provider ? provider : undefined}
+      provider={provider || undefined}
       ledger={ledger}
       totalEarned={totalEarned}
       commissionRate={commissionRate}
