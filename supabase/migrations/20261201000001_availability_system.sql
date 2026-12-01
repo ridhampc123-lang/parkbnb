@@ -94,7 +94,7 @@ BEGIN
     FOR ALL TO authenticated
     USING (
       EXISTS (SELECT 1 FROM parking_spaces ps WHERE ps.id = space_id AND ps.provider_id = auth.uid())
-      OR EXISTS (SELECT 1 FROM profiles p WHERE p.id = auth.uid() AND p.role IN ('admin', 'super_admin', 'operations_manager'))
+      OR EXISTS (SELECT 1 FROM profiles p WHERE p.id = auth.uid() AND p.role::text IN ('admin', 'super_admin', 'operations_manager'))
     );
 
   DROP POLICY IF EXISTS "Owners and admins can view own blocks" ON provider_blocks;
@@ -102,7 +102,7 @@ BEGIN
     FOR SELECT TO authenticated
     USING (
       EXISTS (SELECT 1 FROM parking_spaces ps WHERE ps.id = space_id AND ps.provider_id = auth.uid())
-      OR EXISTS (SELECT 1 FROM profiles p WHERE p.id = auth.uid() AND p.role IN ('admin', 'super_admin', 'operations_manager'))
+      OR EXISTS (SELECT 1 FROM profiles p WHERE p.id = auth.uid() AND p.role::text IN ('admin', 'super_admin', 'operations_manager'))
     );
 
   DROP POLICY IF EXISTS "Owners can manage own blocks" ON provider_blocks;
@@ -110,7 +110,7 @@ BEGIN
     FOR ALL TO authenticated
     USING (
       EXISTS (SELECT 1 FROM parking_spaces ps WHERE ps.id = space_id AND ps.provider_id = auth.uid())
-      OR EXISTS (SELECT 1 FROM profiles p WHERE p.id = auth.uid() AND p.role IN ('admin', 'super_admin', 'operations_manager'))
+      OR EXISTS (SELECT 1 FROM profiles p WHERE p.id = auth.uid() AND p.role::text IN ('admin', 'super_admin', 'operations_manager'))
     );
 
   DROP POLICY IF EXISTS "Owners and admins can view availability audit logs" ON availability_audit_logs;
@@ -118,11 +118,14 @@ BEGIN
     FOR SELECT TO authenticated
     USING (
       EXISTS (SELECT 1 FROM parking_spaces ps WHERE ps.id = space_id AND ps.provider_id = auth.uid())
-      OR EXISTS (SELECT 1 FROM profiles p WHERE p.id = auth.uid() AND p.role IN ('admin', 'super_admin', 'operations_manager'))
+      OR EXISTS (SELECT 1 FROM profiles p WHERE p.id = auth.uid() AND p.role::text IN ('admin', 'super_admin', 'operations_manager'))
     );
 END $$;
 
 -- 8. Authoritative Database Availability Check & Atomic Hold RPC
+DROP FUNCTION IF EXISTS public.check_space_availability(uuid, timestamptz, timestamptz);
+DROP FUNCTION IF EXISTS public.check_space_availability(uuid, timestamptz, timestamptz, uuid);
+
 CREATE OR REPLACE FUNCTION public.check_space_availability(
   p_space_id uuid,
   p_start_time timestamptz,
