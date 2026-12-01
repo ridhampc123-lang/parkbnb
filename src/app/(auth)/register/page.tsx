@@ -123,7 +123,7 @@ function RegisterForm() {
           <Car className="w-6 h-6" />
         </div>
         <h1 className="text-2xl font-extrabold text-foreground tracking-tight">Create your account</h1>
-        <p className="text-xs text-muted-foreground">Join the verified parking marketplace in Ahmedabad</p>
+        <p className="text-xs text-muted-foreground">Join India&apos;s verified peer-to-peer parking marketplace</p>
       </div>
 
       {/* Account Role Selector */}

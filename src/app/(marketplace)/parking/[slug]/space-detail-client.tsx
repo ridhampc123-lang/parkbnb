@@ -32,8 +32,10 @@ import { generateGoogleMapsDirectionUrl } from '@/lib/location/pincode-directory
 import {
   initiateBookingHoldAction,
   confirmBookingPaymentAction,
-  checkSpaceAvailabilityAction
+  checkSpaceAvailabilityAction,
+  releaseBookingHoldOnFailureAction
 } from '@/server/actions/booking-actions';
+import { DEFAULT_PARKING_TIMEZONE, localDateTimeToUtcIso } from '@/lib/availability/timezone';
 import { completeCustomerOnboardingAction } from '@/server/actions/auth-actions';
 import {
   checkMobileIdentityAction,
@@ -43,11 +45,18 @@ import {
   saveCustomerVehicleAction
 } from '@/server/actions/otp-actions';
 import { BookingConfirmedCelebrationModal } from '@/components/ui/celebration-modals';
-import { ParkingSpace, CustomerVehicle, VehicleType, Profile, Booking } from '@/types/database';
+import { ParkingSpace, CustomerVehicle, VehicleType, Profile, Booking, WeeklyScheduleRule } from '@/types/database';
 
-export function SpaceDetailClient({ space }: { space: ParkingSpace }) {
+export function SpaceDetailClient({
+  space,
+  weeklyRules = [],
+}: {
+  space: ParkingSpace;
+  weeklyRules?: WeeklyScheduleRule[];
+}) {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const listingTimezone = space.availability_timezone || DEFAULT_PARKING_TIMEZONE;
 
   // -------------------------------------------------------------
   // 1. Public Discovery & Time Selection State (No auth required)
@@ -141,8 +150,8 @@ export function SpaceDetailClient({ space }: { space: ParkingSpace }) {
   // -------------------------------------------------------------
   const livePricing = useMemo(() => {
     try {
-      const startMs = new Date(`${startDate}T${startTime}:00Z`).getTime();
-      const endMs = new Date(`${endDate}T${endTime}:00Z`).getTime();
+      const startMs = new Date(localDateTimeToUtcIso(startDate, startTime, listingTimezone)).getTime();
+      const endMs = new Date(localDateTimeToUtcIso(endDate, endTime, listingTimezone)).getTime();
       if (isNaN(startMs) || isNaN(endMs) || endMs <= startMs) {
         return null;
       }
@@ -228,8 +237,8 @@ export function SpaceDetailClient({ space }: { space: ParkingSpace }) {
     let cancelled = false;
 
     async function checkSlot() {
-      const startIso = `${startDate}T${startTime}:00Z`;
-      const endIso = `${endDate}T${endTime}:00Z`;
+      const startIso = localDateTimeToUtcIso(startDate, startTime, listingTimezone);
+      const endIso = localDateTimeToUtcIso(endDate, endTime, listingTimezone);
       const startMs = new Date(startIso).getTime();
       const endMs = new Date(endIso).getTime();
 
@@ -245,6 +254,7 @@ export function SpaceDetailClient({ space }: { space: ParkingSpace }) {
           spaceId: space.id,
           startTime: startIso,
           endTime: endIso,
+          vehicleType,
         });
 
         if (!cancelled) {
@@ -270,7 +280,7 @@ export function SpaceDetailClient({ space }: { space: ParkingSpace }) {
     return () => {
       cancelled = true;
     };
-  }, [space.id, startDate, startTime, endDate, endTime]);
+  }, [space.id, startDate, startTime, endDate, endTime, vehicleType, listingTimezone]);
 
   // -------------------------------------------------------------
   // 6. Step 2 -> Step 3 Action: Customer Clicks "Book Now"
@@ -278,8 +288,8 @@ export function SpaceDetailClient({ space }: { space: ParkingSpace }) {
   async function handleBookNowClick() {
     setErrorMessage(null);
 
-    const startIso = `${startDate}T${startTime}:00Z`;
-    const endIso = `${endDate}T${endTime}:00Z`;
+    const startIso = localDateTimeToUtcIso(startDate, startTime, listingTimezone);
+    const endIso = localDateTimeToUtcIso(endDate, endTime, listingTimezone);
 
     if (new Date(endIso).getTime() <= new Date(startIso).getTime()) {
       setErrorMessage('Departure time must be strictly after arrival time.');
@@ -441,8 +451,8 @@ export function SpaceDetailClient({ space }: { space: ParkingSpace }) {
     setErrorMessage(null);
     setLoading(true);
 
-    const startIso = `${startDate}T${startTime}:00Z`;
-    const endIso = `${endDate}T${endTime}:00Z`;
+    const startIso = localDateTimeToUtcIso(startDate, startTime, listingTimezone);
+    const endIso = localDateTimeToUtcIso(endDate, endTime, listingTimezone);
 
     const vId = vehicleIdToUse || selectedVehicleId;
     let params: {
@@ -612,7 +622,7 @@ export function SpaceDetailClient({ space }: { space: ParkingSpace }) {
             <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-primary">
               <div className="flex items-center gap-1">
                 <MapPin className="w-4 h-4" />
-                <span>{space.property?.area}, {space.property?.city || 'Ahmedabad'}</span>
+                <span>{space.property?.area}, {space.property?.city || 'India'}</span>
                 <span className="text-muted-foreground">• {space.property?.postal_code}</span>
               </div>
               <span className="text-muted-foreground">•</span>
@@ -636,7 +646,7 @@ export function SpaceDetailClient({ space }: { space: ParkingSpace }) {
                 </div>
                 <div className="text-sm font-bold text-foreground mt-0.5">
                   {space.property?.address_line1 || 'Designated Premises'}, {space.property?.area},{' '}
-                  {space.property?.city || 'Ahmedabad'} - {space.property?.postal_code}
+                  {space.property?.city || 'India'} - {space.property?.postal_code}
                 </div>
               </div>
 
@@ -696,6 +706,48 @@ export function SpaceDetailClient({ space }: { space: ParkingSpace }) {
                 <strong>Verified Trust Guarantee:</strong> This parking bay is registered under Host ID <code className="font-mono text-purple-700 font-bold">{space.owner_public_id || 'PBN-O-VERIFIED'}</code>. If any discrepancy or fake access occurs, quote this Host ID for immediate investigation and 100% full refund protection.
               </span>
             </div>
+          </div>
+
+          {/* Weekly Operating Hours & Availability Notice (Never exposes private owner block notes) */}
+          <div className="bg-surface rounded-card p-6 border border-border space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-xs font-bold text-foreground uppercase tracking-wider flex items-center gap-1.5">
+                <Clock className="w-4 h-4 text-primary" />
+                <span>Operating Schedule ({listingTimezone})</span>
+              </h2>
+              <span
+                className={`text-[10px] font-bold uppercase px-2.5 py-0.5 rounded-full ${
+                  space.availability_status === 'closed' || space.admin_availability_override === 'force_closed'
+                    ? 'bg-red-100 text-red-800'
+                    : 'bg-emerald-100 text-emerald-800'
+                }`}
+              >
+                {space.availability_status === 'closed' || space.admin_availability_override === 'force_closed'
+                  ? 'Currently Closed'
+                  : 'Open for Reservations'}
+              </span>
+            </div>
+            {(space.availability_schedule_mode || 'every_day') === 'every_day' || weeklyRules.length === 0 ? (
+              <p className="text-xs text-muted-foreground">
+                Open every day (00:00 – 23:59 {listingTimezone}), subject to active reservations and owner maintenance schedules.
+              </p>
+            ) : (
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
+                {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((dayLabel, idx) => {
+                  const dayRules = weeklyRules.filter((r) => r.day_of_week === idx && r.is_enabled);
+                  return (
+                    <div key={dayLabel} className="p-2 rounded-control bg-surface-muted/70 border border-border/60">
+                      <span className="font-bold text-foreground block">{dayLabel}</span>
+                      <span className="text-muted-foreground">
+                        {dayRules.length > 0
+                          ? dayRules.map((r) => `${r.start_time.slice(0, 5)}–${r.end_time.slice(0, 5)}`).join(', ')
+                          : 'Closed'}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
           {/* Security Features */}
@@ -892,8 +944,17 @@ export function SpaceDetailClient({ space }: { space: ParkingSpace }) {
               <button
                 type="button"
                 onClick={handleBookNowClick}
-                disabled={space.status !== 'approved' || !space.is_active || isSlotAvailable === false || isCheckingAvailability}
+                disabled={
+                  space.status !== 'approved' ||
+                  !space.is_active ||
+                  space.availability_status === 'closed' ||
+                  space.admin_availability_override === 'force_closed' ||
+                  isSlotAvailable === false ||
+                  isCheckingAvailability
+                }
                 className={`w-full py-3 px-4 text-white text-sm font-bold rounded-control shadow-md transition-all flex items-center justify-center gap-2 ${
+                  space.availability_status === 'closed' ||
+                  space.admin_availability_override === 'force_closed' ||
                   isSlotAvailable === false
                     ? 'bg-red-600/85 cursor-not-allowed hover:bg-red-600'
                     : 'bg-primary hover:bg-primary-hover disabled:opacity-60'
@@ -904,10 +965,15 @@ export function SpaceDetailClient({ space }: { space: ParkingSpace }) {
                     <Loader2 className="w-4 h-4 animate-spin" />
                     <span>Verifying Slot...</span>
                   </>
+                ) : space.availability_status === 'closed' || space.admin_availability_override === 'force_closed' ? (
+                  <>
+                    <AlertCircle className="w-4 h-4" />
+                    <span>Currently Not Accepting Bookings</span>
+                  </>
                 ) : isSlotAvailable === false ? (
                   <>
                     <AlertCircle className="w-4 h-4" />
-                    <span>Slot Booked (Unavailable)</span>
+                    <span>Unavailable for Selected Time</span>
                   </>
                 ) : (
                   <>
@@ -948,8 +1014,17 @@ export function SpaceDetailClient({ space }: { space: ParkingSpace }) {
         <button
           type="button"
           onClick={handleBookNowClick}
-          disabled={space.status !== 'approved' || !space.is_active || isSlotAvailable === false || isCheckingAvailability}
+          disabled={
+            space.status !== 'approved' ||
+            !space.is_active ||
+            space.availability_status === 'closed' ||
+            space.admin_availability_override === 'force_closed' ||
+            isSlotAvailable === false ||
+            isCheckingAvailability
+          }
           className={`py-2.5 px-6 text-white text-xs font-bold rounded-control shadow-md flex items-center gap-1.5 min-h-[44px] ${
+            space.availability_status === 'closed' ||
+            space.admin_availability_override === 'force_closed' ||
             isSlotAvailable === false
               ? 'bg-red-600/85 cursor-not-allowed'
               : 'bg-primary hover:bg-primary-hover disabled:opacity-50'
@@ -1418,7 +1493,13 @@ export function SpaceDetailClient({ space }: { space: ParkingSpace }) {
 
                   <button
                     type="button"
-                    onClick={() => {
+                    onClick={async () => {
+                      if (bookingId) {
+                        await releaseBookingHoldOnFailureAction({
+                          bookingId,
+                          reason: 'Customer cancelled hold before payment completion',
+                        });
+                      }
                       setIsHoldActive(false);
                       setIsCheckoutOpen(false);
                     }}

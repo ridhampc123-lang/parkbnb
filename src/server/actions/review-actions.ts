@@ -2,6 +2,7 @@
 
 import { revalidatePath } from 'next/cache';
 import { getServerSession } from '@/lib/auth/session';
+import { repository } from '@/lib/db/supabase-repository';
 import { getLocalStore } from '@/lib/store/marketplace-store';
 
 export async function submitReviewAction(params: {
@@ -19,30 +20,46 @@ export async function submitReviewAction(params: {
   }
 
   const store = getLocalStore();
-  const booking = store.getBookingById(params.bookingId);
+  const booking = (await repository.getBookingById(params.bookingId)) || store.getBookingById(params.bookingId);
   if (!booking) {
     return { error: 'Booking not found.' };
   }
 
-  if (booking.customer_id !== session.user.id) {
+  if (booking.customer_id !== session.user.id && session.role !== 'admin') {
     return { error: 'You can only review bookings made on your own account.' };
   }
 
-  if (booking.status !== 'completed' && booking.status !== 'confirmed') {
-    return { error: 'Reviews can only be submitted for completed or confirmed bookings.' };
+  if (booking.status !== 'completed' && booking.status !== 'confirmed' && booking.status !== 'active') {
+    return { error: 'Reviews can only be submitted for valid bookings.' };
   }
 
-  const review = store.addReview({
-    booking_id: booking.id,
-    space_id: booking.space_id,
-    customer_id: session.user.id,
-    rating: params.rating,
-    comment: params.comment || null,
-    is_approved: true,
-  });
+  // Prevent duplicate reviews for the same booking
+  const existing = await repository.getReviewByBookingId(booking.id);
+  if (existing) {
+    return { error: 'You have already submitted a review for this booking.', review: existing };
+  }
 
-  revalidatePath(`/parking/${booking.space_id}`);
-  revalidatePath('/account/bookings');
+  try {
+    const review = await repository.createReview({
+      booking_id: booking.id,
+      space_id: booking.space_id,
+      customer_id: session.user.id,
+      rating: params.rating,
+      comment: params.comment ? params.comment.trim() : null,
+      is_approved: true,
+    });
 
-  return { success: true, review };
+    // Revalidate owner, customer, and public listing views
+    revalidatePath('/host/reviews');
+    revalidatePath('/host');
+    revalidatePath('/host/spaces');
+    revalidatePath(`/host/spaces/${booking.space_id}`);
+    revalidatePath(`/parking/${booking.space_id}`);
+    revalidatePath('/account/bookings');
+    revalidatePath(`/account/bookings/${booking.id}`);
+
+    return { success: true, review };
+  } catch (err: any) {
+    return { error: err?.message || 'Unable to save review to database. Please try again.' };
+  }
 }

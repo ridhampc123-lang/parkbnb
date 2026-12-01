@@ -13,6 +13,10 @@ import {
   hostDeleteSpaceAction
 } from '@/server/actions/space-actions';
 import {
+  ownerToggleQuickAvailabilityAction,
+  ownerBulkToggleAvailabilityAction
+} from '@/server/actions/availability-actions';
+import {
   PlusCircle,
   MapPin,
   CheckCircle2,
@@ -47,6 +51,7 @@ export function HostSpacesClient({ spaces }: { spaces: ParkingSpace[] }) {
   // Modal State
   const [editingSpace, setEditingSpace] = useState<ParkingSpace | null>(null);
   const [inspectingSpace, setInspectingSpace] = useState<ParkingSpace | null>(null);
+  const [availabilityNotice, setAvailabilityNotice] = useState<{ message: string; type: 'success' | 'warning' | 'error' } | null>(null);
   const [hourlyRate, setHourlyRate] = useState<number>(50);
   const [dailyRate, setDailyRate] = useState<string>('');
   const [monthlyRate, setMonthlyRate] = useState<string>('');
@@ -117,6 +122,72 @@ export function HostSpacesClient({ spaces }: { spaces: ParkingSpace[] }) {
     }
   }
 
+  // Quick Open / Close Availability Toggle
+  async function handleQuickAvailabilityToggle(space: ParkingSpace, targetStatus: 'open' | 'closed') {
+    if (space.admin_availability_override === 'force_closed') {
+      setAvailabilityNotice({
+        message: 'This listing has an administrator availability restriction and cannot be reopened by the owner.',
+        type: 'error',
+      });
+      return;
+    }
+
+    setActionLoading(true);
+    setAvailabilityNotice(null);
+    const result = await ownerToggleQuickAvailabilityAction({
+      spaceId: space.id,
+      availabilityStatus: targetStatus,
+      reason:
+        targetStatus === 'closed'
+          ? 'Owner closed listing for new bookings'
+          : 'Owner reopened listing for bookings',
+    });
+    setActionLoading(false);
+
+    if (result.error) {
+      setAvailabilityNotice({ message: result.error, type: 'error' });
+    } else {
+      const conflicts = result.conflictingBookingsCount || 0;
+      setAvailabilityNotice({
+        message:
+          targetStatus === 'closed'
+            ? conflicts > 0
+              ? `"${space.title}" is now closed to new bookings. ${conflicts} existing confirmed booking(s) remain preserved.`
+              : `"${space.title}" is now closed to new bookings.`
+            : `"${space.title}" reopened! Availability follows your weekly schedule, active blocks, and existing reservations.`,
+        type: targetStatus === 'closed' && conflicts > 0 ? 'warning' : 'success',
+      });
+      router.refresh();
+    }
+  }
+
+  async function handleBulkAvailability(targetStatus: 'open' | 'closed') {
+    const confirmMsg =
+      targetStatus === 'closed'
+        ? 'Temporarily close all your listings to new bookings? Existing confirmed bookings stay intact.'
+        : 'Reopen all your eligible listings? Weekly schedules, blocked dates, and confirmed reservations remain enforced.';
+    if (!confirm(confirmMsg)) return;
+
+    setActionLoading(true);
+    setAvailabilityNotice(null);
+    const result = await ownerBulkToggleAvailabilityAction({ availabilityStatus: targetStatus });
+    setActionLoading(false);
+
+    if (result.error) {
+      setAvailabilityNotice({ message: result.error, type: 'error' });
+    } else {
+      const conflicts = result.conflictingBookingsCount || 0;
+      setAvailabilityNotice({
+        message:
+          targetStatus === 'closed'
+            ? `Closed ${result.updatedCount} listing(s) for new bookings.${conflicts > 0 ? ` Note: ${conflicts} existing confirmed booking(s) remain active.` : ''}`
+            : `Reopened ${result.updatedCount} listing(s).`,
+        type: targetStatus === 'closed' && conflicts > 0 ? 'warning' : 'success',
+      });
+      router.refresh();
+    }
+  }
+
   // Toggle Space Status (Active / Paused)
   async function handleToggleStatus(space: ParkingSpace) {
     if (space.status !== 'approved') {
@@ -170,17 +241,56 @@ export function HostSpacesClient({ spaces }: { spaces: ParkingSpace[] }) {
         <div>
           <h2 className="text-xl font-bold text-foreground">My Listed Parking Spaces</h2>
           <p className="text-xs text-muted-foreground">
-            Manage pricing, toggle availability, and monitor live bookings across India.
+            Manage pricing, quick open/close availability, schedules, and live bookings across India.
           </p>
         </div>
-        <Link
-          href="/host/spaces/new"
-          className="px-4 py-2 bg-primary hover:bg-primary-hover text-white text-xs font-bold rounded-control shadow transition-colors flex items-center justify-center gap-1.5"
-        >
-          <PlusCircle className="w-4 h-4" />
-          <span>List a New Space</span>
-        </Link>
+        <div className="flex flex-wrap items-center gap-2">
+          {spaces.length > 0 && (
+            <>
+              <button
+                type="button"
+                disabled={actionLoading}
+                onClick={() => handleBulkAvailability('open')}
+                className="px-3 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-bold rounded-control transition-colors"
+              >
+                Open All
+              </button>
+              <button
+                type="button"
+                disabled={actionLoading}
+                onClick={() => handleBulkAvailability('closed')}
+                className="px-3 py-2 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 text-xs font-bold rounded-control transition-colors"
+              >
+                Close All
+              </button>
+            </>
+          )}
+          <Link
+            href="/host/spaces/new"
+            className="px-4 py-2 bg-primary hover:bg-primary-hover text-white text-xs font-bold rounded-control shadow transition-colors flex items-center justify-center gap-1.5"
+          >
+            <PlusCircle className="w-4 h-4" />
+            <span>List a New Space</span>
+          </Link>
+        </div>
       </div>
+
+      {availabilityNotice && (
+        <div
+          className={`p-3 rounded-card border text-xs font-semibold flex items-center justify-between gap-2 ${
+            availabilityNotice.type === 'error'
+              ? 'bg-red-50 border-red-200 text-danger'
+              : availabilityNotice.type === 'warning'
+                ? 'bg-amber-50 border-amber-200 text-amber-900'
+                : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+          }`}
+        >
+          <span>{availabilityNotice.message}</span>
+          <button type="button" onClick={() => setAvailabilityNotice(null)} className="p-0.5 hover:opacity-70">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
 
       {/* KPI Stats Strip */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -375,6 +485,57 @@ export function HostSpacesClient({ spaces }: { spaces: ParkingSpace[] }) {
                       )}
                     </div>
 
+                    {/* Availability Status Strip */}
+                    <div className="p-2.5 rounded-control bg-surface-muted/70 border border-border/60 flex items-center justify-between gap-2 text-[11px]">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 font-bold">
+                          <span
+                            className={`w-2 h-2 rounded-full shrink-0 ${
+                              s.admin_availability_override === 'force_closed'
+                                ? 'bg-red-600'
+                                : (s.availability_status || 'open') === 'closed'
+                                  ? 'bg-amber-600'
+                                  : 'bg-emerald-600'
+                            }`}
+                          />
+                          <span className="truncate text-foreground">
+                            {s.admin_availability_override === 'force_closed'
+                              ? 'Admin Restricted'
+                              : (s.availability_status || 'open') === 'closed'
+                                ? 'Closed by Owner'
+                                : 'Open for Bookings'}
+                          </span>
+                        </div>
+                        <p className="text-[10px] text-muted-foreground truncate mt-0.5">
+                          {(s.availability_schedule_mode || 'every_day') === 'custom_weekly'
+                            ? 'Custom weekly hours'
+                            : 'Available every day'}{' '}
+                          {s.availability_updated_at
+                            ? `• Updated ${new Date(s.availability_updated_at).toLocaleString('en-IN', { dateStyle: 'short', timeStyle: 'short' })}`
+                            : ''}
+                        </p>
+                      </div>
+                      {s.status === 'approved' && s.admin_availability_override !== 'force_closed' && (
+                        <button
+                          type="button"
+                          disabled={actionLoading}
+                          onClick={() =>
+                            handleQuickAvailabilityToggle(
+                              s,
+                              (s.availability_status || 'open') === 'open' ? 'closed' : 'open'
+                            )
+                          }
+                          className={`px-2 py-1 rounded-control text-[10px] font-bold shrink-0 border transition-colors ${
+                            (s.availability_status || 'open') === 'open'
+                              ? 'bg-white border-amber-300 text-amber-800 hover:bg-amber-50'
+                              : 'bg-emerald-600 border-emerald-700 text-white hover:bg-emerald-700'
+                          }`}
+                        >
+                          {(s.availability_status || 'open') === 'open' ? 'Close' : 'Reopen'}
+                        </button>
+                      )}
+                    </div>
+
                     {/* Notice for Under Review */}
                     {isPending && (
                       <div className="p-2.5 bg-amber-50 rounded-control border border-amber-200 text-[11px] text-amber-900 flex items-start gap-1.5">
@@ -406,6 +567,16 @@ export function HostSpacesClient({ spaces }: { spaces: ParkingSpace[] }) {
                       <Edit3 className="w-3.5 h-3.5" />
                       <span>Pricing</span>
                     </button>
+
+                    {/* Manage Schedule & Blocks */}
+                    <Link
+                      href={`/host/calendar?spaceId=${encodeURIComponent(s.id)}`}
+                      title="Open Availability Calendar & Weekly Schedule"
+                      className="p-1.5 text-foreground hover:bg-surface rounded-control transition-colors flex items-center gap-1 text-xs font-semibold"
+                    >
+                      <Clock className="w-3.5 h-3.5 text-primary" />
+                      <span>Schedule</span>
+                    </Link>
                   </div>
 
                   <div className="flex items-center gap-2">

@@ -25,7 +25,7 @@ export function VehiclesClient({ initialVehicles }: { initialVehicles: CustomerV
       setLoading(false);
     } else if (result.success && result.vehicle) {
       setVehicles(prev => [result.vehicle, ...prev]);
-      setSuccess('Vehicle registered successfully for Ahmedabad entry clearance.');
+      setSuccess('Vehicle registered successfully for gate entry clearance.');
       setLoading(false);
       (e.target as HTMLFormElement).reset();
     }

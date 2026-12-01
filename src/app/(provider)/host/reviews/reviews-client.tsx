@@ -160,11 +160,18 @@ export function HostReviewsClient({
                       <User className="w-4 h-4" />
                     </div>
                     <div>
-                      <span className="font-bold text-xs text-foreground block">
-                        {r.customer?.full_name ? r.customer.full_name.split(' ')[0] + ' ' + (r.customer.full_name.split(' ')[1]?.[0] || '') + '.' : 'Verified Driver'}
-                      </span>
+                      <div className="flex items-center gap-2">
+                        <span className="font-bold text-xs text-foreground block">
+                          {r.customer?.full_name ? r.customer.full_name.split(' ')[0] + ' ' + (r.customer.full_name.split(' ')[1]?.[0] || '') + '.' : 'Verified Driver'}
+                        </span>
+                        {r.space?.title && (
+                          <span className="text-[10px] text-muted-foreground bg-surface-muted px-1.5 py-0.5 rounded border border-border">
+                            {r.space.title}
+                          </span>
+                        )}
+                      </div>
                       <span className="text-[10px] text-muted-foreground">
-                        {new Date(r.created_at).toLocaleDateString()}
+                        {new Date(r.created_at).toLocaleDateString('en-IN', { month: 'short', day: 'numeric', year: 'numeric' })}
                       </span>
                     </div>
                   </div>

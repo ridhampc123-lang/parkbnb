@@ -4,6 +4,8 @@ import { revalidatePath } from 'next/cache';
 import { getServerSession } from '@/lib/auth/session';
 import { getLocalStore } from '@/lib/store/marketplace-store';
 import { repository } from '@/lib/db/supabase-repository';
+import { locationRepo } from '@/lib/location/location-repository';
+import { availabilityRepo } from '@/lib/availability/availability-repository';
 
 /**
  * Host Gate Check-In: Confirms arrival of driver's vehicle at the gate, marks booking active
@@ -340,7 +342,7 @@ export async function submitHostOnboardingKYCAction(formData: FormData) {
 }
 
 /**
- * Retrieves Calendar data for parking owner: Spaces, Bookings & Maintenance Blocks
+ * Retrieves Calendar data for parking owner: Spaces, Bookings, Weekly Rules, Active Holds & Maintenance Blocks
  */
 export async function getHostCalendarDataAction() {
   const session = await getServerSession();
@@ -349,15 +351,36 @@ export async function getHostCalendarDataAction() {
   }
 
   const store = getLocalStore();
-  const spaces = store.getSpacesByProvider(session.user.id);
-  const bookings = store.getBookingsByProvider(session.user.id);
-  const blocks = store.getAvailabilityBlocksByProvider(session.user.id);
+  const [spaces, bookings, blocks] = await Promise.all([
+    repository.getSpacesByProvider(session.user.id),
+    repository.getBookingsByProvider(session.user.id),
+    availabilityRepo.getProviderBlocks(session.user.id),
+  ]);
+
+  const weeklyRulesBySpace: Record<string, any[]> = {};
+  const holdsBySpace: Record<string, any[]> = {};
+  const auditLogsBySpace: Record<string, any[]> = {};
+
+  await Promise.all(
+    spaces.map(async (s) => {
+      const [rules, logs] = await Promise.all([
+        availabilityRepo.getWeeklyRules(s.id),
+        availabilityRepo.getSpaceAuditLogs(s.id),
+      ]);
+      weeklyRulesBySpace[s.id] = rules;
+      holdsBySpace[s.id] = store.getActiveHoldsForSpace(s.id);
+      auditLogsBySpace[s.id] = logs.slice(0, 20);
+    })
+  );
 
   return {
     success: true,
     spaces,
     bookings,
     blocks,
+    weeklyRulesBySpace,
+    holdsBySpace,
+    auditLogsBySpace,
   };
 }
 
@@ -369,24 +392,28 @@ export async function createHostAvailabilityBlockAction(params: {
   startTime: string;
   endTime: string;
   reason: string;
+  privateNote?: string;
+  blockType?: 'full_day' | 'time_range' | 'multi_day';
 }) {
   const session = await getServerSession();
   if (!session.isAuthenticated || !session.user) {
     return { error: 'Authentication required.' };
   }
 
-  const { spaceId, startTime, endTime, reason } = params;
+  const { spaceId, startTime, endTime, reason, privateNote, blockType } = params;
   if (!spaceId || !startTime || !endTime) {
     return { error: 'Please specify the parking space and time range.' };
   }
 
-  const store = getLocalStore();
-  const result = store.createAvailabilityBlock({
+  const result = await availabilityRepo.createAvailabilityBlock({
     spaceId,
-    providerId: session.user.id,
+    actorId: session.user.id,
+    actorRole: session.role === 'admin' ? 'admin' : 'owner',
     startTime,
     endTime,
+    blockType: blockType || 'time_range',
     reason: reason || 'Maintenance / Private use',
+    privateNote,
   });
 
   if (!result.success) {
@@ -409,11 +436,14 @@ export async function deleteHostAvailabilityBlockAction(blockId: string) {
     return { error: 'Authentication required.' };
   }
 
-  const store = getLocalStore();
-  const success = store.deleteAvailabilityBlock(blockId, session.user.id);
+  const result = await availabilityRepo.deleteAvailabilityBlock({
+    blockId,
+    actorId: session.user.id,
+    actorRole: session.role === 'admin' ? 'admin' : 'owner',
+  });
 
-  if (!success) {
-    return { error: 'Failed to remove block or unauthorized.' };
+  if (!result.success) {
+    return { error: result.error || 'Failed to remove block or unauthorized.' };
   }
 
   revalidatePath('/host/calendar');
@@ -465,9 +495,52 @@ export async function updateHostSpaceFullAction(formData: FormData) {
   }
 
   const store = getLocalStore();
-  const space = store.getSpaceById(spaceId);
+  const space = (await repository.getSpaceById(spaceId)) || store.getSpaceById(spaceId);
   if (!space || (space.provider_id !== session.user.id && session.role !== 'admin')) {
     return { error: 'Parking space not found or unauthorized.' };
+  }
+
+  // Optional Location Update validation & persistence
+  const cityId = (formData.get('city_id') as string)?.trim() || undefined;
+  const stateId = (formData.get('state_id') as string)?.trim() || undefined;
+  const countryId = (formData.get('country_id') as string)?.trim() || undefined;
+  const localityId = (formData.get('locality_id') as string)?.trim() || undefined;
+  const cityInput = (formData.get('city') as string)?.trim() || undefined;
+  const areaInput = (formData.get('area') as string)?.trim() || undefined;
+  const addressLine1Input = (formData.get('address_line1') as string)?.trim() || undefined;
+  const postalCodeInput = (formData.get('postal_code') as string)?.trim() || undefined;
+  const latStr = formData.get('latitude') as string | null;
+  const lngStr = formData.get('longitude') as string | null;
+
+  if (cityId || cityInput || areaInput || addressLine1Input || postalCodeInput) {
+    const locCheck = await locationRepo.validateOwnerLocationHierarchy({
+      countryId,
+      stateId,
+      cityId,
+      cityName: cityInput || space.property?.city,
+      localityId,
+    });
+    if (!locCheck.valid) {
+      return { error: locCheck.error || 'Selected city/state/locality relationship is invalid or inactive.' };
+    }
+
+    const latNum = latStr ? Number(latStr) : space.property?.latitude;
+    const lngNum = lngStr ? Number(lngStr) : space.property?.longitude;
+
+    await repository.updatePropertyLocation(space.property_id, {
+      country_id: locCheck.countryId,
+      state_id: locCheck.stateId,
+      city_id: locCheck.city.id,
+      locality_id: locCheck.locality?.id || null,
+      city: locCheck.city.name,
+      area: locCheck.locality?.name || areaInput || space.property?.area,
+      address_line1: addressLine1Input || space.property?.address_line1,
+      postal_code: postalCodeInput || space.property?.postal_code,
+      latitude: latNum && !isNaN(latNum) ? latNum : space.property?.latitude,
+      longitude: lngNum && !isNaN(lngNum) ? lngNum : space.property?.longitude,
+      landmark: (formData.get('landmark') as string)?.trim() || space.landmark,
+      google_maps_link: (formData.get('google_maps_link') as string)?.trim() || space.google_maps_link,
+    });
   }
 
   const title = (formData.get('title') as string)?.trim();
@@ -588,6 +661,15 @@ export async function replyToHostReviewAction(params: {
   }
 
   const store = getLocalStore();
+  let review = store.getAllReviews().find(r => r.id === reviewId);
+  if (!review) {
+    const providerReviews = await repository.getReviewsByProvider(session.user.id);
+    review = providerReviews.find(r => r.id === reviewId);
+    if (review) {
+      store.addReview(review);
+    }
+  }
+
   const result = store.addReviewResponse(reviewId, session.user.id, responseText.trim());
 
   if (!result.success) {
@@ -595,6 +677,11 @@ export async function replyToHostReviewAction(params: {
   }
 
   revalidatePath('/host/reviews');
+  revalidatePath('/host');
+  if (review?.space_id) {
+    revalidatePath(`/parking/${review.space_id}`);
+    revalidatePath(`/host/spaces/${review.space_id}`);
+  }
 
   return { success: true };
 }
@@ -617,6 +704,15 @@ export async function reportHostReviewAction(params: {
   }
 
   const store = getLocalStore();
+  let review = store.getAllReviews().find(r => r.id === reviewId);
+  if (!review) {
+    const providerReviews = await repository.getReviewsByProvider(session.user.id);
+    review = providerReviews.find(r => r.id === reviewId);
+    if (review) {
+      store.addReview(review);
+    }
+  }
+
   const result = store.reportReview(reviewId, reason.trim());
 
   if (!result.success) {

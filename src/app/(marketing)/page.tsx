@@ -1,203 +1,30 @@
 import Link from 'next/link';
-import { Search, MapPin, Calendar, Clock, ShieldCheck, ArrowRight, CheckCircle2, Building, Car, Sparkles, AlertCircle } from 'lucide-react';
-import { repository } from '@/lib/db/supabase-repository';
+import { cookies } from 'next/headers';
+import { ShieldCheck, ArrowRight, CheckCircle2, Building } from 'lucide-react';
+import { locationRepo } from '@/lib/location/location-repository';
+import { HomeDiscoveryClient } from './home-discovery-client';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
 export const fetchCache = 'force-no-store';
 
 export default async function HomePage() {
-  const approvedSpaces = await repository.getApprovedSpaces();
+  const cookieStore = await cookies();
+  const preferredCityId = cookieStore.get('parkbnb_city_id')?.value;
+  const preferredCityName = cookieStore.get('parkbnb_city_name')?.value;
+
+  const { spaces: approvedSpaces, city } = await locationRepo.searchApprovedSpacesStrict({
+    cityId: preferredCityId || undefined,
+    cityName: preferredCityName || undefined,
+    limit: 12,
+  });
 
   return (
     <div className="flex flex-col min-h-screen pb-20 md:pb-0">
-      {/* Hero Section with Destination Search */}
-      <section className="relative bg-gradient-to-b from-primary-soft/40 via-background to-background pt-6 pb-12 sm:pt-12 sm:pb-20 px-4 sm:px-6 lg:px-8 border-b border-border">
-        <div className="max-w-5xl mx-auto text-center space-y-4 sm:space-y-6">
-          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-primary-soft text-primary text-xs font-semibold uppercase tracking-wider">
-            <Sparkles className="w-3.5 h-3.5 text-accent" />
-            <span>Active in 14+ Indian Metro Corridors</span>
-          </div>
-
-          <h1 className="text-3xl sm:text-5xl lg:text-6xl font-extrabold tracking-tight text-foreground leading-[1.15]">
-            Your parking spot, <br className="hidden sm:inline" />
-            <span className="text-primary underline decoration-accent decoration-4 underline-offset-8">before you arrive.</span>
-          </h1>
-
-          <p className="max-w-2xl mx-auto text-sm sm:text-lg text-muted-foreground leading-relaxed">
-            Find and reserve verified parking across Mumbai, Delhi NCR, Bengaluru, Pune, Hyderabad, Chennai, Ahmedabad, and major Indian cities. Guaranteed spot, transparent pricing, zero cruising.
-          </p>
-
-          {/* Search Module */}
-          <div className="max-w-4xl mx-auto mt-6 sm:mt-8 bg-surface p-4 sm:p-5 rounded-card shadow-card border border-border text-left">
-            <form action="/search" method="GET" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-              {/* Destination */}
-              <div className="lg:col-span-2">
-                <label className="block text-xs font-semibold text-foreground mb-1">
-                  City, Corridor or Destination in India
-                </label>
-                <div className="relative">
-                  <MapPin className="w-4 h-4 text-primary absolute left-3 top-3.5" />
-                  <input
-                    type="text"
-                    name="destination"
-                    placeholder="e.g. BKC Mumbai, Cyber City Delhi, Koramangala"
-                    className="w-full pl-9 pr-3 py-2.5 text-sm bg-surface-muted border border-border rounded-control focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary min-h-[44px]"
-                  />
-                </div>
-              </div>
-
-              {/* Date */}
-              <div>
-                <label className="block text-xs font-semibold text-foreground mb-1">
-                  Arrival Date
-                </label>
-                <div className="relative">
-                  <Calendar className="w-4 h-4 text-muted-foreground absolute left-3 top-3.5" />
-                  <input
-                    type="date"
-                    name="start_date"
-                    defaultValue={new Date().toISOString().split('T')[0]}
-                    className="w-full pl-9 pr-3 py-2.5 text-sm bg-surface-muted border border-border rounded-control focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary text-foreground min-h-[44px]"
-                  />
-                </div>
-              </div>
-
-              {/* Time */}
-              <div>
-                <label className="block text-xs font-semibold text-foreground mb-1">
-                  Arrival Time
-                </label>
-                <div className="relative">
-                  <Clock className="w-4 h-4 text-muted-foreground absolute left-3 top-3.5" />
-                  <input
-                    type="time"
-                    name="start_time"
-                    defaultValue="10:00"
-                    className="w-full pl-9 pr-3 py-2.5 text-sm bg-surface-muted border border-border rounded-control focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary text-foreground min-h-[44px]"
-                  />
-                </div>
-              </div>
-
-              {/* Submit CTA */}
-              <div className="flex items-end">
-                <button
-                  type="submit"
-                  className="w-full min-h-[44px] flex items-center justify-center gap-2 bg-primary hover:bg-primary-hover text-white text-sm font-bold rounded-control shadow-sm transition-colors"
-                >
-                  <Search className="w-4 h-4" />
-                  <span>Find Parking</span>
-                </button>
-              </div>
-            </form>
-
-            {/* Quick Metro Hub Chips */}
-            <div className="mt-4 pt-3 border-t border-border/60 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-              <span className="font-semibold text-foreground">Explore Metros:</span>
-              <Link href="/search" className="px-2.5 py-1.5 bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-100 rounded-control transition-colors font-bold flex items-center gap-1 min-h-[36px]">
-                <span>📍 Near Me (GPS)</span>
-              </Link>
-              <Link href="/search?city=Mumbai" className="px-2.5 py-1.5 bg-surface-muted hover:bg-primary-soft hover:text-primary rounded-control transition-colors font-medium min-h-[36px] flex items-center">
-                Mumbai (BKC)
-              </Link>
-              <Link href="/search?city=Delhi+NCR" className="px-2.5 py-1.5 bg-surface-muted hover:bg-primary-soft hover:text-primary rounded-control transition-colors font-medium min-h-[36px] flex items-center">
-                Delhi NCR
-              </Link>
-              <Link href="/search?city=Bengaluru" className="px-2.5 py-1.5 bg-surface-muted hover:bg-primary-soft hover:text-primary rounded-control transition-colors font-medium min-h-[36px] flex items-center">
-                Bengaluru
-              </Link>
-              <Link href="/search?city=Pune" className="px-2.5 py-1.5 bg-surface-muted hover:bg-primary-soft hover:text-primary rounded-control transition-colors font-medium min-h-[36px] flex items-center">
-                Pune
-              </Link>
-              <Link href="/search?city=Hyderabad" className="px-2.5 py-1.5 bg-surface-muted hover:bg-primary-soft hover:text-primary rounded-control transition-colors font-medium min-h-[36px] flex items-center">
-                Hyderabad
-              </Link>
-              <Link href="/search?city=Ahmedabad" className="px-2.5 py-1.5 bg-surface-muted hover:bg-primary-soft hover:text-primary rounded-control transition-colors font-medium min-h-[36px] flex items-center">
-                Ahmedabad
-              </Link>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* Verified Inventory Showcase */}
-      <section className="py-16 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto w-full">
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between mb-8 gap-4">
-          <div>
-            <div className="text-xs font-semibold text-primary uppercase tracking-wider">Live & Verified Spaces</div>
-            <h2 className="text-2xl sm:text-3xl font-bold text-foreground mt-1">Available parking across India</h2>
-            <p className="text-sm text-muted-foreground mt-1">Only verified listings with legal host authority are published.</p>
-          </div>
-          <Link
-            href="/search"
-            className="inline-flex items-center gap-1.5 text-sm font-semibold text-primary hover:text-primary-hover transition-colors"
-          >
-            <span>View all spaces on map</span>
-            <ArrowRight className="w-4 h-4" />
-          </Link>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-          {approvedSpaces.map((space) => (
-            <div
-              key={space.id}
-              className="group bg-surface rounded-card border border-border overflow-hidden hover:shadow-hover transition-all flex flex-col"
-            >
-              {/* Image Preview */}
-              <div className="relative h-48 bg-surface-muted overflow-hidden">
-                {space.photos && space.photos[0] ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    src={space.photos[0].storage_path}
-                    alt={space.title}
-                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                  />
-                ) : (
-                  <div className="w-full h-full flex items-center justify-center text-muted-foreground">
-                    <Car className="w-12 h-12 stroke-[1.5]" />
-                  </div>
-                )}
-                <div className="absolute top-3 left-3 bg-white/90 backdrop-blur px-2.5 py-1 rounded-control text-xs font-bold text-foreground shadow-sm">
-                  ₹{space.hourly_rate} / hr
-                </div>
-                {space.has_ev_charging && (
-                  <div className="absolute top-3 right-3 bg-emerald-600 text-white px-2 py-0.5 rounded-control text-[11px] font-semibold flex items-center gap-1 shadow-sm">
-                    ⚡ EV Charging
-                  </div>
-                )}
-              </div>
-
-              {/* Content */}
-              <div className="p-5 flex-1 flex flex-col justify-between space-y-4">
-                <div>
-                  <div className="text-xs font-medium text-primary flex items-center gap-1 mb-1">
-                    <MapPin className="w-3.5 h-3.5" />
-                    <span>{space.property?.area}, {space.property?.city || 'India'}</span>
-                  </div>
-                  <h3 className="text-base font-bold text-foreground group-hover:text-primary transition-colors line-clamp-1">
-                    {space.title}
-                  </h3>
-                  <p className="text-xs text-muted-foreground mt-1 line-clamp-2">
-                    {space.description}
-                  </p>
-                </div>
-
-                <div className="pt-3 border-t border-border/80 flex items-center justify-between text-xs">
-                  <span className="text-muted-foreground capitalize font-medium">
-                    {space.parking_type} • {space.identifier}
-                  </span>
-                  <Link
-                    href={`/parking/${space.id}`}
-                    className="px-3 py-1.5 bg-primary-soft text-primary font-semibold rounded-control hover:bg-primary hover:text-white transition-colors"
-                  >
-                    Reserve Spot
-                  </Link>
-                </div>
-              </div>
-            </div>
-          ))}
-        </div>
-      </section>
+      <HomeDiscoveryClient
+        initialSpaces={approvedSpaces}
+        initialCityName={city?.name || preferredCityName || null}
+      />
 
       {/* How It Works in 3 Simple Steps */}
       <section className="bg-surface-muted/60 py-16 px-4 sm:px-6 lg:px-8 border-y border-border">

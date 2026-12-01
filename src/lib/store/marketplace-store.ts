@@ -23,7 +23,14 @@ import {
   AvailabilityBlock,
   RefundRecord,
   ReviewResponse,
+  Country,
+  State,
+  City,
+  Locality,
+  WeeklyScheduleRule,
+  AvailabilityAuditLog,
 } from '@/types/database';
+import { evaluateSpaceAvailability } from '@/lib/availability/availability-engine';
 import {
   generateCustomerPublicId,
   generateOwnerPublicId,
@@ -134,8 +141,14 @@ class MarketplaceStore {
   private credentials: Map<string, AuthCredential> = new Map();
   private notifications: Map<string, InAppNotification> = new Map();
   private availabilityBlocks: Map<string, AvailabilityBlock> = new Map();
+  private weeklyScheduleRules: Map<string, WeeklyScheduleRule[]> = new Map();
+  private availabilityAuditLogs: AvailabilityAuditLog[] = [];
   private refundRecords: Map<string, RefundRecord> = new Map();
   private deletionRequests: Map<string, { userId: string; reason: string; requestedAt: string; status: string }> = new Map();
+  private countries: Map<string, Country> = new Map();
+  private states: Map<string, State> = new Map();
+  private cities: Map<string, City> = new Map();
+  private localities: Map<string, Locality> = new Map();
   private settings: PlatformSettings = {
     platformCommissionRate: 0.15,
     gstRate: 0.18,
@@ -203,8 +216,14 @@ class MarketplaceStore {
         otps: Array.from(this.otps.entries()),
         notifications: Array.from(this.notifications.entries()),
         availabilityBlocks: Array.from(this.availabilityBlocks.entries()),
+        weeklyScheduleRules: Array.from(this.weeklyScheduleRules.entries()),
+        availabilityAuditLogs: this.availabilityAuditLogs,
         refundRecords: Array.from(this.refundRecords.entries()),
         deletionRequests: Array.from(this.deletionRequests.entries()),
+        countries: Array.from(this.countries.entries()),
+        states: Array.from(this.states.entries()),
+        cities: Array.from(this.cities.entries()),
+        localities: Array.from(this.localities.entries()),
         ledger: this.ledger,
         reviews: this.reviews,
         tickets: this.tickets,
@@ -309,6 +328,34 @@ class MarketplaceStore {
       if (Array.isArray(data.availabilityBlocks)) {
         for (const [k, v] of data.availabilityBlocks) {
           this.availabilityBlocks.set(k, v);
+        }
+      }
+      if (Array.isArray(data.weeklyScheduleRules)) {
+        for (const [k, v] of data.weeklyScheduleRules) {
+          this.weeklyScheduleRules.set(k, v);
+        }
+      }
+      if (Array.isArray(data.availabilityAuditLogs)) {
+        this.availabilityAuditLogs = data.availabilityAuditLogs;
+      }
+      if (Array.isArray(data.countries)) {
+        for (const [k, v] of data.countries) {
+          this.countries.set(k, v);
+        }
+      }
+      if (Array.isArray(data.states)) {
+        for (const [k, v] of data.states) {
+          this.states.set(k, v);
+        }
+      }
+      if (Array.isArray(data.cities)) {
+        for (const [k, v] of data.cities) {
+          this.cities.set(k, v);
+        }
+      }
+      if (Array.isArray(data.localities)) {
+        for (const [k, v] of data.localities) {
+          this.localities.set(k, v);
         }
       }
       if (Array.isArray(data.refundRecords)) {
@@ -559,6 +606,8 @@ class MarketplaceStore {
         createdAt: new Date().toISOString(),
       });
     }
+
+    this.bootstrapDefaultLocations();
 
     // 2. Pilot Ahmedabad Parking Supply (Verified & Bookable)
     // Only bootstrap mock/pilot inventory in automated unit tests where offline mock assertions require it.
@@ -2275,11 +2324,23 @@ class MarketplaceStore {
   // =============================================================
   // AVAILABILITY & ATOMIC HOLD CONCURRENCY PROTECTION
   // =============================================================
-  public checkAvailability(spaceId: string, startTime: string, endTime: string, excludingCustomerId?: string): boolean {
-    if (this.settings.emergencyMaintenanceMode) {
-      return false;
-    }
+  public checkAvailability(
+    spaceId: string,
+    startTime: string,
+    endTime: string,
+    excludingCustomerId?: string,
+    vehicleType?: VehicleType
+  ): boolean {
+    return this.evaluateAvailability(spaceId, startTime, endTime, excludingCustomerId, vehicleType).available;
+  }
 
+  public evaluateAvailability(
+    spaceId: string,
+    startTime: string,
+    endTime: string,
+    excludingCustomerId?: string,
+    vehicleType?: VehicleType
+  ) {
     // Resolve space by id or public_id
     let space = this.spaces.get(spaceId);
     if (!space) {
@@ -2291,20 +2352,10 @@ class MarketplaceStore {
       }
     }
 
-    if (!space || space.status !== 'approved' || !space.is_active) {
-      return false;
+    if (!space) {
+      return { available: false, reasonCode: 'LISTING_UNPUBLISHED' as const, customerMessage: 'Parking space not found.', timezone: 'Asia/Kolkata' };
     }
 
-    const reqStart = new Date(startTime).getTime();
-    const reqEnd = new Date(endTime).getTime();
-
-    if (isNaN(reqStart) || isNaN(reqEnd) || reqEnd <= reqStart) {
-      return false;
-    }
-
-    const now = Date.now();
-
-    // Helper to get deterministic UUID for cross-layer representation matching
     const toUuid = (val?: string | null): string => {
       if (!val) return '';
       if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val)) {
@@ -2314,7 +2365,6 @@ class MarketplaceStore {
       return `${hash.slice(0, 8)}-${hash.slice(8, 12)}-4${hash.slice(13, 16)}-a${hash.slice(17, 20)}-${hash.slice(20, 32)}`.toLowerCase();
     };
 
-    // Collect all valid identifier representations of this space (caller id, space.id, space_public_id, and UUID hashes)
     const spaceIds = new Set<string>([spaceId, space.id]);
     if (space.space_public_id) spaceIds.add(space.space_public_id);
     const uCaller = toUuid(spaceId);
@@ -2326,7 +2376,7 @@ class MarketplaceStore {
       if (uPub) spaceIds.add(uPub);
     }
 
-    // 1. Check all confirmed, active, and active hold_pending bookings
+    const matchingBookings: Booking[] = [];
     for (const b of this.bookings.values()) {
       const bSpaceUuid = toUuid(b.space_id);
       const isBookingMatch =
@@ -2334,62 +2384,46 @@ class MarketplaceStore {
         (bSpaceUuid && spaceIds.has(bSpaceUuid)) ||
         (b.space?.id && (spaceIds.has(b.space.id) || spaceIds.has(toUuid(b.space.id)))) ||
         (b.space?.space_public_id && spaceIds.has(b.space.space_public_id));
-
-      if (isBookingMatch) {
-        const isConfirmedOrActive = b.status === 'confirmed' || b.status === 'active';
-        const isHoldPendingActive =
-          b.status === 'hold_pending' &&
-          new Date(b.created_at).getTime() + 10 * 60 * 1000 > now;
-
-        if (isConfirmedOrActive || isHoldPendingActive) {
-          // If the customer themselves holds this pending reservation, allow them to complete checkout
-          if (excludingCustomerId && b.customer_id === excludingCustomerId && isHoldPendingActive) {
-            continue;
-          }
-
-          const bStart = new Date(b.start_time).getTime();
-          const bEnd = new Date(b.end_time).getTime();
-          if (reqStart < bEnd && reqEnd > bStart) {
-            return false;
-          }
-        }
-      }
+      if (isBookingMatch) matchingBookings.push(b);
     }
 
-    // 2. Check host maintenance blocks
+    const matchingBlocks: AvailabilityBlock[] = [];
     for (const block of this.availabilityBlocks.values()) {
       const blockSpaceUuid = toUuid(block.space_id);
-      const isBlockMatch = spaceIds.has(block.space_id) || (blockSpaceUuid && spaceIds.has(blockSpaceUuid));
-      if (isBlockMatch) {
-        const bStart = new Date(block.start_time).getTime();
-        const bEnd = new Date(block.end_time).getTime();
-        if (reqStart < bEnd && reqEnd > bStart) {
-          return false;
-        }
+      if (spaceIds.has(block.space_id) || (blockSpaceUuid && spaceIds.has(blockSpaceUuid))) {
+        matchingBlocks.push(block);
       }
     }
 
-    // 3. Check active temporary holds
+    const matchingHolds: BookingHold[] = [];
     for (const h of this.holds.values()) {
       const hSpaceUuid = toUuid(h.space_id);
-      const isHoldMatch = spaceIds.has(h.space_id) || (hSpaceUuid && spaceIds.has(hSpaceUuid));
-      if (isHoldMatch && h.is_active) {
-        if (excludingCustomerId && h.customer_id === excludingCustomerId) {
-          continue;
-        }
-
-        const expiresAt = new Date(h.expires_at).getTime();
-        if (expiresAt > now) {
-          const hStart = new Date(h.start_time).getTime();
-          const hEnd = new Date(h.end_time).getTime();
-          if (reqStart < hEnd && reqEnd > hStart) {
-            return false;
-          }
-        }
+      if (spaceIds.has(h.space_id) || (hSpaceUuid && spaceIds.has(hSpaceUuid))) {
+        matchingHolds.push(h);
       }
     }
 
-    return true;
+    const rules =
+      this.weeklyScheduleRules.get(space.id) ||
+      this.weeklyScheduleRules.get(uSpace) ||
+      [];
+
+    const providerProfile = this.providerProfiles.get(space.provider_id);
+    const ownerVerified = providerProfile ? providerProfile.verification_status !== 'suspended' && providerProfile.verification_status !== 'rejected' : true;
+
+    return evaluateSpaceAvailability({
+      space,
+      startTime,
+      endTime,
+      excludingCustomerId,
+      vehicleType,
+      rules,
+      blocks: matchingBlocks,
+      bookings: matchingBookings,
+      holds: matchingHolds,
+      emergencyMaintenanceMode: this.settings.emergencyMaintenanceMode,
+      ownerVerified,
+    });
   }
 
   public getBookedIntervals(spaceId: string, dateStr?: string): Array<{ startTime: string; endTime: string; status: string }> {
@@ -2519,6 +2553,17 @@ class MarketplaceStore {
     }
 
     return { expiredHolds, expiredBookings, expiredOtps };
+  }
+
+  public getActiveHoldsForSpace(spaceId: string): BookingHold[] {
+    const now = Date.now();
+    const result: BookingHold[] = [];
+    for (const h of this.holds.values()) {
+      if (h.space_id === spaceId && h.is_active && new Date(h.expires_at).getTime() > now) {
+        result.push(h);
+      }
+    }
+    return result;
   }
 
   // =============================================================
@@ -3228,7 +3273,9 @@ class MarketplaceStore {
     startTime: string;
     endTime: string;
     reason: string;
-  }): { success: boolean; block?: AvailabilityBlock; error?: string } {
+    blockType?: 'full_day' | 'time_range' | 'multi_day' | 'recurring_closure';
+    privateNote?: string;
+  }): { success: boolean; block?: AvailabilityBlock; error?: string; conflictRefs?: string[] } {
     const space = this.spaces.get(params.spaceId);
     if (!space) {
       return { success: false, error: 'Parking space not found.' };
@@ -3244,26 +3291,49 @@ class MarketplaceStore {
       return { success: false, error: 'Invalid time range: End time must be after start time.' };
     }
 
+    const conflictRefs: string[] = [];
     for (const b of this.bookings.values()) {
       if (b.space_id === params.spaceId && (b.status === 'confirmed' || b.status === 'active')) {
         const bStart = new Date(b.start_time).getTime();
         const bEnd = new Date(b.end_time).getTime();
         if (reqStart < bEnd && reqEnd > bStart) {
+          conflictRefs.push(b.booking_reference);
+        }
+      }
+    }
+    if (conflictRefs.length > 0) {
+      return {
+        success: false,
+        conflictRefs,
+        error: `Collision detected: Existing confirmed booking (${conflictRefs.join(', ')}) overlaps this block. Contact support or follow the cancellation policy rather than blocking over a confirmed reservation.`,
+      };
+    }
+
+    const now = Date.now();
+    for (const h of this.holds.values()) {
+      if (h.space_id === params.spaceId && h.is_active && new Date(h.expires_at).getTime() > now) {
+        const hStart = new Date(h.start_time).getTime();
+        const hEnd = new Date(h.end_time).getTime();
+        if (reqStart < hEnd && reqEnd > hStart) {
           return {
             success: false,
-            error: 'Collision detected: Active reservation ' + b.booking_reference + ' is already confirmed for this duration.',
+            error: 'A driver is currently completing checkout for this slot (active hold expires in under 10 minutes). Please wait until the hold finishes or expires.',
           };
         }
       }
     }
 
     const block: AvailabilityBlock = {
-      id: 'blk_' + Math.random().toString(36).substring(2, 9),
+      id: crypto.randomUUID(),
       space_id: params.spaceId,
       provider_id: params.providerId,
+      block_type: params.blockType || 'time_range',
       start_time: params.startTime,
       end_time: params.endTime,
       reason: params.reason,
+      private_note: params.privateNote || params.reason,
+      is_active: true,
+      created_by: params.providerId,
       created_at: new Date().toISOString(),
     };
 
@@ -3280,6 +3350,12 @@ class MarketplaceStore {
     return { success: true, block };
   }
 
+  public saveAvailabilityBlockRecord(block: AvailabilityBlock): AvailabilityBlock {
+    this.availabilityBlocks.set(block.id, block);
+    this.saveToDisk();
+    return block;
+  }
+
   public deleteAvailabilityBlock(blockId: string, providerId?: string): boolean {
     const block = this.availabilityBlocks.get(blockId);
     if (!block) return false;
@@ -3292,19 +3368,46 @@ class MarketplaceStore {
     return true;
   }
 
+  public getWeeklyRules(spaceId: string): WeeklyScheduleRule[] {
+    return this.weeklyScheduleRules.get(spaceId) || [];
+  }
+
+  public setWeeklyRules(spaceId: string, rules: WeeklyScheduleRule[]): void {
+    this.weeklyScheduleRules.set(spaceId, rules);
+    this.saveToDisk();
+  }
+
+  public recordAvailabilityAudit(entry: AvailabilityAuditLog): void {
+    this.availabilityAuditLogs.unshift(entry);
+    if (this.availabilityAuditLogs.length > 500) {
+      this.availabilityAuditLogs = this.availabilityAuditLogs.slice(0, 500);
+    }
+    this.saveToDisk();
+  }
+
+  public getAvailabilityAuditLogs(spaceId?: string): AvailabilityAuditLog[] {
+    if (!spaceId) return [...this.availabilityAuditLogs];
+    return this.availabilityAuditLogs.filter((l) => l.space_id === spaceId);
+  }
+
   // =============================================================
   // REVIEWS & MODERATION
   // =============================================================
   public getReviewsByProvider(providerId: string): (Review & { space?: ParkingSpace; customer?: Profile })[] {
     const spaces = this.getSpacesByProvider(providerId);
-    const spaceMap = new Map(spaces.map(s => [s.id, s]));
+    const spaceMap = new Map<string, ParkingSpace>();
+    spaces.forEach(s => {
+      spaceMap.set(s.id, s);
+      if (s.space_public_id) spaceMap.set(s.space_public_id, s);
+    });
     const list: (Review & { space?: ParkingSpace; customer?: Profile })[] = [];
 
     for (const r of this.reviews) {
-      if (spaceMap.has(r.space_id)) {
+      const matchedSpace = spaceMap.get(r.space_id) || Array.from(this.spaces.values()).find(s => s.provider_id === providerId && (s.id === r.space_id || s.space_public_id === r.space_id));
+      if (matchedSpace) {
         list.push({
           ...r,
-          space: spaceMap.get(r.space_id),
+          space: matchedSpace,
           customer: this.profiles.get(r.customer_id),
         });
       }
@@ -3321,9 +3424,16 @@ class MarketplaceStore {
     if (!review) {
       return { success: false, error: 'Review not found.' };
     }
-    const space = this.spaces.get(review.space_id);
+    let space = this.spaces.get(review.space_id);
+    if (!space) {
+      space = Array.from(this.spaces.values()).find(s => s.id === review.space_id || s.space_public_id === review.space_id);
+    }
     if (!space || space.provider_id !== providerId) {
-      return { success: false, error: 'Unauthorized: You are not the owner of this reviewed parking space.' };
+      if ((review as any).space && (review as any).space.provider_id === providerId) {
+        space = (review as any).space;
+      } else {
+        return { success: false, error: 'Unauthorized: You are not the owner of this reviewed parking space.' };
+      }
     }
 
     const response: ReviewResponse = {
@@ -3340,7 +3450,7 @@ class MarketplaceStore {
     this.createNotification({
       user_id: review.customer_id,
       title: 'Parking Owner Replied to Your Review',
-      message: 'The host of ' + space.title + ' replied: "' + (responseText.slice(0, 80) + (responseText.length > 80 ? '...' : '')) + '"',
+      message: 'The host of ' + (space?.title || 'Parking Space') + ' replied: "' + (responseText.slice(0, 80) + (responseText.length > 80 ? '...' : '')) + '"',
       type: 'booking',
       link: '/account/bookings/' + review.booking_id,
     });
@@ -3451,6 +3561,174 @@ class MarketplaceStore {
       openDisputes,
       maintenanceMode: this.settings.emergencyMaintenanceMode,
     };
+  }
+
+  // -------------------------------------------------------------
+  // LOCATION & GEOGRAPHIC HIERARCHY MANAGEMENT (LOCAL/OFFLINE STORE)
+  // -------------------------------------------------------------
+  private bootstrapDefaultLocations() {
+    const now = new Date().toISOString();
+    const indiaId = '11111111-1111-4111-a111-000000000001';
+    if (!this.countries.has(indiaId)) {
+      this.countries.set(indiaId, {
+        id: indiaId,
+        name: 'India',
+        iso_code: 'IND',
+        currency: 'INR',
+        phone_code: '+91',
+        is_active: true,
+        created_at: now,
+        updated_at: now,
+      });
+    }
+
+    const defaultStates = [
+      { id: '22222222-2222-4222-a222-000000000001', name: 'Gujarat', code: 'GJ' },
+      { id: '22222222-2222-4222-a222-000000000002', name: 'Maharashtra', code: 'MH' },
+      { id: '22222222-2222-4222-a222-000000000003', name: 'Delhi', code: 'DL' },
+      { id: '22222222-2222-4222-a222-000000000004', name: 'Karnataka', code: 'KA' },
+      { id: '22222222-2222-4222-a222-000000000005', name: 'Telangana', code: 'TS' },
+      { id: '22222222-2222-4222-a222-000000000006', name: 'Tamil Nadu', code: 'TN' },
+      { id: '22222222-2222-4222-a222-000000000007', name: 'West Bengal', code: 'WB' },
+      { id: '22222222-2222-4222-a222-000000000008', name: 'Rajasthan', code: 'RJ' },
+      { id: '22222222-2222-4222-a222-000000000009', name: 'Uttar Pradesh', code: 'UP' },
+      { id: '22222222-2222-4222-a222-000000000010', name: 'Madhya Pradesh', code: 'MP' },
+    ];
+    for (const s of defaultStates) {
+      if (!this.states.has(s.id)) {
+        this.states.set(s.id, {
+          id: s.id,
+          country_id: indiaId,
+          name: s.name,
+          code: s.code,
+          is_active: true,
+          created_at: now,
+          updated_at: now,
+        });
+      }
+    }
+
+    const defaultCities = [
+      { id: 'b03bd0a4-87e6-47ed-93e4-022fd13ee226', state_id: '22222222-2222-4222-a222-000000000001', name: 'Ahmedabad', code: 'AMD', lat: 23.0225, lng: 72.5714 },
+      { id: '8cd2dfe5-c167-471b-9b19-ebb64f63262e', state_id: '22222222-2222-4222-a222-000000000001', name: 'Surat', code: 'STV', lat: 21.1702, lng: 72.8311 },
+      { id: '33333333-3333-4333-a333-000000000003', state_id: '22222222-2222-4222-a222-000000000001', name: 'Vadodara', code: 'BDQ', lat: 22.3072, lng: 73.1812 },
+      { id: '33333333-3333-4333-a333-000000000004', state_id: '22222222-2222-4222-a222-000000000001', name: 'Rajkot', code: 'RAJ', lat: 22.3039, lng: 70.8022 },
+      { id: '33333333-3333-4333-a333-000000000005', state_id: '22222222-2222-4222-a222-000000000002', name: 'Mumbai', code: 'BOM', lat: 19.0760, lng: 72.8777 },
+      { id: '33333333-3333-4333-a333-000000000006', state_id: '22222222-2222-4222-a222-000000000002', name: 'Pune', code: 'PNQ', lat: 18.5204, lng: 73.8567 },
+      { id: '33333333-3333-4333-a333-000000000007', state_id: '22222222-2222-4222-a222-000000000003', name: 'Delhi NCR', code: 'DEL', lat: 28.6139, lng: 77.2090 },
+      { id: '33333333-3333-4333-a333-000000000008', state_id: '22222222-2222-4222-a222-000000000004', name: 'Bengaluru', code: 'BLR', lat: 12.9716, lng: 77.5946 },
+      { id: '33333333-3333-4333-a333-000000000009', state_id: '22222222-2222-4222-a222-000000000005', name: 'Hyderabad', code: 'HYD', lat: 17.3850, lng: 78.4867 },
+    ];
+    for (const c of defaultCities) {
+      if (!this.cities.has(c.id)) {
+        this.cities.set(c.id, {
+          id: c.id,
+          state_id: c.state_id,
+          country_id: indiaId,
+          name: c.name,
+          code: c.code,
+          latitude: c.lat,
+          longitude: c.lng,
+          is_active: true,
+          created_at: now,
+          updated_at: now,
+        });
+      }
+    }
+
+    const defaultLocalities = [
+      { id: '44444444-4444-4444-a444-000000000001', city_id: 'b03bd0a4-87e6-47ed-93e4-022fd13ee226', name: 'Bodakdev', postal_code: '380054', lat: 23.0338, lng: 72.5150 },
+      { id: '44444444-4444-4444-a444-000000000002', city_id: 'b03bd0a4-87e6-47ed-93e4-022fd13ee226', name: 'Vastrapur', postal_code: '380015', lat: 23.0304, lng: 72.5298 },
+      { id: '44444444-4444-4444-a444-000000000003', city_id: 'b03bd0a4-87e6-47ed-93e4-022fd13ee226', name: 'Satellite', postal_code: '380015', lat: 23.0270, lng: 72.5120 },
+      { id: '44444444-4444-4444-a444-000000000004', city_id: 'b03bd0a4-87e6-47ed-93e4-022fd13ee226', name: 'Prahlad Nagar', postal_code: '380015', lat: 23.0124, lng: 72.5085 },
+      { id: '44444444-4444-4444-a444-000000000005', city_id: 'b03bd0a4-87e6-47ed-93e4-022fd13ee226', name: 'SG Highway', postal_code: '380054', lat: 23.0504, lng: 72.5085 },
+      { id: '44444444-4444-4444-a444-000000000006', city_id: '8cd2dfe5-c167-471b-9b19-ebb64f63262e', name: 'Vesu', postal_code: '395007', lat: 21.1418, lng: 72.7709 },
+      { id: '44444444-4444-4444-a444-000000000007', city_id: '8cd2dfe5-c167-471b-9b19-ebb64f63262e', name: 'Adajan', postal_code: '395009', lat: 21.1926, lng: 72.7997 },
+      { id: '44444444-4444-4444-a444-000000000008', city_id: '8cd2dfe5-c167-471b-9b19-ebb64f63262e', name: 'Piplod', postal_code: '395007', lat: 21.1558, lng: 72.7749 },
+      { id: '44444444-4444-4444-a444-000000000009', city_id: '33333333-3333-4333-a333-000000000005', name: 'Bandra Kurla Complex (BKC)', postal_code: '400051', lat: 19.0657, lng: 72.8687 },
+      { id: '44444444-4444-4444-a444-000000000010', city_id: '33333333-3333-4333-a333-000000000008', name: 'Koramangala', postal_code: '560034', lat: 12.9352, lng: 77.6245 },
+    ];
+    for (const l of defaultLocalities) {
+      if (!this.localities.has(l.id)) {
+        this.localities.set(l.id, {
+          id: l.id,
+          city_id: l.city_id,
+          name: l.name,
+          postal_code: l.postal_code,
+          latitude: l.lat,
+          longitude: l.lng,
+          is_active: true,
+          created_at: now,
+          updated_at: now,
+        });
+      }
+    }
+  }
+
+  public getCountries(): Country[] {
+    return Array.from(this.countries.values());
+  }
+
+  public getStates(countryId?: string): State[] {
+    const all = Array.from(this.states.values());
+    const filtered = countryId ? all.filter(s => s.country_id === countryId) : all;
+    return filtered.map(s => ({ ...s, country: this.countries.get(s.country_id) }));
+  }
+
+  public saveState(state: State): State {
+    this.states.set(state.id, state);
+    this.saveToDisk();
+    return state;
+  }
+
+  public getCities(stateId?: string): City[] {
+    const all = Array.from(this.cities.values());
+    const filtered = stateId ? all.filter(c => c.state_id === stateId) : all;
+    return filtered.map(c => ({
+      ...c,
+      state: this.states.get(c.state_id),
+      country: this.countries.get(c.country_id),
+    }));
+  }
+
+  public getCityById(id: string): City | undefined {
+    const c = this.cities.get(id);
+    if (!c) return undefined;
+    return {
+      ...c,
+      state: this.states.get(c.state_id),
+      country: this.countries.get(c.country_id),
+    };
+  }
+
+  public saveCity(city: City): City {
+    this.cities.set(city.id, city);
+    this.saveToDisk();
+    return city;
+  }
+
+  public deleteCityById(cityId: string): boolean {
+    const deleted = this.cities.delete(cityId);
+    if (deleted) this.saveToDisk();
+    return deleted;
+  }
+
+  public getLocalities(cityId?: string): Locality[] {
+    const all = Array.from(this.localities.values());
+    const filtered = cityId ? all.filter(l => l.city_id === cityId) : all;
+    return filtered.map(l => ({ ...l, city: this.getCityById(l.city_id) }));
+  }
+
+  public saveLocality(loc: Locality): Locality {
+    this.localities.set(loc.id, loc);
+    this.saveToDisk();
+    return loc;
+  }
+
+  public deleteLocalityById(localityId: string): boolean {
+    const deleted = this.localities.delete(localityId);
+    if (deleted) this.saveToDisk();
+    return deleted;
   }
 }
 

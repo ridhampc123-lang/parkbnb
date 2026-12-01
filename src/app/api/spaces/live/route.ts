@@ -1,17 +1,27 @@
 import { NextResponse } from 'next/server';
-import { repository } from '@/lib/db/supabase-repository';
+import { locationRepo } from '@/lib/location/location-repository';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
 export const fetchCache = 'force-no-store';
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
-    const spaces = await repository.getApprovedSpaces();
+    const { searchParams } = new URL(request.url);
+    const cityId = searchParams.get('cityId') || undefined;
+    const cityName = searchParams.get('cityName') || searchParams.get('city') || undefined;
+
+    const { spaces, total, city } = await locationRepo.searchApprovedSpacesStrict({
+      cityId: cityId && cityId !== 'all' ? cityId : undefined,
+      cityName: cityName && cityName !== 'all' ? cityName : undefined,
+      limit: 100,
+    });
+
     return NextResponse.json(
       {
         success: true,
-        count: spaces.length,
+        city: city || null,
+        count: total,
         spaces,
         timestamp: new Date().toISOString(),
       },

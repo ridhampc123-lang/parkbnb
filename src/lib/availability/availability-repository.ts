@@ -1,0 +1,910 @@
+import crypto from 'crypto';
+import { getSupabaseServiceRoleClient } from '@/lib/supabase/service-role';
+import { getSupabaseServerClient } from '@/lib/supabase/server';
+import { getSupabaseConfigStatus } from '@/lib/supabase/config';
+import { getLocalStore } from '@/lib/store/marketplace-store';
+import { ensureValidUuid, repository } from '@/lib/db/supabase-repository';
+import {
+  ParkingSpace,
+  WeeklyScheduleRule,
+  AvailabilityBlock,
+  AvailabilityAuditLog,
+  Booking,
+  BookingHold,
+  VehicleType,
+} from '@/types/database';
+import {
+  evaluateSpaceAvailability,
+  AvailabilityEvaluationResult,
+} from './availability-engine';
+import { DEFAULT_PARKING_TIMEZONE } from './timezone';
+
+function isSchemaFallbackError(err: any): boolean {
+  if (!err) return false;
+  const msg = String(err.message || '');
+  return (
+    err.code === 'PGRST204' ||
+    err.code === 'PGRST205' ||
+    err.code === '42P01' ||
+    msg.includes('Could not find the table') ||
+    msg.includes('column')
+  );
+}
+
+/**
+ * Per-space async mutex to serialize concurrent reservation/hold/block mutations in Node.js,
+ * complementing PostgreSQL's row-level locks and GiST exclusion constraints.
+ */
+const spaceLockQueues = new Map<string, Promise<unknown>>();
+
+export async function withSpaceConcurrencyLock<T>(
+  spaceId: string,
+  task: () => Promise<T>
+): Promise<T> {
+  const lockKey = ensureValidUuid(spaceId);
+  const previous = spaceLockQueues.get(lockKey) || Promise.resolve();
+  let release!: () => void;
+  const current = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  spaceLockQueues.set(lockKey, previous.then(() => current));
+
+  await previous;
+  try {
+    return await task();
+  } finally {
+    release();
+    if (spaceLockQueues.get(lockKey) === current) {
+      spaceLockQueues.delete(lockKey);
+    }
+  }
+}
+
+export class AvailabilityRepository {
+  private static instance: AvailabilityRepository | null = null;
+
+  public static getInstance(): AvailabilityRepository {
+    if (!AvailabilityRepository.instance) {
+      AvailabilityRepository.instance = new AvailabilityRepository();
+    }
+    return AvailabilityRepository.instance;
+  }
+
+  private async getClient() {
+    return getSupabaseServiceRoleClient() || (await getSupabaseServerClient());
+  }
+
+  private isLivePostgres(): boolean {
+    const isTest = process.env.NODE_ENV === 'test' || !getSupabaseConfigStatus().isConfigured;
+    return !isTest;
+  }
+
+  // -------------------------------------------------------------
+  // 1. FETCH RULES, BLOCKS, HOLDS, BOOKINGS & AUDIT LOGS
+  // -------------------------------------------------------------
+  async getWeeklyRules(spaceId: string): Promise<WeeklyScheduleRule[]> {
+    const validId = ensureValidUuid(spaceId);
+    const supabase = await this.getClient();
+
+    if (supabase && this.isLivePostgres()) {
+      try {
+        const { data, error } = await supabase
+          .from('availability_rules')
+          .select('*')
+          .eq('space_id', validId)
+          .order('day_of_week', { ascending: true });
+
+        if (!error && data) {
+          const rules = data.map((r: any) => ({
+            id: r.id,
+            space_id: r.space_id,
+            day_of_week: Number(r.day_of_week),
+            start_time: String(r.start_time).slice(0, 5),
+            end_time: String(r.end_time).slice(0, 5),
+            is_enabled: r.is_enabled !== false,
+            is_recurring: r.is_recurring !== false,
+            updated_at: r.updated_at,
+          })) as WeeklyScheduleRule[];
+          getLocalStore().setWeeklyRules(spaceId, rules);
+          return rules;
+        }
+      } catch (e) {
+        console.warn('[AvailabilityRepo] getWeeklyRules notice:', e);
+      }
+    }
+
+    return getLocalStore().getWeeklyRules(spaceId);
+  }
+
+  async getSpaceBlocks(spaceId: string): Promise<AvailabilityBlock[]> {
+    const validId = ensureValidUuid(spaceId);
+    const supabase = await this.getClient();
+
+    if (supabase && this.isLivePostgres()) {
+      try {
+        const { data, error } = await supabase
+          .from('provider_blocks')
+          .select('*')
+          .eq('space_id', validId)
+          .order('start_time', { ascending: true });
+
+        if (!error && data) {
+          const space = await repository.getSpaceById(spaceId);
+          return (data as any[])
+            .filter((b) => b.is_active !== false)
+            .map((b) => ({
+              id: b.id,
+              space_id: b.space_id,
+              provider_id: b.created_by || space?.provider_id || '',
+              block_type: b.block_type || 'time_range',
+              start_time: b.start_time,
+              end_time: b.end_time,
+              reason: b.reason || 'Owner unavailable',
+              private_note: b.private_note || b.reason || null,
+              is_active: b.is_active !== false,
+              created_by: b.created_by,
+              created_at: b.created_at,
+              updated_at: b.updated_at,
+            }));
+        }
+      } catch (e) {
+        console.warn('[AvailabilityRepo] getSpaceBlocks notice:', e);
+      }
+    }
+
+    return getLocalStore().getAvailabilityBlocks(spaceId).filter((b) => b.is_active !== false);
+  }
+
+  async getProviderBlocks(providerId: string): Promise<AvailabilityBlock[]> {
+    const validProviderId = ensureValidUuid(providerId);
+    const supabase = await this.getClient();
+
+    if (supabase && this.isLivePostgres()) {
+      try {
+        const { data: spaces } = await supabase
+          .from('parking_spaces')
+          .select('id, provider_id')
+          .eq('provider_id', validProviderId);
+
+        const spaceIds = (spaces || []).map((s: any) => s.id);
+        if (spaceIds.length > 0) {
+          const { data: blocksData, error } = await supabase
+            .from('provider_blocks')
+            .select('*')
+            .in('space_id', spaceIds)
+            .order('start_time', { ascending: true });
+
+          if (!error && blocksData) {
+            return (blocksData as any[])
+              .filter((b) => b.is_active !== false)
+              .map((b) => ({
+                id: b.id,
+                space_id: b.space_id,
+                provider_id: providerId,
+                block_type: b.block_type || 'time_range',
+                start_time: b.start_time,
+                end_time: b.end_time,
+                reason: b.reason || 'Owner unavailable',
+                private_note: b.private_note || b.reason || null,
+                is_active: b.is_active !== false,
+                created_by: b.created_by,
+                created_at: b.created_at,
+              }));
+          }
+        }
+      } catch (e) {
+        console.warn('[AvailabilityRepo] getProviderBlocks notice:', e);
+      }
+    }
+
+    return getLocalStore().getAvailabilityBlocksByProvider(providerId).filter((b) => b.is_active !== false);
+  }
+
+  async getSpaceAuditLogs(spaceId?: string): Promise<AvailabilityAuditLog[]> {
+    const supabase = await this.getClient();
+    if (supabase && this.isLivePostgres()) {
+      try {
+        let query = supabase
+          .from('availability_audit_logs')
+          .select('*')
+          .order('created_at', { ascending: false })
+          .limit(100);
+        if (spaceId) {
+          query = query.eq('space_id', ensureValidUuid(spaceId));
+        }
+        const { data, error } = await query;
+        if (!error && data) {
+          return data as AvailabilityAuditLog[];
+        }
+      } catch {
+        // Fallback to local store if table isn't migrated yet
+      }
+    }
+    return getLocalStore().getAvailabilityAuditLogs(spaceId);
+  }
+
+  async recordAvailabilityAudit(entry: Omit<AvailabilityAuditLog, 'id' | 'created_at'>): Promise<void> {
+    const record: AvailabilityAuditLog = {
+      id: crypto.randomUUID(),
+      created_at: new Date().toISOString(),
+      ...entry,
+    };
+
+    getLocalStore().recordAvailabilityAudit(record);
+
+    const supabase = await this.getClient();
+    if (supabase && this.isLivePostgres()) {
+      try {
+        await supabase.from('availability_audit_logs').insert({
+          id: record.id,
+          space_id: ensureValidUuid(record.space_id),
+          actor_id: record.actor_id ? ensureValidUuid(record.actor_id) : null,
+          actor_role: record.actor_role,
+          action_type: record.action_type,
+          previous_state: record.previous_state || null,
+          new_state: record.new_state || null,
+          reason: record.reason || null,
+          reference_id: record.reference_id || null,
+        });
+      } catch {
+        // Non-blocking if DDL not applied yet; also write to general audit_logs
+      }
+    }
+
+    await repository.recordAuditLog({
+      operator_email: `${entry.actor_role}:${entry.actor_id || 'system'}`,
+      action: entry.action_type,
+      category: 'space',
+      target_id: entry.space_id,
+      details: entry.reason || `Availability action ${entry.action_type} on space ${entry.space_id}`,
+    });
+  }
+
+  // -------------------------------------------------------------
+  // 2. CENTRAL AUTHORITATIVE AVAILABILITY ENGINE
+  // -------------------------------------------------------------
+  async evaluateSpace(
+    spaceId: string,
+    startTime: string,
+    endTime: string,
+    options?: {
+      excludingCustomerId?: string;
+      vehicleType?: VehicleType;
+      enforceLeadTime?: boolean;
+    }
+  ): Promise<AvailabilityEvaluationResult> {
+    const store = getLocalStore();
+    const space = (await repository.getSpaceById(spaceId)) || store.getSpaceById(spaceId);
+
+    if (!space) {
+      return {
+        available: false,
+        reasonCode: 'LISTING_UNPUBLISHED',
+        customerMessage: 'Parking space not found.',
+        timezone: DEFAULT_PARKING_TIMEZONE,
+      };
+    }
+
+    const validSpaceId = ensureValidUuid(space.id);
+    const supabase = await this.getClient();
+
+    let rules: WeeklyScheduleRule[] = store.getWeeklyRules(space.id);
+    let blocks: AvailabilityBlock[] = store.getAvailabilityBlocks(space.id);
+    let bookings: Booking[] = [];
+    let holds: BookingHold[] = [];
+    let ownerVerified = true;
+
+    if (supabase && this.isLivePostgres()) {
+      try {
+        const [rulesRes, blocksRes, bookingsRes, holdsRes, provRes] = await Promise.all([
+          supabase.from('availability_rules').select('*').eq('space_id', validSpaceId),
+          supabase.from('provider_blocks').select('*').eq('space_id', validSpaceId),
+          supabase
+            .from('bookings')
+            .select('*')
+            .eq('space_id', validSpaceId)
+            .in('status', ['confirmed', 'active', 'hold_pending']),
+          supabase
+            .from('booking_holds')
+            .select('*')
+            .eq('space_id', validSpaceId)
+            .eq('is_active', true),
+          supabase
+            .from('provider_profiles')
+            .select('verification_status')
+            .eq('id', ensureValidUuid(space.provider_id))
+            .maybeSingle(),
+        ]);
+
+        if (!rulesRes.error && rulesRes.data) {
+          rules = rulesRes.data.map((r: any) => ({
+            id: r.id,
+            space_id: r.space_id,
+            day_of_week: Number(r.day_of_week),
+            start_time: String(r.start_time).slice(0, 5),
+            end_time: String(r.end_time).slice(0, 5),
+            is_enabled: r.is_enabled !== false,
+            is_recurring: r.is_recurring !== false,
+          }));
+        }
+
+        if (!blocksRes.error && blocksRes.data) {
+          blocks = (blocksRes.data as any[])
+            .filter((b) => b.is_active !== false)
+            .map((b) => ({
+              id: b.id,
+              space_id: b.space_id,
+              provider_id: space.provider_id,
+              block_type: b.block_type || 'time_range',
+              start_time: b.start_time,
+              end_time: b.end_time,
+              reason: b.reason || 'Unavailable',
+              private_note: b.private_note || null,
+              is_active: b.is_active !== false,
+              created_at: b.created_at,
+            }));
+        }
+
+        if (!bookingsRes.error && bookingsRes.data) {
+          bookings = bookingsRes.data as Booking[];
+        }
+        if (!holdsRes.error && holdsRes.data) {
+          holds = holdsRes.data as BookingHold[];
+        }
+        if (!provRes.error && provRes.data) {
+          ownerVerified =
+            provRes.data.verification_status !== 'suspended' &&
+            provRes.data.verification_status !== 'rejected';
+        }
+      } catch (e) {
+        console.warn('[AvailabilityRepo] evaluateSpace DB lookup warning:', e);
+      }
+    } else {
+      // Offline / unit test mode: read from store
+      bookings = store.getAllBookings().filter((b) => b.space_id === space.id || b.space_id === spaceId);
+      // Holds checked cleanly inside store fallback if any
+      const prov = store.getProviderProfile(space.provider_id);
+      if (prov) {
+        ownerVerified = prov.verification_status !== 'suspended' && prov.verification_status !== 'rejected';
+      }
+      // Also run store hold & booking check via store.evaluateAvailability when in test mode
+      return store.evaluateAvailability(
+        spaceId,
+        startTime,
+        endTime,
+        options?.excludingCustomerId,
+        options?.vehicleType
+      );
+    }
+
+    const platformSettings = store.getPlatformSettings();
+
+    return evaluateSpaceAvailability({
+      space,
+      startTime,
+      endTime,
+      excludingCustomerId: options?.excludingCustomerId,
+      vehicleType: options?.vehicleType,
+      rules,
+      blocks,
+      bookings,
+      holds,
+      emergencyMaintenanceMode: platformSettings.emergencyMaintenanceMode,
+      ownerVerified,
+      enforceLeadTime: options?.enforceLeadTime,
+    });
+  }
+
+  /**
+   * Authoritative batch availability check for customer search results.
+   */
+  async evaluateBatchSpaces(
+    spaceIds: string[],
+    startTime: string,
+    endTime: string,
+    vehicleType?: VehicleType
+  ): Promise<Record<string, { available: boolean; reasonCode?: string; message?: string }>> {
+    const result: Record<string, { available: boolean; reasonCode?: string; message?: string }> = {};
+    await Promise.all(
+      spaceIds.map(async (id) => {
+        const evalRes = await this.evaluateSpace(id, startTime, endTime, { vehicleType });
+        result[id] = {
+          available: evalRes.available,
+          reasonCode: evalRes.reasonCode,
+          message: evalRes.customerMessage,
+        };
+      })
+    );
+    return result;
+  }
+
+  // -------------------------------------------------------------
+  // 3. OWNER QUICK OPEN / CLOSE CONTROL
+  // -------------------------------------------------------------
+  async setListingAvailabilityStatus(params: {
+    spaceId: string;
+    actorId: string;
+    actorRole: string;
+    availabilityStatus: 'open' | 'closed';
+    reason?: string;
+    isAdminOverride?: boolean;
+  }): Promise<{
+    success: boolean;
+    space?: ParkingSpace;
+    upcomingConfirmedCount?: number;
+    error?: string;
+  }> {
+    return withSpaceConcurrencyLock(params.spaceId, async () => {
+      const store = getLocalStore();
+      const space = (await repository.getSpaceById(params.spaceId)) || store.getSpaceById(params.spaceId);
+      if (!space) {
+        return { success: false, error: 'Parking space not found.' };
+      }
+
+      const isAdmin = params.actorRole === 'admin' || params.actorRole === 'super_admin' || params.actorRole === 'operations_manager';
+      if (!isAdmin && space.provider_id !== params.actorId) {
+        return { success: false, error: 'Unauthorized: You do not own this parking space.' };
+      }
+
+      if (!isAdmin && space.admin_availability_override === 'force_closed' && params.availabilityStatus === 'open') {
+        return {
+          success: false,
+          error: 'This listing has an administrative restriction placed on availability. Please contact ParkBnB Operations Support.',
+        };
+      }
+
+      const previousStatus = space.availability_status || 'open';
+      const nowIso = new Date().toISOString();
+
+      const updates: Partial<ParkingSpace> = {
+        availability_status: params.availabilityStatus,
+        availability_updated_at: nowIso,
+        availability_updated_by: params.actorId,
+      };
+      if (params.isAdminOverride) {
+        updates.admin_availability_override = params.availabilityStatus === 'closed' ? 'force_closed' : null;
+      }
+
+      // Check existing upcoming confirmed/active bookings (NEVER cancel them!)
+      const providerBookings = await repository.getBookingsByProvider(space.provider_id);
+      const nowMs = Date.now();
+      const upcomingConfirmed = providerBookings.filter(
+        (b) =>
+          b.space_id === space.id &&
+          (b.status === 'confirmed' || b.status === 'active') &&
+          new Date(b.end_time).getTime() > nowMs
+      );
+
+      try {
+        await repository.updateParkingSpace(space.id, updates);
+      } catch (err: any) {
+        // Retry cleanly if migration SQL columns aren't added yet
+        if (isSchemaFallbackError(err)) {
+          store.updateSpace(space.id, updates);
+        } else {
+          return { success: false, error: err?.message || 'Failed to update listing availability status.' };
+        }
+      }
+
+      const updatedSpace = store.updateSpace(space.id, updates) || { ...space, ...updates };
+
+      await this.recordAvailabilityAudit({
+        space_id: space.id,
+        actor_id: params.actorId,
+        actor_role: params.actorRole,
+        action_type:
+          params.availabilityStatus === 'closed'
+            ? params.isAdminOverride
+              ? 'ADMIN_FORCE_CLOSED'
+              : 'OWNER_CLOSED_LISTING'
+            : params.isAdminOverride
+              ? 'ADMIN_RESTRICTION_CLEARED'
+              : 'OWNER_OPENED_LISTING',
+        previous_state: { availability_status: previousStatus },
+        new_state: { availability_status: params.availabilityStatus },
+        reason: params.reason || null,
+      });
+
+      return {
+        success: true,
+        space: updatedSpace,
+        upcomingConfirmedCount: upcomingConfirmed.length,
+      };
+    });
+  }
+
+  // -------------------------------------------------------------
+  // 4. WEEKLY RECURRING SCHEDULE MANAGEMENT
+  // -------------------------------------------------------------
+  async saveWeeklySchedule(params: {
+    spaceId: string;
+    actorId: string;
+    actorRole: string;
+    scheduleMode: 'every_day' | 'custom_weekly';
+    timezone?: string;
+    rules: Array<{
+      day_of_week: number;
+      start_time: string;
+      end_time: string;
+      is_enabled: boolean;
+    }>;
+  }): Promise<{
+    success: boolean;
+    rules?: WeeklyScheduleRule[];
+    upcomingConfirmedCount?: number;
+    error?: string;
+  }> {
+    return withSpaceConcurrencyLock(params.spaceId, async () => {
+      const store = getLocalStore();
+      const space = (await repository.getSpaceById(params.spaceId)) || store.getSpaceById(params.spaceId);
+      if (!space) return { success: false, error: 'Parking space not found.' };
+
+      const isAdmin = params.actorRole === 'admin' || params.actorRole === 'super_admin' || params.actorRole === 'operations_manager';
+      if (!isAdmin && space.provider_id !== params.actorId) {
+        return { success: false, error: 'Unauthorized: You do not own this parking space.' };
+      }
+
+      // Validate rules
+      for (const r of params.rules) {
+        if (r.day_of_week < 0 || r.day_of_week > 6) {
+          return { success: false, error: 'Invalid weekday index.' };
+        }
+        if (r.is_enabled && r.start_time >= r.end_time) {
+          return { success: false, error: `Invalid hours on weekday ${r.day_of_week}: Closing time must be after opening time.` };
+        }
+      }
+
+      const timezone = params.timezone || space.availability_timezone || DEFAULT_PARKING_TIMEZONE;
+      const nowIso = new Date().toISOString();
+
+      const normalizedRules: WeeklyScheduleRule[] = params.rules.map((r) => ({
+        id: crypto.randomUUID(),
+        space_id: space.id,
+        day_of_week: r.day_of_week,
+        start_time: r.start_time,
+        end_time: r.end_time,
+        is_enabled: r.is_enabled,
+        is_recurring: true,
+        updated_at: nowIso,
+      }));
+
+      const supabase = await this.getClient();
+      if (supabase && this.isLivePostgres()) {
+        const validSpaceId = ensureValidUuid(space.id);
+        try {
+          await supabase
+            .from('parking_spaces')
+            .update({
+              availability_schedule_mode: params.scheduleMode,
+              availability_timezone: timezone,
+              availability_updated_at: nowIso,
+              availability_updated_by: ensureValidUuid(params.actorId),
+            })
+            .eq('id', validSpaceId);
+
+          await supabase.from('availability_rules').delete().eq('space_id', validSpaceId);
+
+          if (normalizedRules.length > 0) {
+            const insertPayload = normalizedRules.map((r) => ({
+              id: r.id,
+              space_id: validSpaceId,
+              day_of_week: r.day_of_week,
+              start_time: r.start_time,
+              end_time: r.end_time,
+              is_enabled: r.is_enabled,
+              is_recurring: true,
+            }));
+            let { error: insErr } = await supabase.from('availability_rules').insert(insertPayload);
+            if (insErr && isSchemaFallbackError(insErr)) {
+              // Retry without optional is_enabled column if legacy schema
+              const legacyPayload = normalizedRules
+                .filter((r) => r.is_enabled)
+                .map((r) => ({
+                  id: r.id,
+                  space_id: validSpaceId,
+                  day_of_week: r.day_of_week,
+                  start_time: r.start_time,
+                  end_time: r.end_time,
+                  is_recurring: true,
+                }));
+              if (legacyPayload.length > 0) {
+                await supabase.from('availability_rules').insert(legacyPayload);
+              }
+            }
+          }
+        } catch (e) {
+          console.warn('[AvailabilityRepo] saveWeeklySchedule DB notice:', e);
+        }
+      }
+
+      store.updateSpace(space.id, {
+        availability_schedule_mode: params.scheduleMode,
+        availability_timezone: timezone,
+        availability_updated_at: nowIso,
+      });
+      store.setWeeklyRules(space.id, normalizedRules);
+
+      const providerBookings = await repository.getBookingsByProvider(space.provider_id);
+      const upcomingConfirmed = providerBookings.filter(
+        (b) =>
+          b.space_id === space.id &&
+          (b.status === 'confirmed' || b.status === 'active') &&
+          new Date(b.end_time).getTime() > Date.now()
+      );
+
+      await this.recordAvailabilityAudit({
+        space_id: space.id,
+        actor_id: params.actorId,
+        actor_role: params.actorRole,
+        action_type: 'WEEKLY_SCHEDULE_UPDATED',
+        previous_state: { mode: space.availability_schedule_mode || 'every_day' },
+        new_state: { mode: params.scheduleMode, timezone, activeRulesCount: normalizedRules.filter((r) => r.is_enabled).length },
+        reason: `Schedule mode set to ${params.scheduleMode} (${timezone}).`,
+      });
+
+      return {
+        success: true,
+        rules: normalizedRules,
+        upcomingConfirmedCount: upcomingConfirmed.length,
+      };
+    });
+  }
+
+  // -------------------------------------------------------------
+  // 5. DATE & TIME BLOCKING WITH CONFLICT PROTECTION
+  // -------------------------------------------------------------
+  async createAvailabilityBlock(params: {
+    spaceId: string;
+    actorId: string;
+    actorRole: string;
+    startTime: string;
+    endTime: string;
+    blockType?: 'full_day' | 'time_range' | 'multi_day' | 'recurring_closure';
+    reason: string;
+    privateNote?: string;
+  }): Promise<{ success: boolean; block?: AvailabilityBlock; error?: string; conflictRefs?: string[] }> {
+    return withSpaceConcurrencyLock(params.spaceId, async () => {
+      const store = getLocalStore();
+      const space = (await repository.getSpaceById(params.spaceId)) || store.getSpaceById(params.spaceId);
+      if (!space) return { success: false, error: 'Parking space not found.' };
+
+      const isAdmin = params.actorRole === 'admin' || params.actorRole === 'super_admin' || params.actorRole === 'operations_manager';
+      if (!isAdmin && space.provider_id !== params.actorId) {
+        return { success: false, error: 'Unauthorized: You do not own this parking space.' };
+      }
+
+      const reqStart = new Date(params.startTime).getTime();
+      const reqEnd = new Date(params.endTime).getTime();
+      if (isNaN(reqStart) || isNaN(reqEnd) || reqEnd <= reqStart) {
+        return { success: false, error: 'Invalid time range: End time must be strictly after start time.' };
+      }
+
+      const supabase = await this.getClient();
+      const validSpaceId = ensureValidUuid(space.id);
+
+      // Check database bookings & active holds before permitting block
+      if (supabase && this.isLivePostgres()) {
+        const now = Date.now();
+        const { data: dbBookings } = await supabase
+          .from('bookings')
+          .select('id, booking_reference, start_time, end_time, status')
+          .eq('space_id', validSpaceId)
+          .in('status', ['confirmed', 'active']);
+
+        const conflicts: string[] = [];
+        for (const b of dbBookings || []) {
+          const bStart = new Date(b.start_time).getTime();
+          const bEnd = new Date(b.end_time).getTime();
+          if (reqStart < bEnd && reqEnd > bStart) {
+            conflicts.push(b.booking_reference);
+          }
+        }
+        if (conflicts.length > 0) {
+          return {
+            success: false,
+            conflictRefs: conflicts,
+            error: `Cannot block this period: Confirmed reservation (${conflicts.join(', ')}) already exists. Follow cancellation or support procedures instead.`,
+          };
+        }
+
+        const { data: dbHolds } = await supabase
+          .from('booking_holds')
+          .select('id, start_time, end_time, expires_at')
+          .eq('space_id', validSpaceId)
+          .eq('is_active', true);
+
+        for (const h of dbHolds || []) {
+          if (new Date(h.expires_at).getTime() > now) {
+            const hStart = new Date(h.start_time).getTime();
+            const hEnd = new Date(h.end_time).getTime();
+            if (reqStart < hEnd && reqEnd > hStart) {
+              return {
+                success: false,
+                error: 'A customer is currently completing checkout for this slot. Wait for the temporary hold to conclude before blocking.',
+              };
+            }
+          }
+        }
+
+        const blockId = crypto.randomUUID();
+        const insertPayload: Record<string, unknown> = {
+          id: blockId,
+          space_id: validSpaceId,
+          start_time: params.startTime,
+          end_time: params.endTime,
+          reason: params.reason,
+          block_type: params.blockType || 'time_range',
+          private_note: params.privateNote || params.reason,
+          is_active: true,
+          created_by: ensureValidUuid(params.actorId),
+        };
+
+        let { data: inserted, error: insErr } = await supabase
+          .from('provider_blocks')
+          .insert(insertPayload)
+          .select()
+          .single();
+
+        if (insErr && isSchemaFallbackError(insErr)) {
+          const retry = await supabase
+            .from('provider_blocks')
+            .insert({
+              id: blockId,
+              space_id: validSpaceId,
+              start_time: params.startTime,
+              end_time: params.endTime,
+              reason: params.reason,
+            })
+            .select()
+            .single();
+          inserted = retry.data;
+          insErr = retry.error;
+        }
+
+        if (insErr) {
+          return { success: false, error: insErr.message };
+        }
+
+        const savedBlock: AvailabilityBlock = {
+          id: inserted.id,
+          space_id: space.id,
+          provider_id: space.provider_id,
+          block_type: params.blockType || 'time_range',
+          start_time: inserted.start_time,
+          end_time: inserted.end_time,
+          reason: inserted.reason || params.reason,
+          private_note: params.privateNote || params.reason,
+          is_active: true,
+          created_by: params.actorId,
+          created_at: inserted.created_at,
+        };
+        store.saveAvailabilityBlockRecord(savedBlock);
+
+        await this.recordAvailabilityAudit({
+          space_id: space.id,
+          actor_id: params.actorId,
+          actor_role: params.actorRole,
+          action_type: 'BLOCK_CREATED',
+          new_state: { start_time: params.startTime, end_time: params.endTime, block_type: params.blockType },
+          reason: params.reason,
+          reference_id: savedBlock.id,
+        });
+
+        return { success: true, block: savedBlock };
+      }
+
+      // Store fallback (unit test / offline mode)
+      const storeRes = store.createAvailabilityBlock({
+        spaceId: space.id,
+        providerId: space.provider_id,
+        startTime: params.startTime,
+        endTime: params.endTime,
+        reason: params.reason,
+        blockType: params.blockType,
+        privateNote: params.privateNote,
+      });
+
+      if (storeRes.success && storeRes.block) {
+        await this.recordAvailabilityAudit({
+          space_id: space.id,
+          actor_id: params.actorId,
+          actor_role: params.actorRole,
+          action_type: 'BLOCK_CREATED',
+          new_state: { start_time: params.startTime, end_time: params.endTime, block_type: params.blockType },
+          reason: params.reason,
+          reference_id: storeRes.block.id,
+        });
+      }
+
+      return storeRes;
+    });
+  }
+
+  async deleteAvailabilityBlock(params: {
+    blockId: string;
+    actorId: string;
+    actorRole: string;
+  }): Promise<{ success: boolean; spaceId?: string; error?: string }> {
+    const supabase = await this.getClient();
+    const store = getLocalStore();
+    const isAdmin = params.actorRole === 'admin' || params.actorRole === 'super_admin' || params.actorRole === 'operations_manager';
+
+    let targetSpaceId: string | undefined;
+
+    if (supabase && this.isLivePostgres()) {
+      const validBlockId = ensureValidUuid(params.blockId);
+      const { data: existing } = await supabase
+        .from('provider_blocks')
+        .select('id, space_id, start_time, end_time, reason')
+        .eq('id', validBlockId)
+        .maybeSingle();
+
+      if (existing) {
+        targetSpaceId = existing.space_id;
+        const space = await repository.getSpaceById(existing.space_id);
+        if (!isAdmin && space && space.provider_id !== params.actorId) {
+          return { success: false, error: 'Unauthorized to remove this block.' };
+        }
+        await supabase.from('provider_blocks').delete().eq('id', validBlockId);
+      }
+    }
+
+    const removedFromStore = store.deleteAvailabilityBlock(
+      params.blockId,
+      isAdmin ? undefined : params.actorId
+    );
+
+    if (!targetSpaceId && !removedFromStore) {
+      return { success: false, error: 'Block not found or unauthorized.' };
+    }
+
+    if (targetSpaceId) {
+      await this.recordAvailabilityAudit({
+        space_id: targetSpaceId,
+        actor_id: params.actorId,
+        actor_role: params.actorRole,
+        action_type: 'BLOCK_REMOVED',
+        reference_id: params.blockId,
+        reason: 'Owner removed availability block and reopened eligible slot.',
+      });
+    }
+
+    return { success: true, spaceId: targetSpaceId };
+  }
+
+  // -------------------------------------------------------------
+  // 6. SANITIZED CUSTOMER-SAFE BOOKED INTERVALS (NO PRIVATE NOTES!)
+  // -------------------------------------------------------------
+  async getPublicBusyIntervals(
+    spaceId: string,
+    dateStr?: string
+  ): Promise<Array<{ startTime: string; endTime: string; status: 'booked' | 'held' | 'unavailable' }>> {
+    const store = getLocalStore();
+    const intervals: Array<{ startTime: string; endTime: string; status: 'booked' | 'held' | 'unavailable' }> = [];
+
+    const blocks = await this.getSpaceBlocks(spaceId);
+    for (const blk of blocks) {
+      if (!dateStr || blk.start_time.startsWith(dateStr) || blk.end_time.startsWith(dateStr)) {
+        // NEVER expose private owner note/reason to customers!
+        intervals.push({
+          startTime: blk.start_time,
+          endTime: blk.end_time,
+          status: 'unavailable',
+        });
+      }
+    }
+
+    const storeBooked = store.getBookedIntervals(spaceId, dateStr);
+    for (const item of storeBooked) {
+      intervals.push({
+        startTime: item.startTime,
+        endTime: item.endTime,
+        status: item.status === 'hold_pending' ? 'held' : 'booked',
+      });
+    }
+
+    return intervals;
+  }
+}
+
+export const availabilityRepo = AvailabilityRepository.getInstance();

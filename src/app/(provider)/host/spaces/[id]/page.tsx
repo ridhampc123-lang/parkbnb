@@ -1,5 +1,7 @@
 import { getServerSession } from '@/lib/auth/session';
 import { getLocalStore } from '@/lib/store/marketplace-store';
+import { repository } from '@/lib/db/supabase-repository';
+import { locationRepo } from '@/lib/location/location-repository';
 import { redirect, notFound } from 'next/navigation';
 import { HostSpaceDetailClient } from './space-detail-client';
 
@@ -17,22 +19,30 @@ export default async function HostSpaceDetailPage({ params }: HostSpaceDetailPag
 
   const { id } = await params;
   const store = getLocalStore();
-  const space = store.getSpaceById(id);
+  const space = (await repository.getSpaceById(id)) || store.getSpaceById(id);
 
   if (!space || (space.provider_id !== session.user.id && session.role !== 'admin')) {
     notFound();
   }
 
-  const allBookings = store.getAllBookings().filter(b => b.space_id === id);
-  const activeBookings = allBookings.filter(b => b.status === 'confirmed' || b.status === 'active');
-  const blocks = store.getAvailabilityBlocks(id);
+  const [allBookings, blocks, states, cities] = await Promise.all([
+    repository.getBookingsByProvider(session.user.id),
+    Promise.resolve(store.getAvailabilityBlocks(id)),
+    locationRepo.getStates({ activeOnly: true }),
+    locationRepo.getCities({ activeOnly: true }),
+  ]);
+
+  const spaceBookings = allBookings.filter((b) => b.space_id === id);
+  const activeBookings = spaceBookings.filter((b) => b.status === 'confirmed' || b.status === 'active');
 
   return (
     <HostSpaceDetailClient
       space={space}
-      allBookingsCount={allBookings.length}
+      allBookingsCount={spaceBookings.length}
       activeBookingsCount={activeBookings.length}
       blocks={blocks}
+      availableStates={states}
+      availableCities={cities}
     />
   );
 }

@@ -148,7 +148,7 @@ export function AccountCreatedCelebrationModal({
               </h2>
               <p className="text-xs sm:text-sm text-muted-foreground mt-1 max-w-sm mx-auto">
                 {isHost
-                  ? 'Your host account is activated. You are ready to monetize your parking spaces in Ahmedabad.'
+                  ? 'Your host account is activated. You are ready to monetize your parking spaces.'
                   : 'Your driver account is active. Enjoy seamless, reserved parking with guaranteed spots.'}
               </p>
             </div>
@@ -252,7 +252,7 @@ export function AccountCreatedCelebrationModal({
                   <div>
                     <p className="font-bold text-foreground">Search Nearby Parking</p>
                     <p className="text-muted-foreground text-[11px]">
-                      Find available spots across Ahmedabad with real-time slot clearance.
+                      Find available parking spots near your destination with real-time slot clearance.
                     </p>
                   </div>
                 </div>
@@ -408,7 +408,7 @@ export function SpaceCreatedCelebrationModal({
                 <p className="text-xs text-muted-foreground flex items-center gap-1 mt-0.5">
                   <MapPin className="w-3.5 h-3.5 text-primary shrink-0" />
                   <span>
-                    {space.property?.area || 'Ahmedabad'}, {space.property?.city || 'Ahmedabad'}
+                    {space.property?.area || 'Designated Area'}, {space.property?.city || 'India'}
                   </span>
                 </p>
               </div>
@@ -593,7 +593,7 @@ export function BookingConfirmedCelebrationModal({
     (space.property?.latitude && space.property?.longitude
       ? `https://www.google.com/maps/dir/?api=1&destination=${space.property.latitude},${space.property.longitude}`
       : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
-          `${space.title}, ${space.property?.area || ''}, Ahmedabad`
+          `${space.title}, ${space.property?.area || ''}, ${space.property?.city || 'India'}`
         )}`);
 
   return (
@@ -677,7 +677,7 @@ export function BookingConfirmedCelebrationModal({
                 <MapPin className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
                 <span>
                   {space.landmark || space.property?.landmark || space.property?.address_line1},{' '}
-                  {space.property?.area || 'Ahmedabad Central'}, {space.property?.city || 'Ahmedabad'}
+                  {space.property?.area || 'Designated Zone'}, {space.property?.city || 'India'}
                 </span>
               </p>
               {space.identifier && (

@@ -265,7 +265,7 @@ export function ProfileClient({ profile, vehicles }: ProfileClientProps) {
               />
               <div>
                 <span className="text-xs font-semibold text-foreground block">
-                  Marketplace Updates & Ahmedabad Promos
+                  Marketplace Updates & Parking Promos
                 </span>
                 <span className="text-[11px] text-muted-foreground block">
                   Receive announcements about new parking zones and promotional discounts.

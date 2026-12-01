@@ -5,6 +5,10 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { toggleSpaceActiveAction, updateSpacePricingAction } from '@/server/actions/admin-actions';
 import {
+  getSpaceAvailabilityDetailsAction,
+  adminAvailabilityOverrideAction,
+} from '@/server/actions/availability-actions';
+import {
   Car,
   Search,
   MapPin,
@@ -17,9 +21,19 @@ import {
   Edit3,
   X,
   CheckCircle2,
-  Filter
+  Filter,
+  Calendar,
+  ShieldAlert,
+  Loader2
 } from 'lucide-react';
-import { ParkingSpace } from '@/types/database';
+import {
+  ParkingSpace,
+  WeeklyScheduleRule,
+  AvailabilityBlock,
+  AvailabilityAuditLog,
+  Booking,
+  BookingHold,
+} from '@/types/database';
 import { matchesSpaceSearch } from '@/lib/search/search-normalizer';
 
 export function ListingsClient({ initialSpaces }: { initialSpaces: ParkingSpace[] }) {
@@ -32,6 +46,70 @@ export function ListingsClient({ initialSpaces }: { initialSpaces: ParkingSpace[
   const [dailyRateInput, setDailyRateInput] = useState<number>(300);
   const [isUpdating, setIsUpdating] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
+
+  // Admin Availability Inspector & Force-Close State
+  const [availSpace, setAvailSpace] = useState<ParkingSpace | null>(null);
+  const [availLoading, setAvailLoading] = useState(false);
+  const [availDetails, setAvailDetails] = useState<{
+    weeklyRules: WeeklyScheduleRule[];
+    blocks: AvailabilityBlock[];
+    auditLogs: AvailabilityAuditLog[];
+    bookings: Booking[];
+    activeHolds: BookingHold[];
+  } | null>(null);
+  const [overrideReason, setOverrideReason] = useState('');
+  const [overrideBusy, setOverrideBusy] = useState(false);
+
+  async function openAvailabilityInspector(space: ParkingSpace) {
+    setAvailSpace(space);
+    setAvailLoading(true);
+    setAvailDetails(null);
+    setOverrideReason('');
+    const res = await getSpaceAvailabilityDetailsAction(space.id);
+    setAvailLoading(false);
+    if (!res.error) {
+      setAvailDetails({
+        weeklyRules: res.weeklyRules || [],
+        blocks: res.blocks || [],
+        auditLogs: res.auditLogs || [],
+        bookings: res.bookings || [],
+        activeHolds: res.activeHolds || [],
+      });
+    }
+  }
+
+  async function handleAdminOverride(targetStatus: 'force_closed' | 'none') {
+    if (!availSpace) return;
+    if (!overrideReason.trim() || overrideReason.trim().length < 3) {
+      alert('Please enter an administrative audit reason (minimum 3 characters).');
+      return;
+    }
+
+    setOverrideBusy(true);
+    const res = await adminAvailabilityOverrideAction({
+      spaceId: availSpace.id,
+      overrideStatus: targetStatus,
+      reason: overrideReason.trim(),
+    });
+    setOverrideBusy(false);
+
+    if (res.error) {
+      alert(res.error);
+      return;
+    }
+
+    if (res.space) {
+      setSpaces((prev) => prev.map((s) => (s.id === availSpace.id ? { ...s, ...res.space! } : s)));
+      setAvailSpace((prev) => (prev ? { ...prev, ...res.space! } : null));
+    }
+    setFeedback(
+      targetStatus === 'force_closed'
+        ? `Emergency availability restriction applied to "${availSpace.title}".`
+        : `Availability restriction cleared for "${availSpace.title}".`
+    );
+    await openAvailabilityInspector(res.space || availSpace);
+    router.refresh();
+  }
 
   async function handleToggleActive(id: string) {
     const result = await toggleSpaceActiveAction(id);
@@ -251,34 +329,218 @@ export function ListingsClient({ initialSpaces }: { initialSpaces: ParkingSpace[
                 </div>
               </div>
 
-              {/* Bottom Actions */}
-              <div className="pt-4 border-t border-slate-800/80 flex items-center justify-between gap-2">
-                <Link
-                  href={`/parking/${space.id}`}
-                  target="_blank"
-                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-400 hover:text-white transition-colors"
-                >
-                  <ExternalLink className="w-3 h-3" />
-                  <span>Public View</span>
-                </Link>
+              {/* Availability Status & Bottom Actions */}
+              <div className="pt-3 border-t border-slate-800/80 space-y-3">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span
+                    className={`font-semibold px-2 py-0.5 rounded-full border ${
+                      space.admin_availability_override === 'force_closed'
+                        ? 'bg-rose-500/15 text-rose-300 border-rose-500/30'
+                        : space.availability_status === 'closed'
+                          ? 'bg-amber-500/15 text-amber-300 border-amber-500/30'
+                          : 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                    }`}
+                  >
+                    {space.admin_availability_override === 'force_closed'
+                      ? 'Admin Restricted'
+                      : space.availability_status === 'closed'
+                        ? 'Closed by Owner'
+                        : 'Open for Bookings'}
+                  </span>
+                  <span className="text-slate-400">
+                    {space.availability_schedule_mode === 'custom_weekly' ? 'Custom Weekly' : 'Every Day'}
+                  </span>
+                </div>
 
-                <button
-                  type="button"
-                  onClick={() => handleToggleActive(space.id)}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl border transition-colors ${
-                    space.is_active
-                      ? 'border-rose-500/30 text-rose-300 bg-rose-500/10 hover:bg-rose-500/20'
-                      : 'border-emerald-500/30 text-emerald-300 bg-emerald-500/10 hover:bg-emerald-500/20'
-                  }`}
-                >
-                  <Power className="w-3 h-3" />
-                  <span>{space.is_active ? 'Suspend Listing' : (space.status === 'submitted' ? 'Approve & Go Live' : 'Activate Live')}</span>
-                </button>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Link
+                      href={`/parking/${space.id}`}
+                      target="_blank"
+                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-400 hover:text-white transition-colors"
+                    >
+                      <ExternalLink className="w-3 h-3" />
+                      <span>Public</span>
+                    </Link>
+
+                    <button
+                      type="button"
+                      onClick={() => openAvailabilityInspector(space)}
+                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-purple-300 hover:text-purple-200 px-2 py-1 rounded-lg bg-purple-500/10 border border-purple-500/20"
+                    >
+                      <Calendar className="w-3 h-3" />
+                      <span>Availability</span>
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => handleToggleActive(space.id)}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl border transition-colors ${
+                      space.is_active
+                        ? 'border-rose-500/30 text-rose-300 bg-rose-500/10 hover:bg-rose-500/20'
+                        : 'border-emerald-500/30 text-emerald-300 bg-emerald-500/10 hover:bg-emerald-500/20'
+                    }`}
+                  >
+                    <Power className="w-3 h-3" />
+                    <span>{space.is_active ? 'Suspend' : (space.status === 'submitted' ? 'Approve' : 'Activate')}</span>
+                  </button>
+                </div>
               </div>
             </div>
           );
         })}
       </div>
+
+      {/* Admin Availability Inspector & Override Modal */}
+      {availSpace && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-2xl max-h-[85vh] overflow-y-auto shadow-2xl p-6 space-y-5 text-xs">
+            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+              <div>
+                <h3 className="text-base font-bold text-white flex items-center gap-2">
+                  <Calendar className="w-4 h-4 text-purple-400" />
+                  <span>Availability Inspector: {availSpace.title}</span>
+                </h3>
+                <p className="text-slate-400 text-[11px] mt-0.5">
+                  Timezone: {availSpace.availability_timezone || 'Asia/Kolkata'} • Schedule Mode:{' '}
+                  {availSpace.availability_schedule_mode === 'custom_weekly' ? 'Custom Weekly' : 'Every Day'}
+                </p>
+              </div>
+              <button onClick={() => setAvailSpace(null)} className="text-slate-400 hover:text-white">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {availLoading ? (
+              <div className="py-10 flex items-center justify-center gap-2 text-slate-400">
+                <Loader2 className="w-5 h-5 animate-spin" />
+                <span>Loading schedules, blocks, bookings & audit logs...</span>
+              </div>
+            ) : availDetails ? (
+              <div className="space-y-4">
+                {/* Emergency Override Box */}
+                <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-white flex items-center gap-1.5">
+                      <ShieldAlert className="w-4 h-4 text-rose-400" />
+                      Emergency Availability Restriction (Admin Override)
+                    </span>
+                    <span
+                      className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full ${
+                        availSpace.admin_availability_override === 'force_closed'
+                          ? 'bg-rose-500/20 text-rose-300'
+                          : 'bg-emerald-500/20 text-emerald-300'
+                      }`}
+                    >
+                      {availSpace.admin_availability_override === 'force_closed' ? 'Force Closed' : 'Normal (Owner Controlled)'}
+                    </span>
+                  </div>
+                  <input
+                    type="text"
+                    value={overrideReason}
+                    onChange={(e) => setOverrideReason(e.target.value)}
+                    placeholder="Mandatory audit reason (e.g. Safety inspection, Owner complaint investigation)..."
+                    className="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-white text-xs"
+                  />
+                  <div className="flex flex-wrap gap-2">
+                    {availSpace.admin_availability_override !== 'force_closed' ? (
+                      <button
+                        type="button"
+                        disabled={overrideBusy}
+                        onClick={() => handleAdminOverride('force_closed')}
+                        className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-bold"
+                      >
+                        Force Close Listing Availability
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={overrideBusy}
+                        onClick={() => handleAdminOverride('none')}
+                        className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold"
+                      >
+                        Lift Admin Restriction & Reopen
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Bookings & Holds */}
+                <div className="space-y-2">
+                  <h4 className="font-bold text-slate-300 uppercase tracking-wider text-[11px]">
+                    Active Bookings ({availDetails.bookings.length}) & Temporary Holds ({availDetails.activeHolds.length})
+                  </h4>
+                  {availDetails.bookings.length === 0 && availDetails.activeHolds.length === 0 ? (
+                    <p className="text-slate-500">No upcoming bookings or active checkout holds.</p>
+                  ) : (
+                    <div className="space-y-1.5">
+                      {availDetails.bookings.map((b) => (
+                        <div key={b.id} className="p-2.5 rounded-lg bg-slate-950 border border-slate-800 flex items-center justify-between">
+                          <div>
+                            <span className="font-mono font-bold text-white">{b.booking_reference}</span>
+                            <span className="ml-2 text-blue-300 uppercase text-[10px] font-bold">{b.status}</span>
+                            <div className="text-slate-400 text-[11px]">
+                              {new Date(b.start_time).toLocaleString()} → {new Date(b.end_time).toLocaleString()}
+                            </div>
+                          </div>
+                          <span className="font-mono text-white font-bold">₹{b.total_amount}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Date/Time Blocks */}
+                <div className="space-y-2">
+                  <h4 className="font-bold text-slate-300 uppercase tracking-wider text-[11px]">
+                    Owner Maintenance / Closure Blocks ({availDetails.blocks.length})
+                  </h4>
+                  {availDetails.blocks.length === 0 ? (
+                    <p className="text-slate-500">No active blocks configured.</p>
+                  ) : (
+                    <div className="space-y-1.5">
+                      {availDetails.blocks.map((blk) => (
+                        <div key={blk.id} className="p-2.5 rounded-lg bg-slate-950 border border-slate-800">
+                          <div className="font-bold text-white">{blk.reason}</div>
+                          {blk.private_note && <div className="text-slate-400 italic">Owner private note: {blk.private_note}</div>}
+                          <div className="text-slate-400 text-[11px]">
+                            {new Date(blk.start_time).toLocaleString()} → {new Date(blk.end_time).toLocaleString()}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Audit History */}
+                <div className="space-y-2">
+                  <h4 className="font-bold text-slate-300 uppercase tracking-wider text-[11px]">
+                    Availability Audit History ({availDetails.auditLogs.length})
+                  </h4>
+                  {availDetails.auditLogs.length === 0 ? (
+                    <p className="text-slate-500">No availability audit logs recorded yet.</p>
+                  ) : (
+                    <div className="space-y-1.5 max-h-40 overflow-y-auto">
+                      {availDetails.auditLogs.map((log) => (
+                        <div key={log.id} className="p-2 rounded-lg bg-slate-950 border border-slate-800 flex items-center justify-between gap-2">
+                          <div>
+                            <span className="font-bold text-slate-200">{log.action_type}</span>
+                            {log.reason && <span className="text-slate-400 ml-2">— {log.reason}</span>}
+                          </div>
+                          <span className="text-slate-500 text-[10px] shrink-0">
+                            {new Date(log.created_at).toLocaleString()}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            ) : null}
+          </div>
+        </div>
+      )}
 
       {/* Edit Pricing Modal */}
       {editPriceSpace && (

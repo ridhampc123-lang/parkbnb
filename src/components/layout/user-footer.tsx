@@ -1,7 +1,17 @@
-import Link from 'next/link';
-import { Car, ShieldCheck, Phone, HelpCircle } from 'lucide-react';
+'use client';
 
-export function UserFooter() {
+import Link from 'next/link';
+import { Car, ShieldCheck, HelpCircle } from 'lucide-react';
+import { useLocationContext } from '@/components/location/location-provider';
+
+export function UserFooter({ initialCityLabel }: { initialCityLabel?: string | null }) {
+  const { selectedCity, loadingCities } = useLocationContext();
+  const locationLabel = selectedCity
+    ? `${selectedCity.name}, ${selectedCity.stateName}`
+    : loadingCities && initialCityLabel
+      ? initialCityLabel
+      : 'India';
+
   return (
     <footer className="bg-surface border-t border-border mt-auto py-6">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -13,12 +23,15 @@ export function UserFooter() {
             </div>
             <span className="font-semibold text-foreground">ParkBnB Driver Portal</span>
             <span>•</span>
-            <span>Ahmedabad, Gujarat</span>
+            <span>{locationLabel}</span>
           </div>
 
           {/* Center: Quick Links */}
           <div className="flex items-center gap-4 text-xs">
-            <Link href="/search" className="hover:text-primary transition-colors">
+            <Link
+              href={selectedCity ? `/search?city=${encodeURIComponent(selectedCity.name)}` : '/search'}
+              className="hover:text-primary transition-colors"
+            >
               Find Parking
             </Link>
             <Link href="/account/support" className="hover:text-primary transition-colors flex items-center gap-1">

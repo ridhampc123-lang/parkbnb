@@ -48,6 +48,8 @@ export interface Profile {
   password_hash?: string | null;
   password_salt?: string | null;
   preferred_vehicle_id?: string | null;
+  preferred_city_id?: string | null;
+  preferred_city?: string | null;
   notification_preferences?: {
     sms: boolean;
     whatsapp: boolean;
@@ -99,6 +101,10 @@ export interface Property {
   latitude: number;
   longitude: number;
   google_maps_link?: string | null;
+  country_id?: string | null;
+  state_id?: string | null;
+  city_id?: string | null;
+  locality_id?: string | null;
   created_at: string;
 }
 
@@ -125,6 +131,13 @@ export interface ParkingSpace {
   height_limit_meters?: number | null;
   status: VerificationStatus;
   is_active: boolean;
+  availability_status?: 'open' | 'closed';
+  availability_schedule_mode?: 'every_day' | 'custom_weekly';
+  availability_timezone?: string;
+  availability_updated_at?: string | null;
+  availability_updated_by?: string | null;
+  admin_availability_override?: 'force_closed' | null;
+  min_lead_time_minutes?: number;
   created_at: string;
   updated_at: string;
   property?: Property;
@@ -224,6 +237,7 @@ export interface Review {
   response?: ReviewResponse | null;
   created_at: string;
   customer?: Profile;
+  space?: ParkingSpace;
 }
 
 export interface ReviewResponse {
@@ -245,13 +259,45 @@ export interface InAppNotification {
   created_at: string;
 }
 
+export type AvailabilityScheduleMode = 'every_day' | 'custom_weekly';
+export type AvailabilityBlockType = 'full_day' | 'time_range' | 'multi_day' | 'recurring_closure';
+
+export interface WeeklyScheduleRule {
+  id: string;
+  space_id: string;
+  day_of_week: number; // 0 = Sunday ... 6 = Saturday
+  start_time: string; // 'HH:MM' or 'HH:MM:SS'
+  end_time: string;   // 'HH:MM' or 'HH:MM:SS'
+  is_enabled: boolean;
+  is_recurring: boolean;
+  updated_at?: string;
+}
+
 export interface AvailabilityBlock {
   id: string;
   space_id: string;
   provider_id: string;
+  block_type?: AvailabilityBlockType;
   start_time: string;
   end_time: string;
   reason: string;
+  private_note?: string | null;
+  is_active?: boolean;
+  created_by?: string | null;
+  created_at: string;
+  updated_at?: string;
+}
+
+export interface AvailabilityAuditLog {
+  id: string;
+  space_id: string;
+  actor_id?: string | null;
+  actor_role: string;
+  action_type: string;
+  previous_state?: Record<string, unknown> | null;
+  new_state?: Record<string, unknown> | null;
+  reason?: string | null;
+  reference_id?: string | null;
   created_at: string;
 }
 
@@ -354,4 +400,55 @@ export interface DashboardMetrics {
   supportTickets: number;
   openDisputes: number;
   maintenanceMode: boolean;
+}
+
+export interface Country {
+  id: string;
+  name: string;
+  iso_code: string;
+  currency: string;
+  phone_code: string;
+  is_active: boolean;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface State {
+  id: string;
+  country_id: string;
+  name: string;
+  code: string;
+  is_active: boolean;
+  country?: Country;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface City {
+  id: string;
+  name: string;
+  state_id: string;
+  country_id: string;
+  code?: string | null;
+  latitude: number;
+  longitude: number;
+  timezone?: string;
+  is_active: boolean;
+  state?: State;
+  country?: Country;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface Locality {
+  id: string;
+  city_id: string;
+  name: string;
+  postal_code?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+  is_active: boolean;
+  city?: City;
+  created_at?: string;
+  updated_at?: string;
 }

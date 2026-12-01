@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import crypto from 'crypto';
 import { repository } from '@/lib/db/supabase-repository';
+import { availabilityRepo } from '@/lib/availability/availability-repository';
 
 export const dynamic = 'force-dynamic';
 
@@ -41,7 +42,34 @@ export async function POST(req: NextRequest) {
       if (bookingId) {
         const booking = await repository.getBookingById(bookingId);
         if (booking && booking.status !== 'confirmed') {
-          await repository.updateBookingStatus(bookingId, 'confirmed');
+          const recheck = await availabilityRepo.evaluateSpace(booking.space_id, booking.start_time, booking.end_time, {
+            excludingCustomerId: booking.customer_id,
+            enforceLeadTime: false,
+          });
+          if (!recheck.available) {
+            await repository.updateBookingStatus(bookingId, 'payment_failed', 'Slot unavailable at webhook confirmation');
+            await repository.releaseHold(booking.space_id, booking.customer_id);
+            await repository.recordAuditLog({
+              operator_email: 'webhook-razorpay',
+              action: 'WEBHOOK_PAYMENT_CONFLICT_BLOCKED',
+              category: 'booking',
+              target_id: bookingId,
+              target_name: booking.booking_reference,
+              details: `Payment ${payment.id} rejected from confirmation due to unavailability (${recheck.reasonCode}).`,
+            });
+            return NextResponse.json({ status: 'conflict_blocked', received: true });
+          }
+
+          try {
+            await repository.updateBookingStatus(bookingId, 'confirmed');
+          } catch (err: any) {
+            if (err?.message === 'BOOKING_CONFLICT_DETECTED') {
+              await repository.updateBookingStatus(bookingId, 'payment_failed', 'Database conflict on webhook confirmation');
+              await repository.releaseHold(booking.space_id, booking.customer_id);
+              return NextResponse.json({ status: 'conflict_blocked', received: true });
+            }
+            throw err;
+          }
 
           // 1. Gross Customer Payment
           await repository.recordLedgerEntry({
@@ -100,6 +128,15 @@ export async function POST(req: NextRequest) {
         const booking = await repository.getBookingById(bookingId);
         if (booking && booking.status === 'hold_pending') {
           await repository.updateBookingStatus(bookingId, 'payment_failed', 'Payment failed on gateway');
+          await repository.releaseHold(booking.space_id, booking.customer_id);
+          await repository.recordAuditLog({
+            operator_email: 'webhook-razorpay',
+            action: 'WEBHOOK_PAYMENT_FAILED_HOLD_RELEASED',
+            category: 'booking',
+            target_id: bookingId,
+            target_name: booking.booking_reference,
+            details: `Hold released on space ${booking.space_id} after Razorpay payment.failed webhook.`,
+          });
         }
       }
     }

@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { cookies } from 'next/headers';
 import { getServerSession } from '@/lib/auth/session';
 import { repository } from '@/lib/db/supabase-repository';
 import { Car, Calendar, MapPin, ArrowRight, ShieldCheck, Plus, Lock, UserCheck } from 'lucide-react';
@@ -11,6 +12,12 @@ export default async function CustomerDashboardPage() {
   if (!session.isAuthenticated || !session.user) {
     redirect('/login');
   }
+
+  const cookieStore = await cookies();
+  const preferredCity =
+    cookieStore.get('parkbnb_city_name')?.value ||
+    session.profile?.preferred_city ||
+    null;
 
   const customerBookings = await repository.getBookingsByCustomer(session.user.id);
   const customerVehicles = await repository.getVehiclesByCustomer(session.user.id);
@@ -64,7 +71,7 @@ export default async function CustomerDashboardPage() {
               <h2 className="text-lg font-bold text-foreground">{nextBooking.space?.title || 'Parking Space'}</h2>
               <div className="text-xs text-muted-foreground flex items-center gap-1.5 mt-1">
                 <MapPin className="w-3.5 h-3.5 text-primary" />
-                <span>{nextBooking.space?.property?.area || 'Ahmedabad'} • Slot {nextBooking.space?.identifier}</span>
+                <span>{nextBooking.space?.property?.area || nextBooking.space?.property?.city || 'Verified Location'} • Slot {nextBooking.space?.identifier}</span>
               </div>
               <div className="text-xs text-foreground font-semibold mt-2">
                 Time: {new Date(nextBooking.start_time).toLocaleDateString()} ({new Date(nextBooking.start_time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} - {new Date(nextBooking.end_time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })})
@@ -87,13 +94,15 @@ export default async function CustomerDashboardPage() {
           </div>
           <h2 className="text-base font-bold text-foreground">No upcoming bookings</h2>
           <p className="text-xs text-muted-foreground max-w-sm mx-auto">
-            Reserve parking before arriving at your next destination in Ahmedabad.
+            {preferredCity
+              ? `Reserve parking before arriving at your next destination in ${preferredCity}.`
+              : 'Reserve parking before arriving at your next destination.'}
           </p>
           <Link
-            href="/search"
+            href={preferredCity ? `/search?city=${encodeURIComponent(preferredCity)}` : '/search'}
             className="inline-flex items-center gap-1.5 px-4 py-2 bg-primary text-white text-xs font-semibold rounded-control shadow transition-colors"
           >
-            <span>Find Parking in Ahmedabad</span>
+            <span>{preferredCity ? `Find Parking in ${preferredCity}` : 'Search Parking'}</span>
             <ArrowRight className="w-3.5 h-3.5" />
           </Link>
         </div>

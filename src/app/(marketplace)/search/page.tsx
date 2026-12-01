@@ -1,5 +1,6 @@
 import { Suspense } from 'react';
-import { repository } from '@/lib/db/supabase-repository';
+import { cookies } from 'next/headers';
+import { locationRepo } from '@/lib/location/location-repository';
 import { SearchClient } from './search-client';
 import { Loader2 } from 'lucide-react';
 
@@ -7,8 +8,27 @@ export const dynamic = 'force-dynamic';
 export const revalidate = 0;
 export const fetchCache = 'force-no-store';
 
-export default async function SearchPage() {
-  const approvedSpaces = await repository.getApprovedSpaces();
+interface SearchPageProps {
+  searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
+}
+
+export default async function SearchPage({ searchParams }: SearchPageProps) {
+  const params = await searchParams;
+  const cookieStore = await cookies();
+
+  const paramCityId = typeof params.cityId === 'string' ? params.cityId : undefined;
+  const paramCity = typeof params.city === 'string' ? params.city : undefined;
+  const cookieCityId = cookieStore.get('parkbnb_city_id')?.value;
+  const cookieCityName = cookieStore.get('parkbnb_city_name')?.value;
+
+  const resolvedCityId = paramCityId && paramCityId !== 'all' ? paramCityId : !paramCity ? cookieCityId : undefined;
+  const resolvedCityName = paramCity && paramCity !== 'all' ? paramCity : !paramCityId ? cookieCityName : undefined;
+
+  const { spaces: approvedSpaces, city } = await locationRepo.searchApprovedSpacesStrict({
+    cityId: resolvedCityId,
+    cityName: resolvedCityName,
+    limit: 100,
+  });
 
   return (
     <Suspense
@@ -18,7 +38,11 @@ export default async function SearchPage() {
         </div>
       }
     >
-      <SearchClient initialSpaces={approvedSpaces} />
+      <SearchClient
+        initialSpaces={approvedSpaces}
+        initialCityName={city?.name || resolvedCityName || ''}
+        initialCityId={city?.id || resolvedCityId || ''}
+      />
     </Suspense>
   );
 }

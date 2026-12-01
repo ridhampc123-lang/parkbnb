@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -29,7 +29,8 @@ import {
   Sparkles,
   ExternalLink
 } from 'lucide-react';
-import { ParkingSpace, AvailabilityBlock, ParkingSpacePhoto } from '@/types/database';
+import { ParkingSpace, AvailabilityBlock, ParkingSpacePhoto, Locality } from '@/types/database';
+import { CityWithStats, StateWithStats } from '@/lib/location/location-repository';
 import { updateHostSpaceFullAction } from '@/server/actions/host-actions';
 import {
   hostToggleSpaceStatusAction,
@@ -41,6 +42,8 @@ interface HostSpaceDetailClientProps {
   allBookingsCount: number;
   activeBookingsCount: number;
   blocks: AvailabilityBlock[];
+  availableStates?: StateWithStats[];
+  availableCities?: CityWithStats[];
 }
 
 export function HostSpaceDetailClient({
@@ -48,6 +51,8 @@ export function HostSpaceDetailClient({
   allBookingsCount,
   activeBookingsCount,
   blocks,
+  availableStates = [],
+  availableCities = [],
 }: HostSpaceDetailClientProps) {
   const router = useRouter();
   const [isActive, setIsActive] = useState(space.is_active);
@@ -58,6 +63,58 @@ export function HostSpaceDetailClient({
   // Edit form states
   const [isSaving, setIsSaving] = useState(false);
   const [saveMsg, setSaveMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  const initialCityObj =
+    availableCities.find((c) => c.id === space.property?.city_id) ||
+    availableCities.find((c) => c.name.toLowerCase() === (space.property?.city || '').toLowerCase()) ||
+    availableCities[0];
+  const initialStateId =
+    space.property?.state_id ||
+    initialCityObj?.state_id ||
+    availableStates[0]?.id ||
+    '';
+
+  const [selectedStateId, setSelectedStateId] = useState(initialStateId);
+  const [selectedCityId, setSelectedCityId] = useState(initialCityObj?.id || '');
+  const [cityLocalities, setCityLocalities] = useState<Locality[]>([]);
+  const [area, setArea] = useState(space.property?.area || '');
+  const [addressLine1, setAddressLine1] = useState(space.property?.address_line1 || '');
+  const [postalCode, setPostalCode] = useState(space.property?.postal_code || '');
+  const [latitude, setLatitude] = useState(String(space.property?.latitude || 23.0225));
+  const [longitude, setLongitude] = useState(String(space.property?.longitude || 72.5714));
+
+  const filteredCities = useMemo(() => {
+    const st = availableStates.find((s) => s.id === selectedStateId);
+    if (!st) return availableCities;
+    return availableCities.filter(
+      (c) => c.state_id === st.id || c.stateName.toLowerCase() === st.name.toLowerCase()
+    );
+  }, [availableCities, availableStates, selectedStateId]);
+
+  const currentCity = useMemo(
+    () => availableCities.find((c) => c.id === selectedCityId),
+    [availableCities, selectedCityId]
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+    async function loadLocs() {
+      if (!selectedCityId) return;
+      try {
+        const res = await fetch(`/api/locations/localities?cityId=${encodeURIComponent(selectedCityId)}`);
+        const data = await res.json();
+        if (!cancelled && data.success) {
+          setCityLocalities(data.localities || []);
+        }
+      } catch {
+        // Ignore silently
+      }
+    }
+    loadLocs();
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedCityId]);
 
   const [title, setTitle] = useState(space.title);
   const [description, setDescription] = useState(space.description || '');
@@ -152,6 +209,14 @@ export function HostSpaceDetailClient({
 
     const formData = new FormData();
     formData.append('space_id', space.id);
+    if (selectedStateId) formData.append('state_id', selectedStateId);
+    if (selectedCityId) formData.append('city_id', selectedCityId);
+    if (currentCity) formData.append('city', currentCity.name);
+    formData.append('area', area);
+    formData.append('address_line1', addressLine1);
+    formData.append('postal_code', postalCode);
+    formData.append('latitude', latitude);
+    formData.append('longitude', longitude);
     formData.append('title', title);
     formData.append('description', description);
     formData.append('landmark', landmark);
@@ -383,6 +448,129 @@ export function HostSpaceDetailClient({
                 <span className="text-[10px] text-muted-foreground block">
                   Enables 1-tap navigation inside Google Maps for drivers.
                 </span>
+              </div>
+            </div>
+
+            {/* Location Editing Section */}
+            <div className="p-4 bg-surface-muted rounded-control border border-border space-y-3">
+              <div className="text-xs font-bold text-foreground uppercase tracking-wider flex items-center gap-1.5">
+                <MapPin className="w-4 h-4 text-primary" />
+                <span>Registered Parking Location (Cascading Selection)</span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-[11px] font-semibold text-muted-foreground mb-1">State</label>
+                  <select
+                    value={selectedStateId}
+                    onChange={(e) => {
+                      const nextStateId = e.target.value;
+                      setSelectedStateId(nextStateId);
+                      const st = availableStates.find((s) => s.id === nextStateId);
+                      const nextCity = availableCities.find(
+                        (c) => c.state_id === nextStateId || (st && c.stateName.toLowerCase() === st.name.toLowerCase())
+                      );
+                      setSelectedCityId(nextCity?.id || '');
+                      setArea('');
+                      if (nextCity) {
+                        setLatitude(String(nextCity.latitude));
+                        setLongitude(String(nextCity.longitude));
+                      }
+                    }}
+                    className="w-full px-3 py-2 rounded-control border border-border bg-surface text-xs font-semibold text-foreground"
+                  >
+                    {availableStates.map((st) => (
+                      <option key={st.id} value={st.id}>
+                        {st.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-semibold text-muted-foreground mb-1">City</label>
+                  <select
+                    value={selectedCityId}
+                    onChange={(e) => {
+                      const cid = e.target.value;
+                      setSelectedCityId(cid);
+                      const c = availableCities.find((x) => x.id === cid);
+                      setArea('');
+                      if (c) {
+                        setLatitude(String(c.latitude));
+                        setLongitude(String(c.longitude));
+                      }
+                    }}
+                    className="w-full px-3 py-2 rounded-control border border-border bg-surface text-xs font-semibold text-foreground"
+                  >
+                    {filteredCities.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-semibold text-muted-foreground mb-1">Area / Locality</label>
+                  <input
+                    type="text"
+                    list="edit-localities-list"
+                    value={area}
+                    onChange={(e) => setArea(e.target.value)}
+                    placeholder="Area / Locality"
+                    className="w-full px-3 py-2 rounded-control border border-border bg-surface text-xs font-semibold text-foreground"
+                  />
+                  <datalist id="edit-localities-list">
+                    {cityLocalities.map((l) => (
+                      <option key={l.id} value={l.name} />
+                    ))}
+                  </datalist>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                <div className="sm:col-span-2">
+                  <label className="block text-[11px] font-semibold text-muted-foreground mb-1">Street Address</label>
+                  <input
+                    type="text"
+                    value={addressLine1}
+                    onChange={(e) => setAddressLine1(e.target.value)}
+                    className="w-full px-3 py-2 rounded-control border border-border bg-surface text-xs text-foreground"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-muted-foreground mb-1">PIN Code</label>
+                  <input
+                    type="text"
+                    maxLength={6}
+                    value={postalCode}
+                    onChange={(e) => setPostalCode(e.target.value)}
+                    className="w-full px-3 py-2 rounded-control border border-border bg-surface text-xs font-mono text-foreground"
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <div>
+                    <label className="block text-[10px] font-semibold text-muted-foreground mb-1">Lat</label>
+                    <input
+                      type="number"
+                      step="0.0001"
+                      value={latitude}
+                      onChange={(e) => setLatitude(e.target.value)}
+                      className="w-full px-2 py-2 rounded-control border border-border bg-surface text-[11px] font-mono text-foreground"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-semibold text-muted-foreground mb-1">Lng</label>
+                    <input
+                      type="number"
+                      step="0.0001"
+                      value={longitude}
+                      onChange={(e) => setLongitude(e.target.value)}
+                      className="w-full px-2 py-2 rounded-control border border-border bg-surface text-[11px] font-mono text-foreground"
+                    />
+                  </div>
+                </div>
               </div>
             </div>
 

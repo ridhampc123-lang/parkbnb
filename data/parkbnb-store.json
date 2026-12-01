@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "saved_at": "2026-11-30T07:44:15.651Z",
+  "saved_at": "2026-12-01T06:25:00.858Z",
   "profiles": [
     [
       "usr-admin-system-01",
@@ -21,16 +21,31 @@
       "518fda95-5693-423b-b63b-9b689eeb31e6",
       {
         "id": "518fda95-5693-423b-b63b-9b689eeb31e6",
-        "customer_public_id": "PBN-C-EXLBJM6C",
         "full_name": "ParkBnB Master Admin",
         "email": "admin@parkbnb.in",
         "phone": "9876543210",
         "phone_verified": true,
         "role": "super_admin",
-        "status": "active",
         "avatar_url": null,
         "created_at": "2026-11-21T15:30:02.099808+00:00",
-        "updated_at": "2026-11-26T02:20:13.24+00:00"
+        "updated_at": "2026-11-26T02:20:13.24+00:00",
+        "customer_public_id": "PBN-C-Z8NCEMYQ",
+        "phone_verified_at": null,
+        "status": "active",
+        "privacy_settings": {
+          "marketing_emails": false,
+          "in_app_notifications": true
+        },
+        "notification_preferences": {
+          "sms": true,
+          "email": false,
+          "whatsapp": true
+        },
+        "preferred_vehicle_id": null,
+        "last_active_at": "2026-11-26T07:56:44.104163+00:00",
+        "risk_score": 0,
+        "password_hash": "61cf839dbdd2393968cb0037529e0abb259493ef78697e0867227ace93093025f83d26b42c304b370b843c0d60d4b4cdd11392792b6f1decd0324c782b096c53",
+        "password_salt": "9d5ff55a7ff8b76c5ca7a58e9cba2b0c"
       }
     ],
     [
@@ -53,31 +68,16 @@
       "8c8ea401-98f3-4fc1-8a54-1ab483e75ed7",
       {
         "id": "8c8ea401-98f3-4fc1-8a54-1ab483e75ed7",
+        "customer_public_id": "PBN-C-PHXCLL78",
         "full_name": "Rahul Patel",
         "email": "rahul@gmail.com",
         "phone": "9874563215",
         "phone_verified": true,
         "role": "provider",
+        "status": "active",
         "avatar_url": null,
         "created_at": "2026-11-30T07:03:31.529931+00:00",
-        "updated_at": "2026-11-30T07:28:10.509+00:00",
-        "customer_public_id": "PBN-C-PHXCLL78",
-        "phone_verified_at": "2026-11-30T07:28:10.507+00:00",
-        "status": "active",
-        "privacy_settings": {
-          "marketing_emails": false,
-          "in_app_notifications": true
-        },
-        "notification_preferences": {
-          "sms": true,
-          "email": false,
-          "whatsapp": true
-        },
-        "preferred_vehicle_id": null,
-        "last_active_at": "2026-11-30T07:28:10.507+00:00",
-        "risk_score": 0,
-        "password_hash": "aaed32926de3b9ce2d8b243a497960fdc1b47ecd8542a137d40d4d0417fbb046861e425c7fd675b70ca969bdca7edbbb6026f3dbb76b3218fc3b917ea650c14b",
-        "password_salt": "b7b4c7717723b4476d94d1bbe289d890"
+        "updated_at": "2026-11-30T07:28:10.509+00:00"
       }
     ],
     [
@@ -109,7 +109,71 @@
         "last_active_at": "2026-11-30T07:31:18.043225+00:00",
         "risk_score": 0,
         "password_hash": null,
-        "password_salt": null
+        "password_salt": null,
+        "preferred_city_id": "b03bd0a4-87e6-47ed-93e4-022fd13ee226",
+        "preferred_city": "Ahmedabad"
+      }
+    ],
+    [
+      "70a4b4bf-1069-4661-84e3-b8dfed5ec44c",
+      {
+        "id": "70a4b4bf-1069-4661-84e3-b8dfed5ec44c",
+        "full_name": "mehul patel",
+        "email": "mehul@gmail.com",
+        "phone": "9874563215",
+        "phone_verified": false,
+        "role": "customer",
+        "avatar_url": null,
+        "created_at": "2026-12-01T11:44:09.966153+00:00",
+        "updated_at": "2026-12-01T06:14:09.632+00:00",
+        "customer_public_id": "PBN-C-NDAL5ATR",
+        "phone_verified_at": null,
+        "status": "active",
+        "privacy_settings": {
+          "marketing_emails": false,
+          "in_app_notifications": true
+        },
+        "notification_preferences": {
+          "sms": true,
+          "email": false,
+          "whatsapp": true
+        },
+        "preferred_vehicle_id": null,
+        "last_active_at": "2026-12-01T11:44:09.966153+00:00",
+        "risk_score": 0,
+        "password_hash": "4e461fcaba6af9f2012e616d7f6d7ec6bd7ed08e1206caad89fd6d873ba3fbe50fb51d8f1781aee32f87ec24ff57ac77c2144ba84d8e324a76ffe56a11d596be",
+        "password_salt": "d90fef6fc515c572b8400d80419b4e26"
+      }
+    ],
+    [
+      "b7bfc8aa-cfb9-48bb-93ec-a367cf71d32f",
+      {
+        "id": "b7bfc8aa-cfb9-48bb-93ec-a367cf71d32f",
+        "full_name": "jayesh patel",
+        "email": "jayesh@gmail.com",
+        "phone": "9632541789",
+        "phone_verified": false,
+        "role": "provider",
+        "avatar_url": null,
+        "created_at": "2026-12-01T11:46:16.203095+00:00",
+        "updated_at": "2026-12-01T06:16:15.883+00:00",
+        "customer_public_id": "PBN-C-722UWKDG",
+        "phone_verified_at": null,
+        "status": "active",
+        "privacy_settings": {
+          "marketing_emails": false,
+          "in_app_notifications": true
+        },
+        "notification_preferences": {
+          "sms": true,
+          "email": false,
+          "whatsapp": true
+        },
+        "preferred_vehicle_id": null,
+        "last_active_at": "2026-12-01T11:46:16.203095+00:00",
+        "risk_score": 0,
+        "password_hash": "af667cb64f9591292187ccb1de2b485651030f30c8af4d5a74a8d4d7234b257e6d40a3d8840e410e3a4bac339578668b0647f05e8cb812cc87d119bbe3750ec0",
+        "password_salt": "7f42e036cb64069834f76e30a91b2354"
       }
     ]
   ],
@@ -159,6 +223,29 @@
         "created_at": "2026-11-30T07:06:33.177978+00:00",
         "updated_at": "2026-11-30T07:06:33.177978+00:00"
       }
+    ],
+    [
+      "b7bfc8aa-cfb9-48bb-93ec-a367cf71d32f",
+      {
+        "id": "b7bfc8aa-cfb9-48bb-93ec-a367cf71d32f",
+        "provider_type": "individual_residential",
+        "business_name": null,
+        "pan_number": null,
+        "gstin": null,
+        "verification_status": "approved",
+        "rejection_reason": null,
+        "verified_at": null,
+        "verified_by": null,
+        "bank_account_number": null,
+        "bank_ifsc_code": null,
+        "bank_account_holder": null,
+        "created_at": "2026-12-01T11:49:22.752001+00:00",
+        "updated_at": "2026-12-01T11:49:22.752001+00:00",
+        "owner_public_id": "PBN-O-KYBZ3S2U",
+        "upi_id": null,
+        "payout_preference": "bank_transfer",
+        "commission_rate": 0.15
+      }
     ]
   ],
   "properties": [
@@ -198,6 +285,28 @@
         "latitude": 23.0338,
         "longitude": 72.515,
         "created_at": "2026-11-30T07:06:33.84798+00:00"
+      }
+    ],
+    [
+      "e3bbbe89-8a1d-4632-befb-39c49aeff466",
+      {
+        "id": "e3bbbe89-8a1d-4632-befb-39c49aeff466",
+        "provider_id": "b7bfc8aa-cfb9-48bb-93ec-a367cf71d32f",
+        "country_id": "11111111-1111-4111-a111-000000000001",
+        "state_id": "22222222-2222-4222-a222-000000000001",
+        "city_id": "b03bd0a4-87e6-47ed-93e4-022fd13ee226",
+        "locality_id": null,
+        "title": "shivalik wave",
+        "property_type": "apartment_complex",
+        "address_line1": "tower b 22",
+        "landmark": "near sg highway",
+        "area": "New SG Road",
+        "city": "Ahmedabad",
+        "postal_code": "380061",
+        "latitude": 23.097,
+        "longitude": 72.536,
+        "google_maps_link": "https://maps.app.goo.gl/RZQXcw38W7UTV5BV7",
+        "created_at": "2026-12-01T06:19:22.056Z"
       }
     ]
   ],
@@ -336,6 +445,69 @@
           }
         ]
       }
+    ],
+    [
+      "ff7a4a7c-c1a8-48af-98d7-a4fd1de013d1",
+      {
+        "id": "ff7a4a7c-c1a8-48af-98d7-a4fd1de013d1",
+        "property_id": "e3bbbe89-8a1d-4632-befb-39c49aeff466",
+        "provider_id": "b7bfc8aa-cfb9-48bb-93ec-a367cf71d32f",
+        "identifier": "slot b33",
+        "title": "Covered Basement Parking Bay",
+        "description": "Covered and secure parking space in New SG Road, Ahmedabad.",
+        "parking_type": "covered",
+        "hourly_rate": 70,
+        "daily_rate": 380,
+        "monthly_rate": 5500,
+        "min_duration_hours": 1,
+        "max_duration_hours": 720,
+        "access_instructions": "drive in wrong side",
+        "security_features": [
+          "cctv",
+          "gated_security"
+        ],
+        "has_ev_charging": false,
+        "height_limit_meters": 1.9,
+        "status": "approved",
+        "is_active": true,
+        "created_at": "2026-12-01T11:49:23.738305+00:00",
+        "updated_at": "2026-12-01T06:19:45.15+00:00",
+        "vehicle_types": [
+          "car_sedan",
+          "car_suv",
+          "car_hatchback"
+        ],
+        "space_public_id": "PBN-S-KHGSZMCN",
+        "owner_public_id": "PBN-O-KYBZ3S2U",
+        "google_maps_link": null,
+        "landmark": null,
+        "property": {
+          "id": "e3bbbe89-8a1d-4632-befb-39c49aeff466",
+          "area": "New SG Road",
+          "city": "Ahmedabad",
+          "title": "shivalik wave",
+          "landmark": null,
+          "latitude": 23.097,
+          "longitude": 72.536,
+          "created_at": "2026-12-01T11:49:23.349988+00:00",
+          "postal_code": "380061",
+          "provider_id": "b7bfc8aa-cfb9-48bb-93ec-a367cf71d32f",
+          "address_line1": "tower b 22",
+          "address_line2": null,
+          "property_type": "apartment_complex",
+          "google_maps_link": null
+        },
+        "photos": [
+          {
+            "id": "ba321228-c3fb-4397-b3de-add0ae240944",
+            "space_id": "ff7a4a7c-c1a8-48af-98d7-a4fd1de013d1",
+            "created_at": "2026-12-01T11:49:23.929816+00:00",
+            "is_primary": true,
+            "storage_path": "https://images.unsplash.com/photo-1506521781263-d8422e82f27a?auto=format&fit=crop&w=800&q=80",
+            "display_order": 0
+          }
+        ]
+      }
     ]
   ],
   "vehicles": [
@@ -398,8 +570,23 @@
         "customer_id": "acdb8565-46ac-46ac-b160-4f73ec77668c",
         "vehicle_type": "car_sedan",
         "registration_number": "GJ01DR4444",
+        "make_model": null,
+        "color": null,
         "is_default": true,
-        "created_at": "2026-11-30T07:31:49.231Z"
+        "created_at": "2026-11-30T07:31:49.341234+00:00"
+      }
+    ],
+    [
+      "3eb5c9b9-ad06-4739-a56c-9d89c10a8e37",
+      {
+        "id": "3eb5c9b9-ad06-4739-a56c-9d89c10a8e37",
+        "customer_id": "70a4b4bf-1069-4661-84e3-b8dfed5ec44c",
+        "vehicle_type": "car_sedan",
+        "registration_number": "GJ01ER9588",
+        "make_model": "verna",
+        "color": null,
+        "is_default": false,
+        "created_at": "2026-12-01T11:44:50.770042+00:00"
       }
     ]
   ],
@@ -437,26 +624,31 @@
       {
         "id": "f1626121-c3cd-4bf4-8d2c-602d7b142570",
         "booking_reference": "PKB-20261130-OUKJ",
-        "booking_customer_reference": "PBN-REF-Q4VZFK9M",
-        "customer_display_name": "Rahul P.",
         "space_id": "9eda6342-b1a1-4405-8096-81b750accff4",
         "customer_id": "8c8ea401-98f3-4fc1-8a54-1ab483e75ed7",
         "provider_id": "8c8ea401-98f3-4fc1-8a54-1ab483e75ed7",
         "vehicle_id": "c64c502f-a600-4bd9-a1e3-99fdf149178f",
-        "start_time": "2026-11-30T10:00:00Z",
-        "end_time": "2026-11-30T14:00:00Z",
-        "status": "active",
+        "start_time": "2026-11-30T10:00:00+00:00",
+        "end_time": "2026-11-30T14:00:00+00:00",
+        "booking_duration_range": "[\"2026-11-30 10:00:00+00\",\"2026-11-30 14:00:00+00\"]",
+        "status": "confirmed",
         "total_hours": 4,
         "base_amount": 220,
         "platform_fee": 33,
         "tax_amount": 5.94,
         "total_amount": 258.94,
         "provider_payout_amount": 220,
-        "created_at": "2026-11-30T07:28:36.287Z",
-        "updated_at": "2026-11-30T07:29:47.110Z",
-        "space_public_id": "PBN-S-KDLHMETB",
+        "cancellation_reason": null,
+        "cancelled_at": null,
+        "check_in_at": null,
+        "check_out_at": null,
+        "created_at": "2026-11-30T07:28:36.371915+00:00",
+        "updated_at": "2026-11-30T07:28:49.474+00:00",
+        "booking_customer_reference": "PBN-REF-Q4VZFK9M",
+        "customer_display_name": "Rahul P.",
+        "gate_status": "booked",
         "owner_public_id": "PBN-O-BNZUZ8ZP",
-        "check_in_at": "2026-11-30T07:29:47.110Z"
+        "space_public_id": "PBN-S-KDLHMETB"
       }
     ],
     [
@@ -464,29 +656,31 @@
       {
         "id": "995f6e6e-f60f-4d98-88cd-f295229d2ede",
         "booking_reference": "PKB-20261130-OVW0",
-        "booking_customer_reference": "PBN-REF-WDRUCUG7",
-        "customer_display_name": "rajnikant .",
         "space_id": "1b318cd0-2c1b-4069-99cf-a2ea4cac9744",
         "customer_id": "acdb8565-46ac-46ac-b160-4f73ec77668c",
         "provider_id": "a0c04c60-eddb-4e48-b348-bae1174a8cc2",
         "vehicle_id": "bd102079-dfe1-4e20-8792-3d524a6574d2",
-        "start_time": "2026-11-30T10:00:00Z",
-        "end_time": "2026-11-30T14:00:00Z",
-        "status": "completed",
+        "start_time": "2026-11-30T10:00:00+00:00",
+        "end_time": "2026-11-30T14:00:00+00:00",
+        "booking_duration_range": "[\"2026-11-30 10:00:00+00\",\"2026-11-30 14:00:00+00\"]",
+        "status": "active",
         "total_hours": 4,
         "base_amount": 200,
         "platform_fee": 30,
         "tax_amount": 5.4,
         "total_amount": 235.4,
         "provider_payout_amount": 200,
-        "created_at": "2026-11-30T07:31:51.534Z",
-        "updated_at": "2026-11-30T07:32:58.892Z",
-        "space_public_id": "PBN-S-FRC92M4R",
+        "cancellation_reason": null,
+        "cancelled_at": null,
+        "check_in_at": null,
+        "check_out_at": null,
+        "created_at": "2026-11-30T07:31:51.898214+00:00",
+        "updated_at": "2026-11-30T07:32:31.346+00:00",
+        "booking_customer_reference": "PBN-REF-WDRUCUG7",
+        "customer_display_name": "rajnikant .",
+        "gate_status": "booked",
         "owner_public_id": "PBN-O-PEUN465D",
-        "check_out_at": "2026-11-30T07:32:58.892Z",
-        "check_in_at": "2026-11-30T07:32:45.823Z",
-        "overstay_minutes": null,
-        "overstay_amount": null
+        "space_public_id": "PBN-S-FRC92M4R"
       }
     ]
   ],
@@ -515,6 +709,32 @@
         "fullName": "rajnikant",
         "phone": "9874512568",
         "createdAt": "2026-11-30T07:31:48.968Z"
+      }
+    ],
+    [
+      "mehul@gmail.com",
+      {
+        "userId": "70a4b4bf-1069-4661-84e3-b8dfed5ec44c",
+        "email": "mehul@gmail.com",
+        "passwordHash": "4e461fcaba6af9f2012e616d7f6d7ec6bd7ed08e1206caad89fd6d873ba3fbe50fb51d8f1781aee32f87ec24ff57ac77c2144ba84d8e324a76ffe56a11d596be",
+        "salt": "d90fef6fc515c572b8400d80419b4e26",
+        "role": "customer",
+        "fullName": "mehul patel",
+        "phone": "9874563215",
+        "createdAt": "2026-12-01T06:14:09.630Z"
+      }
+    ],
+    [
+      "jayesh@gmail.com",
+      {
+        "userId": "b7bfc8aa-cfb9-48bb-93ec-a367cf71d32f",
+        "email": "jayesh@gmail.com",
+        "passwordHash": "af667cb64f9591292187ccb1de2b485651030f30c8af4d5a74a8d4d7234b257e6d40a3d8840e410e3a4bac339578668b0647f05e8cb812cc87d119bbe3750ec0",
+        "salt": "7f42e036cb64069834f76e30a91b2354",
+        "role": "provider",
+        "fullName": "jayesh patel",
+        "phone": "9632541789",
+        "createdAt": "2026-12-01T06:16:15.881Z"
       }
     ]
   ],
@@ -554,6 +774,422 @@
   "availabilityBlocks": [],
   "refundRecords": [],
   "deletionRequests": [],
+  "countries": [
+    [
+      "11111111-1111-4111-a111-000000000001",
+      {
+        "id": "11111111-1111-4111-a111-000000000001",
+        "name": "India",
+        "iso_code": "IND",
+        "currency": "INR",
+        "phone_code": "+91",
+        "is_active": true,
+        "created_at": "2026-12-01T00:00:04.878Z",
+        "updated_at": "2026-12-01T00:00:04.878Z"
+      }
+    ]
+  ],
+  "states": [
+    [
+      "22222222-2222-4222-a222-000000000001",
+      {
+        "id": "22222222-2222-4222-a222-000000000001",
+        "country_id": "11111111-1111-4111-a111-000000000001",
+        "name": "Gujarat",
+        "code": "GJ",
+        "is_active": true,
+        "created_at": "2026-12-01T00:00:04.878Z",
+        "updated_at": "2026-12-01T00:00:04.878Z"
+      }
+    ],
+    [
+      "22222222-2222-4222-a222-000000000002",
+      {
+        "id": "22222222-2222-4222-a222-000000000002",
+        "country_id": "11111111-1111-4111-a111-000000000001",
+        "name": "Maharashtra",
+        "code": "MH",
+        "is_active": true,
+        "created_at": "2026-12-01T00:00:04.878Z",
+        "updated_at": "2026-12-01T00:00:04.878Z"
+      }
+    ],
+    [
+      "22222222-2222-4222-a222-000000000003",
+      {
+        "id": "22222222-2222-4222-a222-000000000003",
+        "country_id": "11111111-1111-4111-a111-000000000001",
+        "name": "Delhi",
+        "code": "DL",
+        "is_active": true,
+        "created_at": "2026-12-01T00:00:04.878Z",
+        "updated_at": "2026-12-01T00:00:04.878Z"
+      }
+    ],
+    [
+      "22222222-2222-4222-a222-000000000004",
+      {
+        "id": "22222222-2222-4222-a222-000000000004",
+        "country_id": "11111111-1111-4111-a111-000000000001",
+        "name": "Karnataka",
+        "code": "KA",
+        "is_active": true,
+        "created_at": "2026-12-01T00:00:04.878Z",
+        "updated_at": "2026-12-01T00:00:04.878Z"
+      }
+    ],
+    [
+      "22222222-2222-4222-a222-000000000005",
+      {
+        "id": "22222222-2222-4222-a222-000000000005",
+        "country_id": "11111111-1111-4111-a111-000000000001",
+        "name": "Telangana",
+        "code": "TS",
+        "is_active": true,
+        "created_at": "2026-12-01T00:00:04.878Z",
+        "updated_at": "2026-12-01T00:00:04.878Z"
+      }
+    ],
+    [
+      "22222222-2222-4222-a222-000000000006",
+      {
+        "id": "22222222-2222-4222-a222-000000000006",
+        "country_id": "11111111-1111-4111-a111-000000000001",
+        "name": "Tamil Nadu",
+        "code": "TN",
+        "is_active": true,
+        "created_at": "2026-12-01T00:00:04.878Z",
+        "updated_at": "2026-12-01T00:00:04.878Z"
+      }
+    ],
+    [
+      "22222222-2222-4222-a222-000000000007",
+      {
+        "id": "22222222-2222-4222-a222-000000000007",
+        "country_id": "11111111-1111-4111-a111-000000000001",
+        "name": "West Bengal",
+        "code": "WB",
+        "is_active": true,
+        "created_at": "2026-12-01T00:00:04.878Z",
+        "updated_at": "2026-12-01T00:00:04.878Z"
+      }
+    ],
+    [
+      "22222222-2222-4222-a222-000000000008",
+      {
+        "id": "22222222-2222-4222-a222-000000000008",
+        "country_id": "11111111-1111-4111-a111-000000000001",
+        "name": "Rajasthan",
+        "code": "RJ",
+        "is_active": true,
+        "created_at": "2026-12-01T00:00:04.878Z",
+        "updated_at": "2026-12-01T00:00:04.878Z"
+      }
+    ],
+    [
+      "22222222-2222-4222-a222-000000000009",
+      {
+        "id": "22222222-2222-4222-a222-000000000009",
+        "country_id": "11111111-1111-4111-a111-000000000001",
+        "name": "Uttar Pradesh",
+        "code": "UP",
+        "is_active": true,
+        "created_at": "2026-12-01T00:00:04.878Z",
+        "updated_at": "2026-12-01T00:00:04.878Z"
+      }
+    ],
+    [
+      "22222222-2222-4222-a222-000000000010",
+      {
+        "id": "22222222-2222-4222-a222-000000000010",
+        "country_id": "11111111-1111-4111-a111-000000000001",
+        "name": "Madhya Pradesh",
+        "code": "MP",
+        "is_active": true,
+        "created_at": "2026-12-01T00:00:04.878Z",
+        "updated_at": "2026-12-01T00:00:04.878Z"
+      }
+    ]
+  ],
+  "cities": [
+    [
+      "b03bd0a4-87e6-47ed-93e4-022fd13ee226",
+      {
+        "id": "b03bd0a4-87e6-47ed-93e4-022fd13ee226",
+        "state_id": "22222222-2222-4222-a222-000000000001",
+        "country_id": "11111111-1111-4111-a111-000000000001",
+        "name": "Ahmedabad",
+        "code": "AMD",
+        "latitude": 23.0225,
+        "longitude": 72.5714,
+        "is_active": true,
+        "created_at": "2026-12-01T00:00:04.878Z",
+        "updated_at": "2026-12-01T00:00:04.878Z"
+      }
+    ],
+    [
+      "8cd2dfe5-c167-471b-9b19-ebb64f63262e",
+      {
+        "id": "8cd2dfe5-c167-471b-9b19-ebb64f63262e",
+        "state_id": "22222222-2222-4222-a222-000000000001",
+        "country_id": "11111111-1111-4111-a111-000000000001",
+        "name": "Surat",
+        "code": "STV",
+        "latitude": 21.1702,
+        "longitude": 72.8311,
+        "is_active": true,
+        "created_at": "2026-12-01T00:00:04.878Z",
+        "updated_at": "2026-12-01T00:00:04.878Z"
+      }
+    ],
+    [
+      "33333333-3333-4333-a333-000000000003",
+      {
+        "id": "33333333-3333-4333-a333-000000000003",
+        "state_id": "22222222-2222-4222-a222-000000000001",
+        "country_id": "11111111-1111-4111-a111-000000000001",
+        "name": "Vadodara",
+        "code": "BDQ",
+        "latitude": 22.3072,
+        "longitude": 73.1812,
+        "is_active": true,
+        "created_at": "2026-12-01T00:00:04.878Z",
+        "updated_at": "2026-12-01T00:00:04.878Z"
+      }
+    ],
+    [
+      "33333333-3333-4333-a333-000000000004",
+      {
+        "id": "33333333-3333-4333-a333-000000000004",
+        "state_id": "22222222-2222-4222-a222-000000000001",
+        "country_id": "11111111-1111-4111-a111-000000000001",
+        "name": "Rajkot",
+        "code": "RAJ",
+        "latitude": 22.3039,
+        "longitude": 70.8022,
+        "is_active": true,
+        "created_at": "2026-12-01T00:00:04.878Z",
+        "updated_at": "2026-12-01T00:00:04.878Z"
+      }
+    ],
+    [
+      "33333333-3333-4333-a333-000000000005",
+      {
+        "id": "33333333-3333-4333-a333-000000000005",
+        "state_id": "22222222-2222-4222-a222-000000000002",
+        "country_id": "11111111-1111-4111-a111-000000000001",
+        "name": "Mumbai",
+        "code": "BOM",
+        "latitude": 19.076,
+        "longitude": 72.8777,
+        "is_active": true,
+        "created_at": "2026-12-01T00:00:04.878Z",
+        "updated_at": "2026-12-01T00:00:04.878Z"
+      }
+    ],
+    [
+      "33333333-3333-4333-a333-000000000006",
+      {
+        "id": "33333333-3333-4333-a333-000000000006",
+        "state_id": "22222222-2222-4222-a222-000000000002",
+        "country_id": "11111111-1111-4111-a111-000000000001",
+        "name": "Pune",
+        "code": "PNQ",
+        "latitude": 18.5204,
+        "longitude": 73.8567,
+        "is_active": true,
+        "created_at": "2026-12-01T00:00:04.878Z",
+        "updated_at": "2026-12-01T00:00:04.878Z"
+      }
+    ],
+    [
+      "33333333-3333-4333-a333-000000000007",
+      {
+        "id": "33333333-3333-4333-a333-000000000007",
+        "state_id": "22222222-2222-4222-a222-000000000003",
+        "country_id": "11111111-1111-4111-a111-000000000001",
+        "name": "Delhi NCR",
+        "code": "DEL",
+        "latitude": 28.6139,
+        "longitude": 77.209,
+        "is_active": true,
+        "created_at": "2026-12-01T00:00:04.878Z",
+        "updated_at": "2026-12-01T00:00:04.878Z"
+      }
+    ],
+    [
+      "33333333-3333-4333-a333-000000000008",
+      {
+        "id": "33333333-3333-4333-a333-000000000008",
+        "state_id": "22222222-2222-4222-a222-000000000004",
+        "country_id": "11111111-1111-4111-a111-000000000001",
+        "name": "Bengaluru",
+        "code": "BLR",
+        "latitude": 12.9716,
+        "longitude": 77.5946,
+        "is_active": true,
+        "created_at": "2026-12-01T00:00:04.878Z",
+        "updated_at": "2026-12-01T00:00:04.878Z"
+      }
+    ],
+    [
+      "33333333-3333-4333-a333-000000000009",
+      {
+        "id": "33333333-3333-4333-a333-000000000009",
+        "state_id": "22222222-2222-4222-a222-000000000005",
+        "country_id": "11111111-1111-4111-a111-000000000001",
+        "name": "Hyderabad",
+        "code": "HYD",
+        "latitude": 17.385,
+        "longitude": 78.4867,
+        "is_active": true,
+        "created_at": "2026-12-01T00:00:04.878Z",
+        "updated_at": "2026-12-01T00:00:04.878Z"
+      }
+    ]
+  ],
+  "localities": [
+    [
+      "44444444-4444-4444-a444-000000000001",
+      {
+        "id": "44444444-4444-4444-a444-000000000001",
+        "city_id": "b03bd0a4-87e6-47ed-93e4-022fd13ee226",
+        "name": "Bodakdev",
+        "postal_code": "380054",
+        "latitude": 23.0338,
+        "longitude": 72.515,
+        "is_active": true,
+        "created_at": "2026-12-01T00:00:04.878Z",
+        "updated_at": "2026-12-01T00:00:04.878Z"
+      }
+    ],
+    [
+      "44444444-4444-4444-a444-000000000002",
+      {
+        "id": "44444444-4444-4444-a444-000000000002",
+        "city_id": "b03bd0a4-87e6-47ed-93e4-022fd13ee226",
+        "name": "Vastrapur",
+        "postal_code": "380015",
+        "latitude": 23.0304,
+        "longitude": 72.5298,
+        "is_active": true,
+        "created_at": "2026-12-01T00:00:04.878Z",
+        "updated_at": "2026-12-01T00:00:04.878Z"
+      }
+    ],
+    [
+      "44444444-4444-4444-a444-000000000003",
+      {
+        "id": "44444444-4444-4444-a444-000000000003",
+        "city_id": "b03bd0a4-87e6-47ed-93e4-022fd13ee226",
+        "name": "Satellite",
+        "postal_code": "380015",
+        "latitude": 23.027,
+        "longitude": 72.512,
+        "is_active": true,
+        "created_at": "2026-12-01T00:00:04.878Z",
+        "updated_at": "2026-12-01T00:00:04.878Z"
+      }
+    ],
+    [
+      "44444444-4444-4444-a444-000000000004",
+      {
+        "id": "44444444-4444-4444-a444-000000000004",
+        "city_id": "b03bd0a4-87e6-47ed-93e4-022fd13ee226",
+        "name": "Prahlad Nagar",
+        "postal_code": "380015",
+        "latitude": 23.0124,
+        "longitude": 72.5085,
+        "is_active": true,
+        "created_at": "2026-12-01T00:00:04.878Z",
+        "updated_at": "2026-12-01T00:00:04.878Z"
+      }
+    ],
+    [
+      "44444444-4444-4444-a444-000000000005",
+      {
+        "id": "44444444-4444-4444-a444-000000000005",
+        "city_id": "b03bd0a4-87e6-47ed-93e4-022fd13ee226",
+        "name": "SG Highway",
+        "postal_code": "380054",
+        "latitude": 23.0504,
+        "longitude": 72.5085,
+        "is_active": true,
+        "created_at": "2026-12-01T00:00:04.878Z",
+        "updated_at": "2026-12-01T00:00:04.878Z"
+      }
+    ],
+    [
+      "44444444-4444-4444-a444-000000000006",
+      {
+        "id": "44444444-4444-4444-a444-000000000006",
+        "city_id": "8cd2dfe5-c167-471b-9b19-ebb64f63262e",
+        "name": "Vesu",
+        "postal_code": "395007",
+        "latitude": 21.1418,
+        "longitude": 72.7709,
+        "is_active": true,
+        "created_at": "2026-12-01T00:00:04.878Z",
+        "updated_at": "2026-12-01T00:00:04.878Z"
+      }
+    ],
+    [
+      "44444444-4444-4444-a444-000000000007",
+      {
+        "id": "44444444-4444-4444-a444-000000000007",
+        "city_id": "8cd2dfe5-c167-471b-9b19-ebb64f63262e",
+        "name": "Adajan",
+        "postal_code": "395009",
+        "latitude": 21.1926,
+        "longitude": 72.7997,
+        "is_active": true,
+        "created_at": "2026-12-01T00:00:04.878Z",
+        "updated_at": "2026-12-01T00:00:04.878Z"
+      }
+    ],
+    [
+      "44444444-4444-4444-a444-000000000008",
+      {
+        "id": "44444444-4444-4444-a444-000000000008",
+        "city_id": "8cd2dfe5-c167-471b-9b19-ebb64f63262e",
+        "name": "Piplod",
+        "postal_code": "395007",
+        "latitude": 21.1558,
+        "longitude": 72.7749,
+        "is_active": true,
+        "created_at": "2026-12-01T00:00:04.878Z",
+        "updated_at": "2026-12-01T00:00:04.878Z"
+      }
+    ],
+    [
+      "44444444-4444-4444-a444-000000000009",
+      {
+        "id": "44444444-4444-4444-a444-000000000009",
+        "city_id": "33333333-3333-4333-a333-000000000005",
+        "name": "Bandra Kurla Complex (BKC)",
+        "postal_code": "400051",
+        "latitude": 19.0657,
+        "longitude": 72.8687,
+        "is_active": true,
+        "created_at": "2026-12-01T00:00:04.878Z",
+        "updated_at": "2026-12-01T00:00:04.878Z"
+      }
+    ],
+    [
+      "44444444-4444-4444-a444-000000000010",
+      {
+        "id": "44444444-4444-4444-a444-000000000010",
+        "city_id": "33333333-3333-4333-a333-000000000008",
+        "name": "Koramangala",
+        "postal_code": "560034",
+        "latitude": 12.9352,
+        "longitude": 77.6245,
+        "is_active": true,
+        "created_at": "2026-12-01T00:00:04.878Z",
+        "updated_at": "2026-12-01T00:00:04.878Z"
+      }
+    ]
+  ],
   "ledger": [
     {
       "id": "0e8dcc19-6d53-4ee9-8f05-ca330e19b216",
@@ -642,6 +1278,26 @@
   ],
   "tickets": [],
   "auditLogs": [
+    {
+      "id": "aud-2n1rldr",
+      "timestamp": "2026-12-01T06:19:45.370Z",
+      "operator_email": "admin@parkbnb.in",
+      "action": "SPACE_APPROVED",
+      "category": "space",
+      "target_id": "ff7a4a7c-c1a8-48af-98d7-a4fd1de013d1",
+      "target_name": "Covered Basement Parking Bay",
+      "details": "Staff updated space status to approved."
+    },
+    {
+      "id": "aud-xt6nf42",
+      "timestamp": "2026-12-01T06:19:23.807Z",
+      "operator_email": "jayesh@gmail.com",
+      "action": "SPACE_SUBMITTED",
+      "category": "space",
+      "target_id": "ff7a4a7c-c1a8-48af-98d7-a4fd1de013d1",
+      "target_name": "Covered Basement Parking Bay",
+      "details": "Owner jayesh patel submitted parking space \"Covered Basement Parking Bay\" for admin verification."
+    },
     {
       "id": "aud-7y2q5bo",
       "timestamp": "2026-11-30T07:32:58.893Z",

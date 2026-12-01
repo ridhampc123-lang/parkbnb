@@ -4,6 +4,8 @@ import crypto from 'crypto';
 import { revalidatePath } from 'next/cache';
 import { getServerSession } from '@/lib/auth/session';
 import { repository } from '@/lib/db/supabase-repository';
+import { locationRepo } from '@/lib/location/location-repository';
+import { availabilityRepo } from '@/lib/availability/availability-repository';
 import { getLocalStore } from '@/lib/store/marketplace-store';
 import { Booking, CustomerVehicle, VehicleType } from '@/types/database';
 
@@ -29,6 +31,21 @@ export async function initiateBookingHoldAction(params: {
   const space = await repository.getSpaceById(spaceId);
   if (!space || space.status !== 'approved' || !space.is_active) {
     return { error: 'This parking space is currently not available for reservation.' };
+  }
+
+  // Enforce active city check so bookings cannot be created in deactivated cities
+  if (space.property?.city || space.property?.city_id) {
+    const activeCities = await locationRepo.getCities({ activeOnly: true });
+    if (activeCities.length > 0) {
+      const cityActive = activeCities.some(
+        (c) =>
+          (space.property?.city_id && c.id === space.property.city_id) ||
+          (space.property?.city && c.name.toLowerCase() === space.property.city.trim().toLowerCase())
+      );
+      if (!cityActive) {
+        return { error: `Parking reservations in ${space.property?.city || 'this city'} are currently paused.` };
+      }
+    }
   }
 
   // Validate reservation duration
@@ -72,7 +89,19 @@ export async function initiateBookingHoldAction(params: {
     return { error: 'Please select or enter a valid vehicle for parking access.' };
   }
 
-  // Concurrency check & 10-minute temporary inventory reservation
+  // Central availability evaluation (listing open/closed, weekly rules, blocks, bookings, active holds, vehicle compatibility)
+  const evaluation = await availabilityRepo.evaluateSpace(spaceId, startTime, endTime, {
+    excludingCustomerId: session.user.id,
+    vehicleType: resolvedVehicle.vehicle_type,
+  });
+  if (!evaluation.available) {
+    return {
+      error: evaluation.customerMessage || 'This time slot is unavailable for reservation.',
+      reasonCode: evaluation.reasonCode,
+    };
+  }
+
+  // Concurrency-locked & atomic 10-minute temporary inventory reservation
   const hold = await repository.createHold(spaceId, session.user.id, startTime, endTime, 10);
   if (!hold) {
     return { error: 'This time slot is no longer available. Another driver has reserved or is booking it.' };
@@ -157,6 +186,20 @@ export async function confirmBookingPaymentAction(params: {
     return { success: true, booking };
   }
 
+  // Re-validate availability right before confirmation (prevents confirming after listing closure, blocks, or expired hold race)
+  const recheck = await availabilityRepo.evaluateSpace(booking.space_id, booking.start_time, booking.end_time, {
+    excludingCustomerId: booking.customer_id,
+    enforceLeadTime: false,
+  });
+  if (!recheck.available) {
+    await repository.updateBookingStatus(booking.id, 'payment_failed', 'Slot became unavailable before confirmation');
+    await repository.releaseHold(booking.space_id, booking.customer_id);
+    return {
+      error: recheck.customerMessage || 'This parking space is no longer available for confirmation. No reservation was finalized.',
+      reasonCode: recheck.reasonCode,
+    };
+  }
+
   // Verify Razorpay signature if secret and signature are provided
   const rzpSecret = process.env.RAZORPAY_KEY_SECRET;
   if (rzpSecret && params.orderId && params.signature) {
@@ -171,8 +214,20 @@ export async function confirmBookingPaymentAction(params: {
     }
   }
 
-  // Update status atomically to confirmed
-  await repository.updateBookingStatus(booking.id, 'confirmed');
+  // Update status atomically to confirmed (enforces DB GiST exclusion constraint)
+  try {
+    await repository.updateBookingStatus(booking.id, 'confirmed');
+  } catch (err: any) {
+    if (err?.message === 'BOOKING_CONFLICT_DETECTED') {
+      await repository.updateBookingStatus(booking.id, 'payment_failed', 'Database booking overlap detected');
+      await repository.releaseHold(booking.space_id, booking.customer_id);
+      return {
+        error: 'This time slot was just confirmed by another driver. Your reservation could not be completed.',
+        reasonCode: 'BOOKING_CONFLICT',
+      };
+    }
+    throw err;
+  }
 
   // Record double-entry financial ledger entries (idempotent)
   await repository.recordLedgerEntry({
@@ -378,13 +433,43 @@ export async function customerCheckOutAction(bookingId: string) {
   };
 }
 
+export async function releaseBookingHoldOnFailureAction(params: {
+  bookingId: string;
+  reason?: string;
+}) {
+  const session = await getServerSession();
+  if (!session.isAuthenticated || !session.user) {
+    return { error: 'Unauthorized.' };
+  }
+
+  const booking = await repository.getBookingById(params.bookingId);
+  if (!booking) return { success: true };
+
+  if (booking.customer_id !== session.user.id && session.role !== 'admin') {
+    return { error: 'Access forbidden.' };
+  }
+
+  if (booking.status === 'hold_pending') {
+    await repository.updateBookingStatus(
+      booking.id,
+      'payment_failed',
+      params.reason || 'Payment cancelled or failed before confirmation'
+    );
+    await repository.releaseHold(booking.space_id, booking.customer_id);
+    revalidatePath(`/parking/${booking.space_id}`);
+  }
+
+  return { success: true };
+}
+
 export async function checkSpaceAvailabilityAction(params: {
   spaceId: string;
   startTime: string;
   endTime: string;
   customerId?: string;
+  vehicleType?: VehicleType;
 }) {
-  const { spaceId, startTime, endTime, customerId } = params;
+  const { spaceId, startTime, endTime, customerId, vehicleType } = params;
   if (!spaceId || !startTime || !endTime) {
     return { available: false, error: 'Missing parameters for availability check.' };
   }
@@ -395,13 +480,17 @@ export async function checkSpaceAvailabilityAction(params: {
     return { available: false, error: 'Departure time must be strictly after arrival time.' };
   }
 
-  const available = await repository.isSpaceAvailable(spaceId, startTime, endTime, customerId);
-  const intervals = getLocalStore().getBookedIntervals(spaceId, startTime.slice(0, 10));
+  const evaluation = await availabilityRepo.evaluateSpace(spaceId, startTime, endTime, {
+    excludingCustomerId: customerId,
+    vehicleType,
+  });
+  const intervals = await availabilityRepo.getPublicBusyIntervals(spaceId, startTime.slice(0, 10));
 
   return {
-    available,
+    available: evaluation.available,
+    reasonCode: evaluation.reasonCode,
     intervals,
-    error: available ? undefined : 'This parking space is already reserved by another driver for the selected time window.',
+    error: evaluation.available ? undefined : evaluation.customerMessage,
   };
 }
 
@@ -409,27 +498,26 @@ export async function checkBatchAvailabilityAction(params: {
   spaceIds: string[];
   startTime: string;
   endTime: string;
+  vehicleType?: VehicleType;
 }) {
-  const { spaceIds, startTime, endTime } = params;
+  const { spaceIds, startTime, endTime, vehicleType } = params;
   if (!spaceIds || spaceIds.length === 0 || !startTime || !endTime) {
-    return { availabilityMap: {} };
+    return { availabilityMap: {}, detailsMap: {} };
   }
 
   const startMs = new Date(startTime).getTime();
   const endMs = new Date(endTime).getTime();
   if (isNaN(startMs) || isNaN(endMs) || endMs <= startMs) {
-    return { availabilityMap: {} };
+    return { availabilityMap: {}, detailsMap: {} };
   }
 
+  const detailsMap = await availabilityRepo.evaluateBatchSpaces(spaceIds, startTime, endTime, vehicleType);
   const availabilityMap: Record<string, boolean> = {};
-  await Promise.all(
-    spaceIds.map(async (id) => {
-      const isAvail = await repository.isSpaceAvailable(id, startTime, endTime);
-      availabilityMap[id] = isAvail;
-    })
-  );
+  for (const id of spaceIds) {
+    availabilityMap[id] = Boolean(detailsMap[id]?.available);
+  }
 
-  return { availabilityMap };
+  return { availabilityMap, detailsMap };
 }
 
 export async function getSpaceBookedIntervalsAction(params: {
@@ -438,6 +526,6 @@ export async function getSpaceBookedIntervalsAction(params: {
 }) {
   const { spaceId, date } = params;
   if (!spaceId) return { intervals: [] };
-  const intervals = getLocalStore().getBookedIntervals(spaceId, date);
+  const intervals = await availabilityRepo.getPublicBusyIntervals(spaceId, date);
   return { intervals };
 }

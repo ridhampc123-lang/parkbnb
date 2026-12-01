@@ -11,9 +11,11 @@ import {
   PlusCircle,
   Menu,
   X,
-  ShieldCheck
+  ShieldCheck,
+  ChevronDown
 } from 'lucide-react';
 import { logoutAction } from '@/server/actions/auth-actions';
+import { useLocationContext } from '@/components/location/location-provider';
 
 interface NavbarClientProps {
   session: {
@@ -28,23 +30,38 @@ interface NavbarClientProps {
 
 export function NavbarClient({ session }: NavbarClientProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const { selectedCity, openModal } = useLocationContext();
+
+  const cityLabel = selectedCity
+    ? `${selectedCity.name}, ${selectedCity.stateName}`
+    : 'Select City';
 
   return (
     <header className="sticky top-0 z-50 bg-white/95 backdrop-blur-md border-b border-border transition-colors">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex items-center justify-between h-16">
-          {/* Logo */}
-          <Link href="/" className="flex items-center gap-2.5 font-bold text-xl text-primary tracking-tight">
-            <div className="bg-primary text-white p-2 rounded-control flex items-center justify-center shadow-xs">
-              <Car className="w-5 h-5" />
-            </div>
-            <span className="font-extrabold text-foreground">
-              Park<span className="text-accent">BnB</span>
-            </span>
-            <span className="text-[10px] font-bold bg-primary-soft text-primary px-2 py-0.5 rounded-full uppercase tracking-wider ml-1 border border-primary/20">
-              India
-            </span>
-          </Link>
+        <div className="flex items-center justify-between h-16 gap-2">
+          {/* Logo + Active City Selector */}
+          <div className="flex items-center gap-2.5 min-w-0">
+            <Link href="/" className="flex items-center gap-2 font-bold text-xl text-primary tracking-tight shrink-0">
+              <div className="bg-primary text-white p-2 rounded-control flex items-center justify-center shadow-xs">
+                <Car className="w-5 h-5" />
+              </div>
+              <span className="font-extrabold text-foreground">
+                Park<span className="text-accent">BnB</span>
+              </span>
+            </Link>
+
+            <button
+              type="button"
+              onClick={() => openModal()}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-surface-muted hover:bg-primary-soft border border-border hover:border-primary/40 text-xs font-bold text-foreground hover:text-primary transition-colors truncate max-w-[175px] sm:max-w-[230px]"
+              title="Change active parking city"
+            >
+              <MapPin className="w-3.5 h-3.5 text-primary shrink-0" />
+              <span className="truncate">{cityLabel}</span>
+              <ChevronDown className="w-3 h-3 text-muted-foreground shrink-0" />
+            </button>
+          </div>
 
           {/* Center Public Navigation */}
           <nav className="hidden md:flex items-center space-x-6 text-sm font-medium text-foreground">

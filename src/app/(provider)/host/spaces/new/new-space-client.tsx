@@ -1,13 +1,13 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { createSpaceAction } from '@/server/actions/space-actions';
 import { SpaceCreatedCelebrationModal } from '@/components/ui/celebration-modals';
-import { INDIAN_CITIES } from '@/lib/constants/cities';
 import { resolvePincode, parseGoogleMapsUrl, isValidPincode } from '@/lib/location/pincode-directory';
-import { ProviderProfile, ParkingSpace } from '@/types/database';
+import { ProviderProfile, ParkingSpace, Country, Locality } from '@/types/database';
+import { CityWithStats, StateWithStats } from '@/lib/location/location-repository';
 import {
   Building,
   MapPin,
@@ -38,6 +38,9 @@ interface NewSpaceClientProps {
   initialTitles: string[];
   existingProvider?: ProviderProfile;
   userFullName: string;
+  initialCountries?: Country[];
+  initialStates?: StateWithStats[];
+  initialCities?: CityWithStats[];
 }
 
 interface UploadedPhotoItem {
@@ -70,14 +73,33 @@ export function NewSpaceClient({
   initialTitles,
   existingProvider,
   userFullName,
+  initialCountries = [],
+  initialStates = [],
+  initialCities = [],
 }: NewSpaceClientProps) {
   const router = useRouter();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   // -------------------------------------------------------------
-  // Location & Address State (Zero-Google-API Postal Engine)
+  // Controlled Cascading Location State (Database-Backed)
   // -------------------------------------------------------------
+  const defaultCountryId = initialCountries[0]?.id || '11111111-1111-4111-a111-000000000001';
+  const defaultAhmedabad = initialCities.find((c) => c.name.toLowerCase() === 'ahmedabad') || initialCities[0];
+  const defaultStateId =
+    defaultAhmedabad?.state_id ||
+    initialStates.find((s) => s.name.toLowerCase() === 'gujarat')?.id ||
+    initialStates[0]?.id ||
+    '';
+
+  const [selectedCountryId, setSelectedCountryId] = useState(defaultCountryId);
+  const [selectedStateId, setSelectedStateId] = useState(defaultStateId);
+  const [selectedCityId, setSelectedCityId] = useState(defaultAhmedabad?.id || '');
+  const [cityLocalities, setCityLocalities] = useState<Locality[]>([]);
+  const [loadingLocalities, setLoadingLocalities] = useState(false);
+  const [selectedLocalityId, setSelectedLocalityId] = useState<string>('');
+  const [isCustomArea, setIsCustomArea] = useState(false);
+
   const [postalCode, setPostalCode] = useState('380015');
   const [isResolvingPin, setIsResolvingPin] = useState(false);
   const [pinDetails, setPinDetails] = useState<{
@@ -86,16 +108,9 @@ export function NewSpaceClient({
     district?: string;
     localities?: string[];
     source?: string;
-  } | null>({
-    city: 'Ahmedabad',
-    state: 'Gujarat',
-    district: 'Ahmedabad',
-    localities: ['Bodakdev', 'Satellite', 'Vastrapur', 'SG Highway', 'ISCON'],
-    source: 'offline_directory',
-  });
+  } | null>(null);
 
-  const [selectedCityId, setSelectedCityId] = useState('ahmedabad');
-  const [area, setArea] = useState('Bodakdev');
+  const [area, setArea] = useState('');
   const [propertyTitle, setPropertyTitle] = useState('');
   const [addressLine1, setAddressLine1] = useState('');
   const [landmark, setLandmark] = useState('');
@@ -105,8 +120,67 @@ export function NewSpaceClient({
     message?: string;
   } | null>(null);
 
-  const [latitude, setLatitude] = useState(23.0338);
-  const [longitude, setLongitude] = useState(72.5150);
+  const [latitude, setLatitude] = useState(defaultAhmedabad?.latitude || 23.0225);
+  const [longitude, setLongitude] = useState(defaultAhmedabad?.longitude || 72.5714);
+
+  const availableStates = useMemo(() => {
+    return initialStates.filter((s) => !selectedCountryId || s.country_id === selectedCountryId || true);
+  }, [initialStates, selectedCountryId]);
+
+  const selectedState = useMemo(
+    () => availableStates.find((s) => s.id === selectedStateId),
+    [availableStates, selectedStateId]
+  );
+
+  const availableCities = useMemo(() => {
+    if (!selectedState) return initialCities;
+    return initialCities.filter(
+      (c) =>
+        c.state_id === selectedState.id ||
+        c.stateName.toLowerCase() === selectedState.name.toLowerCase()
+    );
+  }, [initialCities, selectedState]);
+
+  const currentCity = useMemo(
+    () => availableCities.find((c) => c.id === selectedCityId) || initialCities.find((c) => c.id === selectedCityId),
+    [availableCities, initialCities, selectedCityId]
+  );
+
+  // Fetch DB localities whenever selectedCityId changes
+  useEffect(() => {
+    let cancelled = false;
+    async function loadLocalities() {
+      if (!selectedCityId) {
+        setCityLocalities([]);
+        return;
+      }
+      setLoadingLocalities(true);
+      try {
+        const res = await fetch(`/api/locations/localities?cityId=${encodeURIComponent(selectedCityId)}`);
+        const data = await res.json();
+        if (!cancelled && data.success && Array.isArray(data.localities)) {
+          setCityLocalities(data.localities);
+          if (data.localities.length > 0) {
+            setSelectedLocalityId(data.localities[0].id);
+            setArea(data.localities[0].name);
+            setIsCustomArea(false);
+          } else {
+            setSelectedLocalityId('custom');
+            setIsCustomArea(true);
+            setArea('');
+          }
+        }
+      } catch {
+        if (!cancelled) setCityLocalities([]);
+      } finally {
+        if (!cancelled) setLoadingLocalities(false);
+      }
+    }
+    loadLocalities();
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedCityId]);
 
   // -------------------------------------------------------------
   // Spot Architecture & Amenities
@@ -166,10 +240,8 @@ export function NewSpaceClient({
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
-  const currentCity = INDIAN_CITIES.find(c => c.id === selectedCityId) || INDIAN_CITIES[0];
-
   // -------------------------------------------------------------
-  // Instant PIN Code Auto-Fetch
+  // Instant PIN Code Auto-Fetch (matches active DB states & cities)
   // -------------------------------------------------------------
   async function handlePostalCodeChange(val: string) {
     const clean = val.replace(/\D/g, '').slice(0, 6);
@@ -185,19 +257,24 @@ export function NewSpaceClient({
             setLatitude(res.latitude);
             setLongitude(res.longitude);
           }
-          if (res.localities && res.localities.length > 0) {
-            setArea(res.localities[0]);
+
+          // Match city in active DB cities
+          const matchedCity = initialCities.find(
+            (c) =>
+              c.name.toLowerCase() === res.city.toLowerCase() ||
+              c.name.toLowerCase() === res.district.toLowerCase() ||
+              res.district.toLowerCase().includes(c.name.toLowerCase()) ||
+              c.name.toLowerCase().includes(res.city.toLowerCase())
+          );
+          if (matchedCity) {
+            setSelectedStateId(matchedCity.state_id);
+            setSelectedCityId(matchedCity.id);
           }
 
-          // Match city
-          const matched = INDIAN_CITIES.find(
-            c => c.name.toLowerCase() === res.city.toLowerCase() ||
-                 c.name.toLowerCase() === res.district.toLowerCase() ||
-                 res.district.toLowerCase().includes(c.name.toLowerCase()) ||
-                 c.name.toLowerCase().includes(res.city.toLowerCase())
-          );
-          if (matched) {
-            setSelectedCityId(matched.id);
+          if (res.localities && res.localities.length > 0) {
+            setArea(res.localities[0]);
+            setIsCustomArea(true);
+            setSelectedLocalityId('custom');
           }
         }
       } catch (err) {
@@ -343,13 +420,66 @@ export function NewSpaceClient({
     });
   }
 
+  function handleCountryChange(countryId: string) {
+    setSelectedCountryId(countryId);
+    const matchingStates = initialStates.filter((s) => s.country_id === countryId);
+    const nextState = matchingStates[0];
+    if (nextState) {
+      handleStateChange(nextState.id);
+    } else {
+      setSelectedStateId('');
+      setSelectedCityId('');
+      setCityLocalities([]);
+      setArea('');
+    }
+  }
+
+  function handleStateChange(stateId: string) {
+    setSelectedStateId(stateId);
+    const st = initialStates.find((s) => s.id === stateId);
+    const matchingCities = initialCities.filter(
+      (c) => c.state_id === stateId || (st && c.stateName.toLowerCase() === st.name.toLowerCase())
+    );
+    const firstCity = matchingCities[0];
+    if (firstCity) {
+      setSelectedCityId(firstCity.id);
+      setLatitude(firstCity.latitude);
+      setLongitude(firstCity.longitude);
+    } else {
+      setSelectedCityId('');
+      setCityLocalities([]);
+      setSelectedLocalityId('');
+      setArea('');
+    }
+  }
+
   function handleCityChange(cityId: string) {
     setSelectedCityId(cityId);
-    const city = INDIAN_CITIES.find(c => c.id === cityId);
+    const city = initialCities.find((c) => c.id === cityId);
     if (city) {
-      setArea(city.popularAreas[0] || '');
-      setLatitude(city.lat);
-      setLongitude(city.lng);
+      setLatitude(city.latitude);
+      setLongitude(city.longitude);
+      setArea('');
+      setSelectedLocalityId('');
+    }
+  }
+
+  function handleLocalityChange(localityId: string) {
+    setSelectedLocalityId(localityId);
+    if (localityId === 'custom') {
+      setIsCustomArea(true);
+      setArea('');
+    } else {
+      setIsCustomArea(false);
+      const loc = cityLocalities.find((l) => l.id === localityId);
+      if (loc) {
+        setArea(loc.name);
+        if (loc.postal_code) setPostalCode(loc.postal_code);
+        if (loc.latitude && loc.longitude) {
+          setLatitude(Number(loc.latitude));
+          setLongitude(Number(loc.longitude));
+        }
+      }
     }
   }
 
@@ -409,9 +539,25 @@ export function NewSpaceClient({
       return;
     }
 
+    if (!currentCity) {
+      setError('Please select a valid active operating city under your chosen state.');
+      return;
+    }
+
+    if (!area || area.trim().length < 2) {
+      setError('Please select or enter an area/locality within the chosen city.');
+      return;
+    }
+
     setLoading(true);
 
     const formData = new FormData(e.currentTarget);
+    formData.set('country_id', selectedCountryId);
+    formData.set('state_id', selectedStateId);
+    formData.set('city_id', currentCity.id);
+    if (selectedLocalityId && selectedLocalityId !== 'custom') {
+      formData.set('locality_id', selectedLocalityId);
+    }
     formData.set('city', currentCity.name);
     formData.set('area', area.trim());
     formData.set('postal_code', postalCode.trim());
@@ -625,7 +771,18 @@ export function NewSpaceClient({
                       <button
                         key={loc}
                         type="button"
-                        onClick={() => setArea(loc)}
+                        onClick={() => {
+                          const dbMatch = cityLocalities.find(
+                            (l) => l.name.toLowerCase() === loc.toLowerCase()
+                          );
+                          if (dbMatch) {
+                            handleLocalityChange(dbMatch.id);
+                          } else {
+                            setSelectedLocalityId('custom');
+                            setIsCustomArea(true);
+                            setArea(loc);
+                          }
+                        }}
                         className={`text-[10px] px-2.5 py-0.5 rounded-full border transition-colors ${
                           area === loc
                             ? 'bg-primary text-white border-primary font-bold'
@@ -640,20 +797,23 @@ export function NewSpaceClient({
               )}
             </div>
 
-            {/* City & Area Select */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            {/* Controlled Cascading Selection: Country -> State -> City -> Locality */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
               <div>
                 <label className="block text-[11px] font-semibold text-foreground mb-1">
-                  Operating City <span className="text-danger">*</span>
+                  1. Country <span className="text-danger">*</span>
                 </label>
                 <select
-                  value={selectedCityId}
-                  onChange={(e) => handleCityChange(e.target.value)}
+                  value={selectedCountryId}
+                  onChange={(e) => handleCountryChange(e.target.value)}
                   className="w-full px-3 py-2 text-xs bg-surface-muted border border-border rounded-control focus:outline-none focus:border-primary text-foreground font-bold"
                 >
-                  {INDIAN_CITIES.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name} ({c.state})
+                  {(initialCountries.length > 0
+                    ? initialCountries
+                    : [{ id: '11111111-1111-4111-a111-000000000001', name: 'India' }]
+                  ).map((country) => (
+                    <option key={country.id} value={country.id}>
+                      {country.name}
                     </option>
                   ))}
                 </select>
@@ -661,7 +821,73 @@ export function NewSpaceClient({
 
               <div>
                 <label className="block text-[11px] font-semibold text-foreground mb-1">
-                  Area / Locality / Sub-Market <span className="text-danger">*</span>
+                  2. State <span className="text-danger">*</span>
+                </label>
+                <select
+                  value={selectedStateId}
+                  onChange={(e) => handleStateChange(e.target.value)}
+                  required
+                  className="w-full px-3 py-2 text-xs bg-surface-muted border border-border rounded-control focus:outline-none focus:border-primary text-foreground font-bold"
+                >
+                  <option value="" disabled>Select State</option>
+                  {availableStates.map((st) => (
+                    <option key={st.id} value={st.id}>
+                      {st.name} ({st.code})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold text-foreground mb-1">
+                  3. Operating City <span className="text-danger">*</span>
+                </label>
+                <select
+                  value={selectedCityId}
+                  onChange={(e) => handleCityChange(e.target.value)}
+                  required
+                  className="w-full px-3 py-2 text-xs bg-surface-muted border border-border rounded-control focus:outline-none focus:border-primary text-foreground font-bold"
+                >
+                  <option value="" disabled>
+                    {availableCities.length === 0 ? 'No active cities in state' : 'Select Active City'}
+                  </option>
+                  {availableCities.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold text-foreground mb-1">
+                  4. Locality / Area <span className="text-danger">*</span>
+                </label>
+                {loadingLocalities ? (
+                  <div className="px-3 py-2 text-xs bg-surface-muted border border-border rounded-control text-muted-foreground flex items-center gap-1.5">
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" /> Loading areas...
+                  </div>
+                ) : (
+                  <select
+                    value={selectedLocalityId}
+                    onChange={(e) => handleLocalityChange(e.target.value)}
+                    className="w-full px-3 py-2 text-xs bg-surface-muted border border-border rounded-control focus:outline-none focus:border-primary text-foreground font-semibold"
+                  >
+                    {cityLocalities.map((loc) => (
+                      <option key={loc.id} value={loc.id}>
+                        {loc.name}
+                      </option>
+                    ))}
+                    <option value="custom">+ Enter Specific Area / Sub-Locality</option>
+                  </select>
+                )}
+              </div>
+            </div>
+
+            {(isCustomArea || cityLocalities.length === 0) && (
+              <div>
+                <label className="block text-[11px] font-semibold text-foreground mb-1">
+                  Specify Area / Locality in {currentCity?.name || 'City'} <span className="text-danger">*</span>
                 </label>
                 <input
                   type="text"
@@ -669,10 +895,43 @@ export function NewSpaceClient({
                   required
                   value={area}
                   onChange={(e) => setArea(e.target.value)}
-                  placeholder="e.g. Bodakdev / BKC / Koramangala / DLF Cyber City"
+                  placeholder={`e.g. Specific road or sector in ${currentCity?.name || 'your city'}`}
                   className="w-full px-3 py-2 text-xs bg-surface-muted border border-border rounded-control focus:outline-none focus:border-primary text-foreground font-semibold"
                 />
               </div>
+            )}
+
+            {/* Exact Map Coordinates Capture (Explicit Owner Entry / Verification) */}
+            <div className="p-3.5 bg-surface-muted rounded-control border border-border grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[11px] font-semibold text-foreground mb-1">
+                  Exact Spot Latitude <span className="text-danger">*</span>
+                </label>
+                <input
+                  type="number"
+                  step="0.000001"
+                  required
+                  value={latitude}
+                  onChange={(e) => setLatitude(Number(e.target.value))}
+                  className="w-full px-3 py-2 text-xs bg-surface border border-border rounded-control font-mono focus:outline-none focus:border-primary"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-foreground mb-1">
+                  Exact Spot Longitude <span className="text-danger">*</span>
+                </label>
+                <input
+                  type="number"
+                  step="0.000001"
+                  required
+                  value={longitude}
+                  onChange={(e) => setLongitude(Number(e.target.value))}
+                  className="w-full px-3 py-2 text-xs bg-surface border border-border rounded-control font-mono focus:outline-none focus:border-primary"
+                />
+              </div>
+              <p className="sm:col-span-2 text-[10px] text-muted-foreground">
+                Coordinates automatically align to your selected city/PIN or Google Maps pin. Adjust them to match the exact entry gate of your parking slot.
+              </p>
             </div>
 
             {/* Building & Address Line 1 */}

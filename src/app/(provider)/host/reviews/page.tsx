@@ -1,5 +1,5 @@
 import { getServerSession } from '@/lib/auth/session';
-import { getLocalStore } from '@/lib/store/marketplace-store';
+import { repository } from '@/lib/db/supabase-repository';
 import { redirect } from 'next/navigation';
 import { HostReviewsClient } from './reviews-client';
 
@@ -11,8 +11,7 @@ export default async function HostReviewsPage() {
     redirect('/login');
   }
 
-  const store = getLocalStore();
-  const reviews = store.getReviewsByProvider(session.user!.id);
+  const reviews = await repository.getReviewsByProvider(session.user.id);
   const totalReviews = reviews.length;
   const averageRating = totalReviews > 0
     ? Math.round((reviews.reduce((sum, r) => sum + r.rating, 0) / totalReviews) * 10) / 10

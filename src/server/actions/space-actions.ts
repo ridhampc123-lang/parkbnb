@@ -8,6 +8,7 @@ import { repository } from '@/lib/db/supabase-repository';
 import { getLocalStore } from '@/lib/store/marketplace-store';
 import { ParkingSpace, Property, VehicleType, ParkingSpacePhoto } from '@/types/database';
 import { parseGoogleMapsUrl, generateGoogleMapsDirectionUrl } from '@/lib/location/pincode-directory';
+import { locationRepo } from '@/lib/location/location-repository';
 import { generateSpacePublicId, generateOwnerPublicId } from '@/lib/privacy/customer-privacy';
 
 export async function createSpaceAction(formData: FormData) {
@@ -22,7 +23,25 @@ export async function createSpaceAction(formData: FormData) {
   const propertyTitle = (formData.get('property_title') as string)?.trim() || '';
   const area = (formData.get('area') as string)?.trim() || '';
   const city = (formData.get('city') as string)?.trim() || 'Ahmedabad';
+  const countryId = (formData.get('country_id') as string)?.trim() || undefined;
+  const stateId = (formData.get('state_id') as string)?.trim() || undefined;
+  const cityId = (formData.get('city_id') as string)?.trim() || undefined;
+  const localityId = (formData.get('locality_id') as string)?.trim() || undefined;
   const parkingType = (formData.get('parking_type') as string)?.trim() || 'covered';
+
+  // Enforce centralized database location hierarchy & active city validation
+  const locationCheck = await locationRepo.validateOwnerLocationHierarchy({
+    countryId,
+    stateId,
+    cityId,
+    cityName: city,
+    localityId,
+  });
+  if (!locationCheck.valid) {
+    return { error: locationCheck.error || 'Selected location is inactive or unsupported.' };
+  }
+  const canonicalCityName = locationCheck.city.name;
+  const resolvedArea = locationCheck.locality?.name || area;
 
   // Robust, foolproof listing title resolution that NEVER fails validation
   const rawTitle = (
@@ -65,8 +84,8 @@ export async function createSpaceAction(formData: FormData) {
     resolvedGoogleMapsLink = generateGoogleMapsDirectionUrl({
       address: (formData.get('address_line1') as string) || '',
       landmark,
-      area,
-      city,
+      area: resolvedArea || area,
+      city: canonicalCityName,
       postal_code: (formData.get('postal_code') as string) || '',
       latitude,
       longitude,
@@ -77,8 +96,8 @@ export async function createSpaceAction(formData: FormData) {
     title: resolvedTitle,
     property_title: propertyTitle,
     property_type: formData.get('property_type'),
-    city,
-    area,
+    city: canonicalCityName,
+    area: resolvedArea || area,
     address_line1: formData.get('address_line1'),
     landmark,
     google_maps_link: resolvedGoogleMapsLink,
@@ -127,17 +146,21 @@ export async function createSpaceAction(formData: FormData) {
     });
   }
 
-  // 1. Create Property Record
+  // 1. Create Property Record with Canonical Location Identifiers
   const propertyId = crypto.randomUUID();
   const property: Property = {
     id: propertyId,
     provider_id: session.user.id,
+    country_id: locationCheck.countryId,
+    state_id: locationCheck.stateId,
+    city_id: locationCheck.city.id,
+    locality_id: locationCheck.locality?.id || null,
     title: validation.data.property_title,
     property_type: validation.data.property_type,
     address_line1: validation.data.address_line1,
     landmark,
-    area: validation.data.area,
-    city: validation.data.city,
+    area: resolvedArea || validation.data.area,
+    city: canonicalCityName,
     postal_code: validation.data.postal_code,
     latitude: validation.data.latitude,
     longitude: validation.data.longitude,
@@ -225,6 +248,10 @@ export async function createSpaceAction(formData: FormData) {
     height_limit_meters: validation.data.height_limit_meters || null,
     status: 'submitted', // Under review by Admin
     is_active: false,    // INACTIVE until Admin verifies and approves
+    availability_status: (formData.get('availability_status') as 'open' | 'closed') || 'open',
+    availability_schedule_mode: (formData.get('availability_schedule_mode') as 'every_day' | 'custom_weekly') || 'every_day',
+    availability_timezone: (formData.get('availability_timezone') as string) || 'Asia/Kolkata',
+    availability_updated_at: new Date().toISOString(),
     created_at: new Date().toISOString(),
     updated_at: new Date().toISOString(),
     property,
@@ -352,7 +379,12 @@ export async function hostToggleSpaceStatusAction(spaceId: string, isActive: boo
     return { error: 'Unauthorized to modify this space.' };
   }
 
-  const updated = await repository.updateParkingSpace(spaceId, { is_active: isActive });
+  const updated = await repository.updateParkingSpace(spaceId, {
+    is_active: isActive,
+    availability_status: isActive ? 'open' : 'closed',
+    availability_updated_at: new Date().toISOString(),
+    availability_updated_by: session.user.id,
+  });
 
   await repository.recordAuditLog({
     operator_email: session.profile?.email || 'host@parkbnb.in',

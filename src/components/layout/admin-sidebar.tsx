@@ -20,7 +20,8 @@ import {
   Menu,
   X,
   Database,
-  Search
+  Search,
+  MapPin
 } from 'lucide-react';
 import { logoutAction } from '@/server/actions/auth-actions';
 
@@ -57,6 +58,7 @@ export function AdminSidebar({
       badgeColor: 'bg-amber-500/20 text-amber-300 border-amber-500/30'
     },
     { href: '/admin/listings', label: 'All Parking Spaces', icon: Car },
+    { href: '/admin/locations', label: 'Cities & Locations', icon: MapPin },
     { href: '/admin/bookings', label: 'Driver Manifest', icon: Calendar },
   ];
 

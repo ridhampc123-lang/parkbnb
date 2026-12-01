@@ -35,9 +35,15 @@ import {
 } from '@/server/actions/booking-actions';
 import { generateGoogleMapsDirectionUrl } from '@/lib/location/pincode-directory';
 import { submitReviewAction } from '@/server/actions/review-actions';
-import { Booking } from '@/types/database';
+import { Booking, Review } from '@/types/database';
 
-export function BookingDetailClient({ booking }: { booking: Booking }) {
+export function BookingDetailClient({
+  booking,
+  initialReview,
+}: {
+  booking: Booking;
+  initialReview?: Review | null;
+}) {
   const router = useRouter();
 
   const [currentBooking, setCurrentBooking] = useState<Booking>(booking);
@@ -64,10 +70,11 @@ export function BookingDetailClient({ booking }: { booking: Booking }) {
   const [extendFeedback, setExtendFeedback] = useState<string | null>(null);
 
   // Review state
-  const [rating, setRating] = useState(5);
-  const [reviewComment, setReviewComment] = useState('');
+  const [rating, setRating] = useState(initialReview?.rating || 5);
+  const [reviewComment, setReviewComment] = useState(initialReview?.comment || '');
   const [reviewSubmitting, setReviewSubmitting] = useState(false);
-  const [reviewSuccess, setReviewSuccess] = useState(false);
+  const [reviewSuccess, setReviewSuccess] = useState(Boolean(initialReview));
+  const [publishedReview, setPublishedReview] = useState<Review | null>(initialReview || null);
 
   // Handle Customer Check-In (When In)
   async function handleCheckIn() {
@@ -164,6 +171,9 @@ export function BookingDetailClient({ booking }: { booking: Booking }) {
 
     if (result.success) {
       setReviewSuccess(true);
+      if (result.review) {
+        setPublishedReview(result.review);
+      }
     } else {
       alert(result.error || 'Failed to submit review');
     }
@@ -416,7 +426,7 @@ export function BookingDetailClient({ booking }: { booking: Booking }) {
               <MapPin className="w-3.5 h-3.5 text-primary shrink-0" />
               <span>
                 {currentBooking.space?.property?.address_line1 || 'Designated Premises'},{' '}
-                {currentBooking.space?.property?.area || 'Ahmedabad'}
+                {currentBooking.space?.property?.area || currentBooking.space?.property?.city || 'Verified Location'}
               </span>
               <span>•</span>
               <span className="font-mono text-[11px] px-2 py-0.5 rounded bg-surface-muted border border-border text-foreground font-semibold">
@@ -632,18 +642,37 @@ export function BookingDetailClient({ booking }: { booking: Booking }) {
           </div>
         )}
 
-        {/* Review Form for Completed Bookings */}
-        {currentBooking.status === 'completed' && (
+        {/* Review Form for Bookings */}
+        {(currentBooking.status === 'completed' || currentBooking.status === 'confirmed' || reviewSuccess || Boolean(initialReview)) && (
           <div className="border-t border-border pt-6 space-y-4">
             <h3 className="text-sm font-bold text-foreground flex items-center gap-1.5">
               <Star className="w-4 h-4 text-accent fill-accent" />
               <span>Rate Your Parking Experience</span>
             </h3>
 
-            {reviewSuccess ? (
-              <div className="p-4 bg-emerald-50 text-emerald-800 rounded-control text-xs font-semibold flex items-center gap-2 border border-emerald-200">
-                <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                <span>Thank you! Your verified parking review has been published.</span>
+            {reviewSuccess || publishedReview ? (
+              <div className="p-4 bg-emerald-50 dark:bg-emerald-950/20 text-emerald-800 dark:text-emerald-200 rounded-control text-xs space-y-2 border border-emerald-200 dark:border-emerald-800">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2 font-bold">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                    <span>Your Verified Parking Review is Published</span>
+                  </div>
+                  <div className="flex items-center gap-0.5">
+                    {[1, 2, 3, 4, 5].map((s) => (
+                      <Star
+                        key={s}
+                        className={`w-3.5 h-3.5 ${
+                          s <= (publishedReview?.rating || rating) ? 'text-accent fill-accent' : 'text-slate-300'
+                        }`}
+                      />
+                    ))}
+                  </div>
+                </div>
+                {(publishedReview?.comment || reviewComment) && (
+                  <p className="text-muted-foreground italic pl-6 text-[11px]">
+                    &quot;{publishedReview?.comment || reviewComment}&quot;
+                  </p>
+                )}
               </div>
             ) : (
               <form onSubmit={handleReviewSubmit} className="space-y-3">

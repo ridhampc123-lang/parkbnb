@@ -1,8 +1,8 @@
 'use client';
 
-import { Suspense, useState, useMemo, useEffect, useCallback } from 'react';
+import { Suspense, useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
+import { useSearchParams, useRouter } from 'next/navigation';
 import {
   Search,
   MapPin,
@@ -11,6 +11,7 @@ import {
   Zap,
   Shield,
   ChevronRight,
+  ChevronDown,
   SlidersHorizontal,
   Loader2,
   CheckCircle2,
@@ -23,11 +24,12 @@ import {
   Calendar,
   RefreshCw
 } from 'lucide-react';
-import { ParkingSpace, VehicleType } from '@/types/database';
-import { INDIAN_CITIES } from '@/lib/constants/cities';
+import { ParkingSpace, VehicleType, Locality } from '@/types/database';
 import { calculateDistanceKm, formatDistanceInfo } from '@/lib/geo/distance';
 import { checkBatchAvailabilityAction } from '@/server/actions/booking-actions';
-import { matchesSpaceSearch, normalizeCompact } from '@/lib/search/search-normalizer';
+import { matchesSpaceSearch } from '@/lib/search/search-normalizer';
+import { useLocationContext } from '@/components/location/location-provider';
+import { DEFAULT_PARKING_TIMEZONE, localDateTimeToUtcIso } from '@/lib/availability/timezone';
 
 interface ParkingSpaceWithDistance extends ParkingSpace {
   distanceKm?: number;
@@ -36,38 +38,190 @@ interface ParkingSpaceWithDistance extends ParkingSpace {
   drivingTimeMinutes?: number;
 }
 
-export function SearchClient({ initialSpaces }: { initialSpaces: ParkingSpace[] }) {
+export function SearchClient({
+  initialSpaces,
+  initialCityName = '',
+  initialCityId = '',
+}: {
+  initialSpaces: ParkingSpace[];
+  initialCityName?: string;
+  initialCityId?: string;
+}) {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const {
+    activeCities,
+    selectedCity,
+    selectCity,
+    openModal,
+    detectNearMe,
+    detectingLocation,
+    detectedLocation,
+    locationError: globalLocationError,
+    clearLocationError,
+  } = useLocationContext();
+
   const [spaces, setSpaces] = useState<ParkingSpace[]>(initialSpaces);
+  const [isCityLoading, setIsCityLoading] = useState(false);
   const [isLiveSyncing, setIsLiveSyncing] = useState(false);
   const [lastSyncedTime, setLastSyncedTime] = useState<string>('Just now');
 
-  // Keep spaces in sync when initialSpaces changes
-  useEffect(() => {
-    setSpaces(initialSpaces);
-  }, [initialSpaces]);
+  const initialDestination = searchParams.get('destination') || '';
+  const initialCity = searchParams.get('city') || initialCityName || selectedCity?.name || '';
 
-  // Live space revalidation: automatically syncs newly approved spaces without hard refresh
-  const refreshLiveSpaces = useCallback(async (isManual = false) => {
-    if (isManual) setIsLiveSyncing(true);
-    try {
-      const res = await fetch('/api/spaces/live', {
-        cache: 'no-store',
-        headers: { 'Cache-Control': 'no-cache' },
-      });
-      if (res.ok) {
-        const data = await res.json();
-        if (data.success && Array.isArray(data.spaces)) {
-          setSpaces(data.spaces);
-          const now = new Date();
-          setLastSyncedTime(`${now.getHours()}:${String(now.getMinutes()).padStart(2, '0')}`);
-        }
-      }
-    } catch {
-      // Keep existing spaces silently if offline
-    } finally {
-      if (isManual) setIsLiveSyncing(false);
+  const todayStr = useMemo(() => new Date().toISOString().split('T')[0], []);
+  const initialStartDate = searchParams.get('start_date') || todayStr;
+  const initialStartTime = searchParams.get('start_time') || '10:00';
+  const initialEndDate = searchParams.get('end_date') || todayStr;
+  const initialEndTime = searchParams.get('end_time') || '14:00';
+
+  const [destination, setDestination] = useState(initialDestination);
+  const [cityFilter, setCityFilter] = useState<string>(initialCity);
+  const [activeCityId, setActiveCityId] = useState<string>(
+    searchParams.get('cityId') || initialCityId || selectedCity?.id || ''
+  );
+  const prevCityRef = useRef<string>(activeCityId || initialCity);
+
+  // Scoped Area / Locality Autocomplete
+  const [showAreaSuggestions, setShowAreaSuggestions] = useState(false);
+  const [localitySuggestions, setLocalitySuggestions] = useState<Locality[]>([]);
+  const [landmarkSuggestions, setLandmarkSuggestions] = useState<
+    { label: string; area: string; city: string; state: string }[]
+  >([]);
+  const areaInputRef = useRef<HTMLDivElement>(null);
+
+  // Pagination
+  const [currentPage, setCurrentPage] = useState(1);
+  const pageSize = 15;
+
+  // Keep local activeCityId & cityFilter aligned with global LocationProvider
+  useEffect(() => {
+    if (!selectedCity) return;
+    const changed =
+      (activeCityId && activeCityId !== selectedCity.id) ||
+      (!activeCityId && cityFilter && cityFilter.toLowerCase() !== selectedCity.name.toLowerCase());
+
+    setActiveCityId(selectedCity.id);
+    setCityFilter(selectedCity.name);
+
+    if (changed) {
+      // Clear incompatible locality filter & old-city results immediately when switching city
+      setDestination('');
+      setCurrentPage(1);
     }
+  }, [selectedCity, activeCityId, cityFilter]);
+
+  // Close autocomplete dropdown on outside click
+  useEffect(() => {
+    const handleOutside = (e: MouseEvent) => {
+      if (areaInputRef.current && !areaInputRef.current.contains(e.target as Node)) {
+        setShowAreaSuggestions(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
   }, []);
+
+  // Backend fetch strictly scoped to activeCityId / cityFilter whenever active city changes
+  const fetchCitySpaces = useCallback(
+    async (targetCityId: string, targetCityName: string, showFullLoader = false) => {
+      if (!targetCityId && !targetCityName) return;
+      if (showFullLoader) {
+        setSpaces([]);
+        setIsCityLoading(true);
+      }
+      try {
+        const qs = new URLSearchParams();
+        if (targetCityId) qs.set('cityId', targetCityId);
+        if (targetCityName) qs.set('cityName', targetCityName);
+
+        const res = await fetch(`/api/parking/search?${qs.toString()}`, {
+          cache: 'no-store',
+          headers: { 'Cache-Control': 'no-cache' },
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (data.success && Array.isArray(data.spaces)) {
+            setSpaces(data.spaces);
+            const now = new Date();
+            setLastSyncedTime(`${now.getHours()}:${String(now.getMinutes()).padStart(2, '0')}`);
+          }
+        }
+      } catch {
+        if (showFullLoader) setSpaces([]);
+      } finally {
+        if (showFullLoader) setIsCityLoading(false);
+      }
+    },
+    []
+  );
+
+  // Trigger clean city reload whenever active city changes
+  useEffect(() => {
+    const cityKey = activeCityId || cityFilter;
+    if (!cityKey) return;
+    if (prevCityRef.current !== cityKey) {
+      prevCityRef.current = cityKey;
+      fetchCitySpaces(activeCityId, cityFilter, true);
+    }
+  }, [activeCityId, cityFilter, fetchCitySpaces]);
+
+  // Debounced area autocomplete strictly inside active city
+  useEffect(() => {
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      if (!activeCityId && !cityFilter) return;
+      try {
+        const qs = new URLSearchParams();
+        if (activeCityId) qs.set('cityId', activeCityId);
+        else if (cityFilter) qs.set('cityName', cityFilter);
+        qs.set('q', destination);
+        const res = await fetch(`/api/locations/search?${qs.toString()}`, { cache: 'no-store' });
+        const data = await res.json();
+        if (!cancelled && data.success) {
+          setLocalitySuggestions(data.localities || []);
+          setLandmarkSuggestions(data.suggestions || []);
+        }
+      } catch {
+        // Ignore silently
+      }
+    }, 220);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [destination, activeCityId, cityFilter]);
+
+  // Live space revalidation: automatically syncs newly approved spaces strictly within active city
+  const refreshLiveSpaces = useCallback(
+    async (isManual = false) => {
+      if (isManual) setIsLiveSyncing(true);
+      try {
+        const qs = new URLSearchParams();
+        if (activeCityId) qs.set('cityId', activeCityId);
+        if (cityFilter) qs.set('cityName', cityFilter);
+
+        const res = await fetch(`/api/spaces/live?${qs.toString()}`, {
+          cache: 'no-store',
+          headers: { 'Cache-Control': 'no-cache' },
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (data.success && Array.isArray(data.spaces)) {
+            setSpaces(data.spaces);
+            const now = new Date();
+            setLastSyncedTime(`${now.getHours()}:${String(now.getMinutes()).padStart(2, '0')}`);
+          }
+        }
+      } catch {
+        // Keep existing spaces silently if offline
+      } finally {
+        if (isManual) setIsLiveSyncing(false);
+      }
+    },
+    [activeCityId, cityFilter]
+  );
 
   // Sync on tab focus, visibility change, and periodic poll (every 10 seconds)
   useEffect(() => {
@@ -95,19 +249,6 @@ export function SearchClient({ initialSpaces }: { initialSpaces: ParkingSpace[] 
       clearInterval(interval);
     };
   }, [refreshLiveSpaces]);
-
-  const searchParams = useSearchParams();
-  const initialDestination = searchParams.get('destination') || '';
-  const initialCity = searchParams.get('city') || 'all';
-
-  const todayStr = useMemo(() => new Date().toISOString().split('T')[0], []);
-  const initialStartDate = searchParams.get('start_date') || todayStr;
-  const initialStartTime = searchParams.get('start_time') || '10:00';
-  const initialEndDate = searchParams.get('end_date') || todayStr;
-  const initialEndTime = searchParams.get('end_time') || '14:00';
-
-  const [destination, setDestination] = useState(initialDestination);
-  const [cityFilter, setCityFilter] = useState<string>(initialCity);
   const [vehicleFilter, setVehicleFilter] = useState<string>('all');
   const [typeFilter, setTypeFilter] = useState<string>('all');
   const [evOnly, setEvOnly] = useState(false);
@@ -140,8 +281,8 @@ export function SearchClient({ initialSpaces }: { initialSpaces: ParkingSpace[] 
 
     async function checkAvailability() {
       if (!startDate || !startTime || !endDate || !endTime) return;
-      const startIso = `${startDate}T${startTime}:00Z`;
-      const endIso = `${endDate}T${endTime}:00Z`;
+      const startIso = localDateTimeToUtcIso(startDate, startTime, DEFAULT_PARKING_TIMEZONE);
+      const endIso = localDateTimeToUtcIso(endDate, endTime, DEFAULT_PARKING_TIMEZONE);
       const sMs = new Date(startIso).getTime();
       const eMs = new Date(endIso).getTime();
       if (isNaN(sMs) || isNaN(eMs) || eMs <= sMs) return;
@@ -155,6 +296,7 @@ export function SearchClient({ initialSpaces }: { initialSpaces: ParkingSpace[] 
           spaceIds,
           startTime: startIso,
           endTime: endIso,
+          vehicleType: vehicleFilter !== 'all' ? (vehicleFilter as VehicleType) : undefined,
         });
         if (!cancelled && res.availabilityMap) {
           setAvailabilityMap(res.availabilityMap);
@@ -176,7 +318,7 @@ export function SearchClient({ initialSpaces }: { initialSpaces: ParkingSpace[] 
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [spaces, startDate, startTime, endDate, endTime]);
+  }, [spaces, startDate, startTime, endDate, endTime, vehicleFilter]);
 
   const occupiedCount = useMemo(() => {
     return Object.values(availabilityMap).filter((v) => v === false).length;
@@ -195,52 +337,80 @@ export function SearchClient({ initialSpaces }: { initialSpaces: ParkingSpace[] 
     return count;
   }, [cityFilter, vehicleFilter, typeFilter, evOnly, maxPrice, sortBy, hideOccupied]);
 
-  // Active City configuration
-  const activeCityConfig = INDIAN_CITIES.find(
-    (c) => c.name.toLowerCase() === cityFilter.toLowerCase() || c.id.toLowerCase() === cityFilter.toLowerCase()
+  // Active City configuration from live DB activeCities
+  const activeCityConfig = useMemo(
+    () =>
+      activeCities.find(
+        (c) =>
+          c.id === activeCityId ||
+          c.name.toLowerCase() === cityFilter.toLowerCase()
+      ) || selectedCity,
+    [activeCities, activeCityId, cityFilter, selectedCity]
   );
 
-  // Fetch Customer Live GPS Location
-  const handleDetectLocation = () => {
-    if (typeof window === 'undefined' || !navigator.geolocation) {
-      setLocationError('Geolocation is not supported by your browser.');
-      return;
-    }
-
+  // Real Near Me Location Detection (GPS + Reverse Geocode + Active City Boundary)
+  const handleDetectLocation = async () => {
     setLocationLoading(true);
     setLocationError(null);
-
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        const { latitude, longitude } = pos.coords;
-        setCustomerCoords({ lat: latitude, lng: longitude });
+    clearLocationError();
+    try {
+      const geoRes = await detectNearMe();
+      if (geoRes?.success && geoRes.isSupportedCity && geoRes.matchedCity) {
+        setCustomerCoords({ lat: geoRes.latitude, lng: geoRes.longitude });
         setSortBy('distance_asc');
-        setCityFilter('all'); // Show all spaces sorted by real distance
-        setLocationLoading(false);
-      },
-      (err) => {
-        setLocationLoading(false);
-        if (err.code === err.PERMISSION_DENIED) {
-          setLocationError('Location permission denied. Please enable GPS permissions in your browser or search by area.');
-        } else if (err.code === err.TIMEOUT) {
-          setLocationError('Location request timed out. Please check your GPS signal and retry.');
-        } else {
-          setLocationError('Unable to detect your location. You can search by area or city above.');
+        setCityFilter(geoRes.matchedCity.name);
+        setActiveCityId(geoRes.matchedCity.id);
+        setCurrentPage(1);
+
+        // Fetch backend nearby spaces strictly within matched city
+        const nearbyRes = await fetch(
+          `/api/parking/nearby?lat=${geoRes.latitude}&lng=${geoRes.longitude}&cityId=${encodeURIComponent(geoRes.matchedCity.id)}&radiusKm=${maxRadiusKm ?? 25}`,
+          { cache: 'no-store' }
+        );
+        const nearbyJson = await nearbyRes.json();
+        if (nearbyJson.success && Array.isArray(nearbyJson.spaces)) {
+          setSpaces(nearbyJson.spaces);
         }
-      },
-      { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
-    );
+      } else if (geoRes && !geoRes.isSupportedCity) {
+        setLocationError(
+          `Detected ${geoRes.city || 'your location'}, which is not active on ParkBnB yet. Please select an available city.`
+        );
+      }
+    } finally {
+      setLocationLoading(false);
+    }
   };
 
   const handleClearLocation = () => {
     setCustomerCoords(null);
     setMaxRadiusKm(null);
+    clearLocationError();
     if (sortBy === 'distance_asc') {
       setSortBy('price_asc');
     }
   };
 
-  // Filter and sort verified listings across India with live distance math
+  const handleCitySelectionChange = async (cityIdOrName: string) => {
+    if (!cityIdOrName || cityIdOrName === 'all') {
+      openModal();
+      return;
+    }
+    const target = activeCities.find(
+      (c) => c.id === cityIdOrName || c.name.toLowerCase() === cityIdOrName.toLowerCase()
+    );
+    if (target) {
+      setSpaces([]);
+      setIsCityLoading(true);
+      setDestination('');
+      setCustomerCoords(null);
+      setMaxRadiusKm(null);
+      setCurrentPage(1);
+      await selectCity(target);
+      setIsCityLoading(false);
+    }
+  };
+
+  // Filter and sort verified listings strictly within active city boundary
   const filteredSpaces: ParkingSpaceWithDistance[] = useMemo(() => {
     const list: ParkingSpaceWithDistance[] = spaces.map((space) => {
       if (!customerCoords) {
@@ -261,13 +431,18 @@ export function SearchClient({ initialSpaces }: { initialSpaces: ParkingSpace[] 
 
     return list
       .filter((space) => {
-        // City match with compact normalization
-        if (cityFilter !== 'all') {
-          const cName = space.property?.city?.toLowerCase() || '';
-          const target = cityFilter.toLowerCase();
-          const cCompact = normalizeCompact(cName);
-          const tCompact = normalizeCompact(target);
-          if (!cName.includes(target) && !target.includes(cName) && !cCompact.includes(tCompact) && !tCompact.includes(cCompact)) {
+        // Strict City Isolation (no substring matching, no cross-city leakage)
+        if (activeCityConfig) {
+          const pCityName = (space.property?.city || '').trim().toLowerCase();
+          const pCityId = space.property?.city_id;
+          const matchesId = pCityId ? pCityId === activeCityConfig.id : false;
+          const matchesName = pCityName === activeCityConfig.name.trim().toLowerCase();
+          if (!matchesId && !matchesName) {
+            return false;
+          }
+        } else if (cityFilter && cityFilter !== 'all') {
+          const pCityName = (space.property?.city || '').trim().toLowerCase();
+          if (pCityName !== cityFilter.trim().toLowerCase()) {
             return false;
           }
         }
@@ -278,7 +453,6 @@ export function SearchClient({ initialSpaces }: { initialSpaces: ParkingSpace[] 
         }
 
         // Destination match with intelligent acronym / compact / multi-token normalizer
-        // Handles "I I M" vs "iim", "S.G. Highway" vs "sg highway", landmarks, addresses, pincodes
         if (destination.trim()) {
           if (!matchesSpaceSearch(space, destination)) {
             return false;
@@ -290,7 +464,7 @@ export function SearchClient({ initialSpaces }: { initialSpaces: ParkingSpace[] 
           if (!space.vehicle_types?.includes(vehicleFilter as VehicleType)) return false;
         }
 
-        // Parking type filter (covered vs open vs basement vs multi_level)
+        // Parking type filter
         if (typeFilter !== 'all' && space.parking_type !== typeFilter) {
           return false;
         }
@@ -302,6 +476,11 @@ export function SearchClient({ initialSpaces }: { initialSpaces: ParkingSpace[] 
 
         // Price filter
         if (space.hourly_rate > maxPrice) {
+          return false;
+        }
+
+        // Exclude owner-closed or admin-restricted listings from public search discovery
+        if (space.availability_status === 'closed' || space.admin_availability_override === 'force_closed') {
           return false;
         }
 
@@ -321,6 +500,7 @@ export function SearchClient({ initialSpaces }: { initialSpaces: ParkingSpace[] 
       });
   }, [
     spaces,
+    activeCityConfig,
     cityFilter,
     destination,
     vehicleFilter,
@@ -334,29 +514,116 @@ export function SearchClient({ initialSpaces }: { initialSpaces: ParkingSpace[] 
     availabilityMap,
   ]);
 
+  const totalPages = Math.max(1, Math.ceil(filteredSpaces.length / pageSize));
+  const paginatedSpaces = useMemo(() => {
+    const start = (currentPage - 1) * pageSize;
+    return filteredSpaces.slice(start, start + pageSize);
+  }, [filteredSpaces, currentPage]);
+
   return (
     <div className="flex-1 flex flex-col min-h-screen bg-background">
       {/* Top Search & Filter Bar */}
       <div className="bg-surface border-b border-border sticky top-16 z-30 px-4 sm:px-6 lg:px-8 py-3 shadow-xs space-y-2.5">
         <div className="max-w-7xl mx-auto flex flex-col md:flex-row items-center justify-between gap-3">
-          {/* Search Input, GPS & Mobile Filter Trigger */}
-          <div className="flex items-center gap-2 w-full md:w-auto flex-1 max-w-xl">
-            <div className="relative flex-1">
+          {/* Search Input (with Scoped Autocomplete), City Pill, GPS & Mobile Filter Trigger */}
+          <div className="flex items-center gap-2 w-full md:w-auto flex-1 max-w-2xl">
+            {/* Active City Selector Trigger */}
+            <button
+              type="button"
+              onClick={() => openModal()}
+              className="px-3 py-2 text-xs font-bold rounded-control bg-primary-soft text-primary border border-primary/30 hover:bg-primary/20 flex items-center gap-1.5 shrink-0 min-h-[44px] md:min-h-0"
+              title="Change city"
+            >
+              <MapPin className="w-3.5 h-3.5 shrink-0" />
+              <span className="max-w-[110px] truncate">
+                {activeCityConfig ? activeCityConfig.name : 'Select City'}
+              </span>
+              <ChevronDown className="w-3 h-3 shrink-0" />
+            </button>
+
+            <div className="relative flex-1" ref={areaInputRef}>
               <Search className="w-4 h-4 text-primary absolute left-3 top-3" />
               <input
                 type="text"
                 value={destination}
-                onChange={(e) => setDestination(e.target.value)}
-                placeholder="Search city, area, landmark (e.g. BKC, Cyber City)..."
-                className="w-full pl-9 pr-3 py-2 text-xs sm:text-sm bg-surface-muted border border-border rounded-control focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary text-foreground min-h-[44px] md:min-h-0"
+                onFocus={() => setShowAreaSuggestions(true)}
+                onChange={(e) => {
+                  setDestination(e.target.value);
+                  setShowAreaSuggestions(true);
+                  setCurrentPage(1);
+                }}
+                placeholder={
+                  activeCityConfig
+                    ? `Search locality, landmark or PIN in ${activeCityConfig.name}...`
+                    : 'Search locality or landmark...'
+                }
+                className="w-full pl-9 pr-8 py-2 text-xs sm:text-sm bg-surface-muted border border-border rounded-control focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary text-foreground min-h-[44px] md:min-h-0"
               />
+              {destination && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDestination('');
+                    setCurrentPage(1);
+                  }}
+                  title="Clear area filter to search entire city"
+                  className="absolute right-2.5 top-2.5 text-muted-foreground hover:text-foreground"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
+
+              {/* Autocomplete Suggestions strictly inside Active City */}
+              {showAreaSuggestions &&
+                activeCityConfig &&
+                (localitySuggestions.length > 0 || landmarkSuggestions.length > 0) && (
+                  <div className="absolute left-0 right-0 top-full mt-1 bg-surface border border-border rounded-card shadow-xl z-50 max-h-64 overflow-y-auto divide-y divide-border/50">
+                    {localitySuggestions.map((loc) => (
+                      <button
+                        key={loc.id}
+                        type="button"
+                        onClick={() => {
+                          setDestination(loc.name);
+                          setShowAreaSuggestions(false);
+                          setCurrentPage(1);
+                        }}
+                        className="w-full px-3.5 py-2 text-left hover:bg-surface-muted flex items-center justify-between text-xs"
+                      >
+                        <span className="font-semibold text-foreground flex items-center gap-1.5">
+                          <MapPin className="w-3.5 h-3.5 text-primary" />
+                          {loc.name}
+                        </span>
+                        <span className="text-[10px] text-muted-foreground">
+                          {activeCityConfig.name}, {activeCityConfig.stateName}
+                        </span>
+                      </button>
+                    ))}
+                    {landmarkSuggestions.map((s, idx) => (
+                      <button
+                        key={`${s.label}-${idx}`}
+                        type="button"
+                        onClick={() => {
+                          setDestination(s.label);
+                          setShowAreaSuggestions(false);
+                          setCurrentPage(1);
+                        }}
+                        className="w-full px-3.5 py-2 text-left hover:bg-surface-muted flex items-center justify-between text-xs"
+                      >
+                        <span className="font-medium text-foreground">{s.label}</span>
+                        <span className="text-[10px] text-muted-foreground">
+                          {s.area}, {s.city}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
             </div>
 
             {/* GPS Near Me CTA */}
             <button
               type="button"
               onClick={handleDetectLocation}
-              disabled={locationLoading}
+              disabled={locationLoading || detectingLocation}
               className={`px-3 py-2 text-xs font-bold rounded-control flex items-center gap-1.5 transition-all shadow-xs shrink-0 min-h-[44px] md:min-h-0 ${
                 customerCoords
                   ? 'bg-blue-600 hover:bg-blue-500 text-white shadow-blue-500/20'
@@ -364,7 +631,7 @@ export function SearchClient({ initialSpaces }: { initialSpaces: ParkingSpace[] 
               }`}
               title="Detect your live GPS coordinates to show nearest parking spaces"
             >
-              {locationLoading ? (
+              {locationLoading || detectingLocation ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
               ) : (
                 <Navigation className={`w-3.5 h-3.5 ${customerCoords ? 'fill-white' : ''}`} />
@@ -391,16 +658,16 @@ export function SearchClient({ initialSpaces }: { initialSpaces: ParkingSpace[] 
 
           {/* Desktop Filters Row (Hidden on mobile, mobile uses bottom sheet) */}
           <div className="hidden md:flex flex-wrap items-center gap-2 w-full md:w-auto">
-            {/* City Dropdown */}
+            {/* Active DB Cities Dropdown */}
             <select
-              value={cityFilter}
-              onChange={(e) => setCityFilter(e.target.value)}
+              value={activeCityConfig?.id || ''}
+              onChange={(e) => handleCitySelectionChange(e.target.value)}
               className="text-xs py-2 px-3 bg-surface-muted border border-border rounded-control focus:outline-none text-foreground font-bold"
             >
-              <option value="all">🇮🇳 All India</option>
-              {INDIAN_CITIES.map((c) => (
-                <option key={c.id} value={c.name}>
-                  {c.name} ({c.state})
+              <option value="" disabled>Select City</option>
+              {activeCities.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name} ({c.stateName})
                 </option>
               ))}
             </select>
@@ -512,14 +779,28 @@ export function SearchClient({ initialSpaces }: { initialSpaces: ParkingSpace[] 
         )}
 
         {/* Location Error Notice */}
-        {locationError && (
+        {(locationError || globalLocationError) && (
           <div className="max-w-7xl mx-auto bg-amber-50 border border-amber-200 text-amber-900 text-xs px-3.5 py-1.5 rounded-control flex items-center justify-between">
             <div className="flex items-center gap-2">
               <AlertCircle className="w-4 h-4 text-amber-700 shrink-0" />
-              <span>{locationError}</span>
+              <span>
+                {locationError || globalLocationError}
+                {detectedLocation && !detectedLocation.isSupportedCity && (
+                  <button
+                    type="button"
+                    onClick={() => openModal()}
+                    className="ml-2 underline font-bold text-primary"
+                  >
+                    Choose an active city
+                  </button>
+                )}
+              </span>
             </div>
             <button
-              onClick={() => setLocationError(null)}
+              onClick={() => {
+                setLocationError(null);
+                clearLocationError();
+              }}
               className="text-amber-800 hover:text-amber-950 font-bold text-xs"
             >
               ✕
@@ -527,31 +808,18 @@ export function SearchClient({ initialSpaces }: { initialSpaces: ParkingSpace[] 
           </div>
         )}
 
-        {/* Pan-India Metro Quick-Pills */}
+        {/* Database-Backed Active City Quick-Pills */}
         <div className="max-w-7xl mx-auto flex items-center gap-1.5 overflow-x-auto pb-1 pt-0.5 no-scrollbar">
           <span className="text-[10px] text-muted-foreground uppercase font-bold tracking-wider shrink-0 mr-1 flex items-center gap-1">
-            <Compass className="w-3 h-3 text-primary" /> Metros:
+            <Compass className="w-3 h-3 text-primary" /> Cities:
           </span>
-          <button
-            onClick={() => setCityFilter('all')}
-            className={`text-[11px] px-2.5 py-0.5 rounded-full shrink-0 border transition-colors ${
-              cityFilter === 'all'
-                ? 'bg-primary text-white border-primary font-bold'
-                : 'bg-surface text-muted-foreground border-border hover:bg-surface-muted'
-            }`}
-          >
-            All India ({spaces.length})
-          </button>
-          {INDIAN_CITIES.map((c) => {
-            const count = spaces.filter(
-              (s) => s.property?.city?.toLowerCase() === c.name.toLowerCase()
-            ).length;
-            const isSelected = cityFilter.toLowerCase() === c.name.toLowerCase();
+          {activeCities.map((c) => {
+            const isSelected = activeCityConfig?.id === c.id || cityFilter.toLowerCase() === c.name.toLowerCase();
 
             return (
               <button
                 key={c.id}
-                onClick={() => setCityFilter(c.name)}
+                onClick={() => handleCitySelectionChange(c.id)}
                 className={`text-[11px] px-2.5 py-0.5 rounded-full shrink-0 border transition-colors flex items-center gap-1 ${
                   isSelected
                     ? 'bg-primary text-white border-primary font-bold'
@@ -559,13 +827,13 @@ export function SearchClient({ initialSpaces }: { initialSpaces: ParkingSpace[] 
                 }`}
               >
                 <span>{c.name}</span>
-                {count > 0 && (
+                {c.listingCount > 0 && (
                   <span
                     className={`text-[9px] px-1.5 rounded-full ${
                       isSelected ? 'bg-white/20 text-white' : 'bg-surface-muted text-muted-foreground'
                     }`}
                   >
-                    {count}
+                    {c.listingCount}
                   </span>
                 )}
               </button>
@@ -671,63 +939,96 @@ export function SearchClient({ initialSpaces }: { initialSpaces: ParkingSpace[] 
               <span>
                 Showing <strong className="text-foreground">{filteredSpaces.length}</strong> spots{' '}
                 {customerCoords
-                  ? 'near you'
-                  : cityFilter === 'all'
-                    ? 'across India'
-                    : `in ${cityFilter}`}
+                  ? `near you${activeCityConfig ? ` in ${activeCityConfig.name}` : ''}`
+                  : activeCityConfig
+                    ? `in ${activeCityConfig.name}, ${activeCityConfig.stateName}`
+                    : cityFilter
+                      ? `in ${cityFilter}`
+                      : 'in selected city'}
               </span>
             </span>
-            {(destination || cityFilter !== 'all' || vehicleFilter !== 'all' || evOnly || customerCoords || maxPrice < 200) && (
-              <button
-                onClick={() => {
-                  setDestination('');
-                  setCityFilter('all');
-                  setVehicleFilter('all');
-                  setTypeFilter('all');
-                  setEvOnly(false);
-                  setMaxPrice(200);
-                  setCustomerCoords(null);
-                  setMaxRadiusKm(null);
-                  setSortBy('price_asc');
-                }}
-                className="text-primary hover:underline font-semibold"
-              >
-                Reset
-              </button>
-            )}
+            <div className="flex items-center gap-3">
+              {destination && (
+                <button
+                  onClick={() => {
+                    setDestination('');
+                    setCurrentPage(1);
+                  }}
+                  className="text-primary hover:underline font-semibold"
+                >
+                  Clear area &quot;{destination}&quot;
+                </button>
+              )}
+              {(vehicleFilter !== 'all' || typeFilter !== 'all' || evOnly || customerCoords || maxPrice < 200) && (
+                <button
+                  onClick={() => {
+                    setVehicleFilter('all');
+                    setTypeFilter('all');
+                    setEvOnly(false);
+                    setMaxPrice(200);
+                    setCustomerCoords(null);
+                    setMaxRadiusKm(null);
+                    setSortBy('price_asc');
+                    setCurrentPage(1);
+                  }}
+                  className="text-muted-foreground hover:text-foreground underline font-medium"
+                >
+                  Reset filters
+                </button>
+              )}
+            </div>
           </div>
 
-          {filteredSpaces.length === 0 ? (
+          {isCityLoading ? (
+            <div className="bg-surface rounded-card p-12 border border-border text-center space-y-3">
+              <Loader2 className="w-8 h-8 animate-spin text-primary mx-auto" />
+              <div className="text-sm font-bold text-foreground">
+                Loading parking spaces in {activeCityConfig?.name || cityFilter}...
+              </div>
+              <p className="text-xs text-muted-foreground">
+                Fetching verified live inventory from database.
+              </p>
+            </div>
+          ) : filteredSpaces.length === 0 ? (
             <div className="bg-surface rounded-card p-10 border border-border text-center space-y-3">
               <div className="p-3 bg-surface-muted text-muted-foreground rounded-full w-fit mx-auto">
                 <Car className="w-8 h-8 stroke-1" />
               </div>
-              <h3 className="text-base font-bold text-foreground">No approved parking spaces found</h3>
+              <h3 className="text-base font-bold text-foreground">
+                {destination
+                  ? `No spaces found in "${destination}" (${activeCityConfig?.name || cityFilter})`
+                  : 'No parking spaces available in this city yet.'}
+              </h3>
               <p className="text-xs text-muted-foreground max-w-sm mx-auto">
                 {customerCoords
-                  ? 'No spots found within your selected distance radius. Try expanding the radius or clearing GPS.'
-                  : `No spots matched your filters in ${cityFilter === 'all' ? 'this search' : cityFilter}. Try selecting another city or resetting filters.`}
+                  ? 'No spots found within your selected GPS distance radius in this city. Try expanding the radius.'
+                  : destination
+                    ? `Try clearing the area filter to see all verified spots across ${activeCityConfig?.name || 'this city'}, or switch to another active city.`
+                    : `No listings are currently published in ${activeCityConfig?.name || 'this city'}. ParkBnB never mixes listings from other cities.`}
               </p>
-              <button
-                onClick={() => {
-                  setDestination('');
-                  setCityFilter('all');
-                  setVehicleFilter('all');
-                  setTypeFilter('all');
-                  setEvOnly(false);
-                  setMaxPrice(200);
-                  setCustomerCoords(null);
-                  setMaxRadiusKm(null);
-                  setSortBy('price_asc');
-                }}
-                className="px-4 py-2.5 bg-primary text-white text-xs font-semibold rounded-control shadow transition-colors min-h-[44px]"
-              >
-                Show All Available Spaces
-              </button>
+              <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                {destination && (
+                  <button
+                    onClick={() => {
+                      setDestination('');
+                      setCurrentPage(1);
+                    }}
+                    className="px-4 py-2.5 bg-primary text-white text-xs font-semibold rounded-control shadow transition-colors min-h-[44px]"
+                  >
+                    Search Entire {activeCityConfig?.name || 'City'}
+                  </button>
+                )}
+                <button
+                  onClick={() => openModal()}
+                  className="px-4 py-2.5 bg-surface-muted hover:bg-border border border-border text-foreground text-xs font-semibold rounded-control transition-colors min-h-[44px]"
+                >
+                  Change City
+                </button>
+              </div>
             </div>
           ) : (
             <div className="space-y-3 sm:space-y-4">
-              {filteredSpaces.map((space) => {
+              {paginatedSpaces.map((space) => {
                 const isSelected = selectedSpaceId === space.id;
                 return (
                   <div
@@ -814,7 +1115,7 @@ export function SearchClient({ initialSpaces }: { initialSpaces: ParkingSpace[] 
                         </div>
 
                         <Link
-                          href={`/parking/${space.id}?start_date=${startDate}&start_time=${startTime}&end_date=${endDate}&end_time=${endTime}`}
+                          href={`/parking/${space.id}?start_date=${startDate}&start_time=${startTime}&end_date=${endDate}&end_time=${endTime}${activeCityConfig ? `&city=${encodeURIComponent(activeCityConfig.name)}&cityId=${encodeURIComponent(activeCityConfig.id)}` : ''}`}
                           className={`px-4 py-2 text-xs font-bold rounded-control shadow transition-colors flex items-center gap-1 shrink-0 min-h-[44px] ${
                             availabilityMap[space.id] === false
                               ? 'bg-amber-600/90 hover:bg-amber-700 text-white'
@@ -829,6 +1130,33 @@ export function SearchClient({ initialSpaces }: { initialSpaces: ParkingSpace[] 
                   </div>
                 );
               })}
+
+              {/* Pagination Controls (Preserves City & Filters) */}
+              {totalPages > 1 && (
+                <div className="pt-4 flex items-center justify-between border-t border-border text-xs">
+                  <span className="text-muted-foreground">
+                    Page <strong className="text-foreground">{currentPage}</strong> of {totalPages} ({filteredSpaces.length} spots)
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={currentPage <= 1}
+                      onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                      className="px-3 py-1.5 rounded-control border border-border bg-surface hover:bg-surface-muted font-semibold disabled:opacity-40"
+                    >
+                      Previous
+                    </button>
+                    <button
+                      type="button"
+                      disabled={currentPage >= totalPages}
+                      onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                      className="px-3 py-1.5 rounded-control border border-border bg-surface hover:bg-surface-muted font-semibold disabled:opacity-40"
+                    >
+                      Next
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -859,7 +1187,7 @@ export function SearchClient({ initialSpaces }: { initialSpaces: ParkingSpace[] 
                 {customerCoords
                   ? `${customerCoords.lat.toFixed(2)}°N, ${customerCoords.lng.toFixed(2)}°E`
                   : activeCityConfig
-                    ? `${activeCityConfig.lat.toFixed(2)}° N`
+                    ? `${activeCityConfig.latitude.toFixed(2)}° N`
                     : `${filteredSpaces.length} Spots`}
               </span>
             </div>
@@ -1094,28 +1422,17 @@ export function SearchClient({ initialSpaces }: { initialSpaces: ParkingSpace[] 
                 )}
               </div>
 
-              {/* City Selection */}
+              {/* City Selection (Database Active Cities) */}
               <div>
-                <label className="block text-xs font-bold text-foreground mb-2">City / Metro</label>
+                <label className="block text-xs font-bold text-foreground mb-2">Active City</label>
                 <div className="flex flex-wrap gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setCityFilter('all')}
-                    className={`px-3 py-1.5 rounded-full border font-medium min-h-[36px] ${
-                      cityFilter === 'all'
-                        ? 'bg-primary text-white border-primary font-bold'
-                        : 'bg-surface-muted text-muted-foreground border-border'
-                    }`}
-                  >
-                    🇮🇳 All India
-                  </button>
-                  {INDIAN_CITIES.map((c) => (
+                  {activeCities.map((c) => (
                     <button
                       key={c.id}
                       type="button"
-                      onClick={() => setCityFilter(c.name)}
+                      onClick={() => handleCitySelectionChange(c.id)}
                       className={`px-3 py-1.5 rounded-full border font-medium min-h-[36px] ${
-                        cityFilter.toLowerCase() === c.name.toLowerCase()
+                        activeCityConfig?.id === c.id || cityFilter.toLowerCase() === c.name.toLowerCase()
                           ? 'bg-primary text-white border-primary font-bold'
                           : 'bg-surface-muted text-muted-foreground border-border'
                       }`}

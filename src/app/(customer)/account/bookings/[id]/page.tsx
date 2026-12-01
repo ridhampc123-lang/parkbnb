@@ -1,4 +1,5 @@
 import { getLocalStore } from '@/lib/store/marketplace-store';
+import { repository } from '@/lib/db/supabase-repository';
 import { getServerSession } from '@/lib/auth/session';
 import { notFound, redirect } from 'next/navigation';
 import { BookingDetailClient } from './booking-detail-client';
@@ -14,7 +15,7 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
   }
 
   const store = getLocalStore();
-  const booking = store.getBookingById(id);
+  const booking = (await repository.getBookingById(id)) || store.getBookingById(id);
 
   if (!booking) {
     notFound();
@@ -25,5 +26,7 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
     notFound();
   }
 
-  return <BookingDetailClient booking={booking} />;
+  const existingReview = await repository.getReviewByBookingId(booking.id);
+
+  return <BookingDetailClient booking={booking} initialReview={existingReview} />;
 }

@@ -1,6 +1,9 @@
 import type { Metadata, Viewport } from "next";
+import { Suspense } from "react";
 import "@/styles/globals.css";
 import { ServiceWorkerAndInstallPrompt } from "@/components/pwa/sw-register";
+import { LocationProvider } from "@/components/location/location-provider";
+import { LocationSelectionModal } from "@/components/location/location-selection-modal";
 
 export const viewport: Viewport = {
   width: "device-width",
@@ -35,7 +38,12 @@ export default function RootLayout({
     <html lang="en">
       <body className="min-h-screen flex flex-col bg-background text-foreground antialiased selection:bg-primary-soft selection:text-primary">
         <ServiceWorkerAndInstallPrompt />
-        {children}
+        <Suspense fallback={null}>
+          <LocationProvider>
+            {children}
+            <LocationSelectionModal />
+          </LocationProvider>
+        </Suspense>
       </body>
     </html>
   );

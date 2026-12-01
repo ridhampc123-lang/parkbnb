@@ -17,6 +17,7 @@ import {
   VehicleType,
   AuditLogEntry,
   DashboardMetrics,
+  Review,
 } from '@/types/database';
 import {
   generateCustomerPublicId,
@@ -24,6 +25,8 @@ import {
   generateBookingCustomerReference,
   maskCustomerDisplayName,
 } from '@/lib/privacy/customer-privacy';
+import { availabilityRepo, withSpaceConcurrencyLock } from '@/lib/availability/availability-repository';
+import { DEFAULT_PARKING_TIMEZONE } from '@/lib/availability/timezone';
 
 /**
  * Ensures any identifier passed to PostgreSQL UUID columns is a strictly valid RFC-4122 UUID.
@@ -612,30 +615,76 @@ export class SupabaseRepository {
 
   async getApprovedSpaces(filters?: {
     city?: string;
+    cityId?: string;
     area?: string;
     vehicleType?: VehicleType;
   }): Promise<ParkingSpace[]> {
     const supabase = await this.getClient();
-    if (supabase) {
+    const isTest = process.env.NODE_ENV === 'test' || !getSupabaseConfigStatus().isConfigured;
+
+    if (supabase && !isTest) {
       try {
+        // Check active cities in Supabase so inactive city listings are never returned
+        const { data: activeCitiesData } = await supabase
+          .from('cities')
+          .select('id, name, is_active')
+          .eq('is_active', true);
+
+        const activeCityNames = new Set(
+          (activeCitiesData || []).map((c: any) => String(c.name || '').trim().toLowerCase())
+        );
+        const activeCityIds = new Set(
+          (activeCitiesData || []).map((c: any) => String(c.id))
+        );
+
         let query = supabase
           .from('parking_spaces')
           .select(`
             *,
-            property:properties (*),
+            property:properties!inner (*),
             photos:parking_space_photos (*)
           `)
           .eq('status', 'approved')
           .eq('is_active', true)
           .order('created_at', { ascending: false });
 
+        if (filters?.city) {
+          query = query.ilike('properties.city', filters.city.trim());
+        }
+
         const { data, error } = await query;
         if (!error && data) {
           let spaces = data as unknown as ParkingSpace[];
           spaces.forEach(s => getLocalStore().createSpace(s));
+
+          // Enforce active city boundary isolation
+          if (activeCityNames.size > 0) {
+            spaces = spaces.filter(s => {
+              const pCity = (s.property?.city || '').trim().toLowerCase();
+              const pCityId = s.property?.city_id;
+              if (pCityId && activeCityIds.size > 0) {
+                return activeCityIds.has(pCityId) || activeCityNames.has(pCity);
+              }
+              return pCity ? activeCityNames.has(pCity) : true;
+            });
+          }
+
           if (filters) {
+            if (filters.cityId) {
+              const matchedCity = (activeCitiesData || []).find((c: any) => c.id === filters.cityId);
+              if (!matchedCity) {
+                return [];
+              }
+              const targetName = String(matchedCity.name || '').trim().toLowerCase();
+              spaces = spaces.filter(
+                s =>
+                  s.property?.city_id === filters.cityId ||
+                  (s.property?.city || '').trim().toLowerCase() === targetName
+              );
+            }
             if (filters.city) {
-              spaces = spaces.filter(s => s.property?.city?.toLowerCase() === filters.city!.toLowerCase());
+              const target = filters.city.trim().toLowerCase();
+              spaces = spaces.filter(s => (s.property?.city || '').trim().toLowerCase() === target);
             }
             if (filters.area) {
               spaces = spaces.filter(s => s.property?.area?.toLowerCase().includes(filters.area!.toLowerCase()));
@@ -650,13 +699,30 @@ export class SupabaseRepository {
         console.warn('[Repository] getApprovedSpaces error:', e);
       }
     }
-    if (getSupabaseConfigStatus().isConfigured) {
+    if (getSupabaseConfigStatus().isConfigured && process.env.NODE_ENV !== 'test') {
       return [];
     }
-    const spaces = getLocalStore().getApprovedPublicSpaces();
+    let spaces = getLocalStore().getApprovedPublicSpaces();
+    const activeStoreCities = getLocalStore().getCities().filter(c => c.is_active);
+    if (activeStoreCities.length > 0) {
+      const activeNames = new Set(activeStoreCities.map(c => c.name.trim().toLowerCase()));
+      const activeIds = new Set(activeStoreCities.map(c => c.id));
+      spaces = spaces.filter(s => {
+        const cName = (s.property?.city || '').trim().toLowerCase();
+        const cId = s.property?.city_id;
+        return (cId && activeIds.has(cId)) || activeNames.has(cName);
+      });
+    }
     if (!filters) return spaces;
     return spaces.filter(s => {
-      if (filters.city && s.property?.city.toLowerCase() !== filters.city.toLowerCase()) return false;
+      if (filters.cityId) {
+        const targetCity = getLocalStore().getCityById(filters.cityId);
+        if (!targetCity || !targetCity.is_active) return false;
+        const matchesId = s.property?.city_id === filters.cityId;
+        const matchesName = (s.property?.city || '').trim().toLowerCase() === targetCity.name.trim().toLowerCase();
+        if (!matchesId && !matchesName) return false;
+      }
+      if (filters.city && (s.property?.city || '').trim().toLowerCase() !== filters.city.trim().toLowerCase()) return false;
       if (filters.area && !s.property?.area.toLowerCase().includes(filters.area.toLowerCase())) return false;
       if (filters.vehicleType && s.vehicle_types && !s.vehicle_types.includes(filters.vehicleType)) return false;
       return true;
@@ -852,11 +918,19 @@ export class SupabaseRepository {
           latitude: Number(normalizedSpace.property?.latitude || 23.0225),
           longitude: Number(normalizedSpace.property?.longitude || 72.5714),
         };
+        if (normalizedSpace.property?.country_id) propPayload.country_id = normalizedSpace.property.country_id;
+        if (normalizedSpace.property?.state_id) propPayload.state_id = normalizedSpace.property.state_id;
+        if (normalizedSpace.property?.city_id) propPayload.city_id = normalizedSpace.property.city_id;
+        if (normalizedSpace.property?.locality_id) propPayload.locality_id = normalizedSpace.property.locality_id;
 
         let { error: propErr } = await supabase.from('properties').upsert(propPayload);
-        if (propErr && propErr.code === 'PGRST204') {
+        if (propErr && (propErr.code === 'PGRST204' || String(propErr.message).includes('column'))) {
           delete propPayload.google_maps_link;
           delete propPayload.landmark;
+          delete propPayload.country_id;
+          delete propPayload.state_id;
+          delete propPayload.city_id;
+          delete propPayload.locality_id;
           const retry = await supabase.from('properties').upsert(propPayload);
           propErr = retry.error;
         }
@@ -887,6 +961,10 @@ export class SupabaseRepository {
           height_limit_meters: normalizedSpace.height_limit_meters ? Number(normalizedSpace.height_limit_meters) : null,
           status: normalizedSpace.status || 'submitted',
           is_active: normalizedSpace.is_active ?? false,
+          availability_status: normalizedSpace.availability_status || 'open',
+          availability_schedule_mode: normalizedSpace.availability_schedule_mode || 'every_day',
+          availability_timezone: normalizedSpace.availability_timezone || DEFAULT_PARKING_TIMEZONE,
+          availability_updated_at: normalizedSpace.availability_updated_at || new Date().toISOString(),
         };
         if (normalizedSpace.vehicle_types) {
           spacePayload.vehicle_types = normalizedSpace.vehicle_types;
@@ -907,6 +985,10 @@ export class SupabaseRepository {
         if (error && error.code === 'PGRST204') {
           delete spacePayload.google_maps_link;
           delete spacePayload.landmark;
+          delete spacePayload.availability_status;
+          delete spacePayload.availability_schedule_mode;
+          delete spacePayload.availability_timezone;
+          delete spacePayload.availability_updated_at;
           const retry = await supabase
             .from('parking_spaces')
             .upsert(spacePayload)
@@ -1026,6 +1108,102 @@ export class SupabaseRepository {
       } catch (e: any) {
         console.error('[Repository] deleteParkingSpace threw:', e);
         throw e;
+      }
+    }
+    return true;
+  }
+
+  async updatePropertyLocation(
+    propertyId: string,
+    updates: Partial<Property>
+  ): Promise<Property | null> {
+    const validPropId = ensureValidUuid(propertyId);
+    const store = getLocalStore();
+    const existingSpaces = store.getAllSpaces().filter(s => s.property_id === propertyId || s.property_id === validPropId);
+    for (const sp of existingSpaces) {
+      if (sp.property) {
+        store.updateSpace(sp.id, { property: { ...sp.property, ...updates } });
+      }
+    }
+
+    const supabase = await this.getClient();
+    const isTest = process.env.NODE_ENV === 'test' || !getSupabaseConfigStatus().isConfigured;
+    if (supabase && !isTest) {
+      try {
+        const payload: Record<string, unknown> = {};
+        if (updates.address_line1 !== undefined) payload.address_line1 = updates.address_line1;
+        if (updates.address_line2 !== undefined) payload.address_line2 = updates.address_line2;
+        if (updates.landmark !== undefined) payload.landmark = updates.landmark;
+        if (updates.area !== undefined) payload.area = updates.area;
+        if (updates.city !== undefined) payload.city = updates.city;
+        if (updates.postal_code !== undefined) payload.postal_code = updates.postal_code;
+        if (updates.latitude !== undefined) payload.latitude = updates.latitude;
+        if (updates.longitude !== undefined) payload.longitude = updates.longitude;
+        if (updates.google_maps_link !== undefined) payload.google_maps_link = updates.google_maps_link;
+        if (updates.country_id !== undefined) payload.country_id = updates.country_id;
+        if (updates.state_id !== undefined) payload.state_id = updates.state_id;
+        if (updates.city_id !== undefined) payload.city_id = updates.city_id;
+        if (updates.locality_id !== undefined) payload.locality_id = updates.locality_id;
+
+        let { data, error } = await supabase
+          .from('properties')
+          .update(payload)
+          .eq('id', validPropId)
+          .select()
+          .maybeSingle();
+
+        if (error && (error.code === 'PGRST204' || String(error.message).includes('column'))) {
+          delete payload.country_id;
+          delete payload.state_id;
+          delete payload.city_id;
+          delete payload.locality_id;
+          const retry = await supabase
+            .from('properties')
+            .update(payload)
+            .eq('id', validPropId)
+            .select()
+            .maybeSingle();
+          data = retry.data;
+          error = retry.error;
+        }
+        if (!error && data) {
+          return data as Property;
+        }
+      } catch (e) {
+        console.warn('[Repository] updatePropertyLocation error:', e);
+      }
+    }
+    return existingSpaces[0]?.property || null;
+  }
+
+  async updatePreferredCity(userId: string, cityId: string, cityName: string): Promise<boolean> {
+    const validUserId = ensureValidUuid(userId);
+    const store = getLocalStore();
+    const prof = store.getProfileById(userId) || store.getProfileById(validUserId);
+    if (prof) {
+      store.createProfile({ ...prof, preferred_city_id: cityId, preferred_city: cityName });
+    }
+
+    const supabase = await this.getClient();
+    const isTest = process.env.NODE_ENV === 'test' || !getSupabaseConfigStatus().isConfigured;
+    if (supabase && !isTest) {
+      try {
+        const { error } = await supabase
+          .from('profiles')
+          .update({
+            preferred_city_id: cityId,
+            preferred_city: cityName,
+            updated_at: new Date().toISOString(),
+          })
+          .eq('id', validUserId);
+
+        if (error && (error.code === 'PGRST204' || String(error.message).includes('column'))) {
+          // Schema doesn't have preferred_city columns yet; ignore silently
+          return true;
+        }
+        return !error;
+      } catch {
+        return false;
       }
     }
     return true;
@@ -1337,12 +1515,11 @@ export class SupabaseRepository {
   ): Promise<Booking | null> {
     const validBookingId = ensureValidUuid(bookingId);
     const store = getLocalStore();
-    const updated = store.updateBookingStatus(bookingId, status, reason) || store.updateBookingStatus(validBookingId, status, reason);
 
     const supabase = await this.getClient();
     if (supabase) {
       try {
-        await supabase
+        const { error } = await supabase
           .from('bookings')
           .update({
             status,
@@ -1352,10 +1529,24 @@ export class SupabaseRepository {
             updated_at: new Date().toISOString(),
           })
           .eq('id', validBookingId);
-      } catch (e) {
+
+        if (error) {
+          console.error('[Repository] updateBookingStatus error:', error.code, error.message);
+          if (error.code === '23P01' || error.message?.includes('no_overlapping_confirmed_bookings')) {
+            throw new Error('BOOKING_CONFLICT_DETECTED');
+          }
+        }
+      } catch (e: any) {
+        if (e?.message === 'BOOKING_CONFLICT_DETECTED') {
+          throw e;
+        }
         console.warn('[Repository] updateBookingStatus error:', e);
       }
     }
+
+    const updated =
+      store.updateBookingStatus(bookingId, status, reason) ||
+      store.updateBookingStatus(validBookingId, status, reason);
     return updated || null;
   }
 
@@ -1511,45 +1702,82 @@ export class SupabaseRepository {
     endTime: string,
     holdMinutes = 10
   ): Promise<BookingHold | null> {
-    // 1. Strict overlap check across Supabase PostgreSQL and memory
-    const available = await this.isSpaceAvailable(spaceId, startTime, endTime, customerId);
-    if (!available) {
-      return null;
-    }
-
-    const validSpaceId = ensureValidUuid(spaceId);
-    const validCustomerId = ensureValidUuid(customerId);
-
-    const supabase = await this.getClient();
-    if (supabase) {
-      try {
-        const { data, error } = await supabase.rpc('create_booking_hold', {
-          p_space_id: validSpaceId,
-          p_customer_id: validCustomerId,
-          p_start_time: startTime,
-          p_end_time: endTime,
-          p_hold_minutes: holdMinutes,
-        });
-
-        if (!error && data && data.length > 0 && data[0].success) {
-          const hold: BookingHold = {
-            id: data[0].hold_id,
-            space_id: spaceId,
-            customer_id: customerId,
-            start_time: startTime,
-            end_time: endTime,
-            expires_at: data[0].expires_at,
-            is_active: true,
-            created_at: new Date().toISOString(),
-          };
-          getLocalStore().createHold(spaceId, customerId, startTime, endTime, holdMinutes);
-          return hold;
-        }
-      } catch (e) {
-        console.warn('[Repository] createHold rpc notice:', e);
+    return withSpaceConcurrencyLock(spaceId, async () => {
+      // 1. Central Availability Engine verification (listing status, weekly rules, blocks, bookings, holds, timezone)
+      const evalResult = await availabilityRepo.evaluateSpace(spaceId, startTime, endTime, {
+        excludingCustomerId: customerId,
+      });
+      if (!evalResult.available) {
+        return null;
       }
-    }
-    return getLocalStore().createHold(spaceId, customerId, startTime, endTime, holdMinutes);
+
+      const validSpaceId = ensureValidUuid(spaceId);
+      const validCustomerId = ensureValidUuid(customerId);
+      const expiresAtIso = new Date(Date.now() + holdMinutes * 60_000).toISOString();
+
+      const supabase = await this.getClient();
+      if (supabase) {
+        try {
+          const { data, error } = await supabase.rpc('create_booking_hold', {
+            p_space_id: validSpaceId,
+            p_customer_id: validCustomerId,
+            p_start_time: startTime,
+            p_end_time: endTime,
+            p_hold_minutes: holdMinutes,
+          });
+
+          if (!error && data && data.length > 0) {
+            if (!data[0].success) {
+              return null;
+            }
+            const hold: BookingHold = {
+              id: data[0].hold_id,
+              space_id: spaceId,
+              customer_id: customerId,
+              start_time: startTime,
+              end_time: endTime,
+              expires_at: data[0].expires_at,
+              is_active: true,
+              created_at: new Date().toISOString(),
+            };
+            getLocalStore().createHold(spaceId, customerId, startTime, endTime, holdMinutes);
+            return hold;
+          }
+
+          // Fallback direct atomic table insert if RPC signature is pre-migration
+          const { data: inserted, error: insErr } = await supabase
+            .from('booking_holds')
+            .insert({
+              space_id: validSpaceId,
+              customer_id: validCustomerId,
+              start_time: startTime,
+              end_time: endTime,
+              expires_at: expiresAtIso,
+              is_active: true,
+            })
+            .select()
+            .single();
+
+          if (!insErr && inserted) {
+            const hold: BookingHold = {
+              id: inserted.id,
+              space_id: spaceId,
+              customer_id: customerId,
+              start_time: startTime,
+              end_time: endTime,
+              expires_at: inserted.expires_at,
+              is_active: true,
+              created_at: inserted.created_at,
+            };
+            getLocalStore().createHold(spaceId, customerId, startTime, endTime, holdMinutes);
+            return hold;
+          }
+        } catch (e) {
+          console.warn('[Repository] createHold notice:', e);
+        }
+      }
+      return getLocalStore().createHold(spaceId, customerId, startTime, endTime, holdMinutes);
+    });
   }
 
   async releaseHold(spaceId: string, customerId: string): Promise<void> {
@@ -1585,79 +1813,10 @@ export class SupabaseRepository {
   }
 
   async isSpaceAvailable(spaceId: string, startTime: string, endTime: string, customerId?: string): Promise<boolean> {
-    const validSpaceId = ensureValidUuid(spaceId);
-    const space = await this.getSpaceById(spaceId);
-    const candidateSpaceIds = [validSpaceId];
-    if (space?.id) {
-      const spcIdUuid = ensureValidUuid(space.id);
-      if (!candidateSpaceIds.includes(spcIdUuid)) candidateSpaceIds.push(spcIdUuid);
-    }
-    if (space?.space_public_id) {
-      const pubUuid = ensureValidUuid(space.space_public_id);
-      if (!candidateSpaceIds.includes(pubUuid)) candidateSpaceIds.push(pubUuid);
-    }
-
-    const supabase = await this.getClient();
-
-    if (supabase) {
-      try {
-        const reqStartMs = new Date(startTime).getTime();
-        const reqEndMs = new Date(endTime).getTime();
-        const now = Date.now();
-
-        // 1. Check PostgreSQL bookings table for overlapping active or confirmed bookings
-        const { data: dbBookings, error: bErr } = await supabase
-          .from('bookings')
-          .select('id, start_time, end_time, status, customer_id, created_at')
-          .in('space_id', candidateSpaceIds)
-          .in('status', ['confirmed', 'active', 'hold_pending']);
-
-        if (!bErr && dbBookings && dbBookings.length > 0) {
-          for (const b of dbBookings) {
-            if (customerId && b.customer_id === customerId && b.status === 'hold_pending') {
-              continue;
-            }
-            if (b.status === 'hold_pending') {
-              const createdAtMs = new Date(b.created_at).getTime();
-              if (now - createdAtMs > 10 * 60 * 1000) {
-                continue; // Expired hold
-              }
-            }
-            const bStartMs = new Date(b.start_time).getTime();
-            const bEndMs = new Date(b.end_time).getTime();
-            if (reqStartMs < bEndMs && reqEndMs > bStartMs) {
-              return false; // Conflicting reservation in database!
-            }
-          }
-        }
-
-        // 2. Check PostgreSQL booking_holds table
-        const { data: dbHolds, error: hErr } = await supabase
-          .from('booking_holds')
-          .select('id, start_time, end_time, customer_id, expires_at, is_active')
-          .in('space_id', candidateSpaceIds)
-          .eq('is_active', true);
-
-        if (!hErr && dbHolds && dbHolds.length > 0) {
-          for (const h of dbHolds) {
-            if (customerId && h.customer_id === customerId) continue;
-            const expiresMs = new Date(h.expires_at).getTime();
-            if (expiresMs > now) {
-              const hStartMs = new Date(h.start_time).getTime();
-              const hEndMs = new Date(h.end_time).getTime();
-              if (reqStartMs < hEndMs && reqEndMs > hStartMs) {
-                return false; // Active hold in database!
-              }
-            }
-          }
-        }
-      } catch (e) {
-        console.warn('[Repository] isSpaceAvailable DB check notice:', e);
-      }
-    }
-
-    // Mirror check with local store
-    return getLocalStore().checkAvailability(spaceId, startTime, endTime, customerId);
+    const evaluation = await availabilityRepo.evaluateSpace(spaceId, startTime, endTime, {
+      excludingCustomerId: customerId,
+    });
+    return evaluation.available;
   }
 
   calculatePricing(space: ParkingSpace, startTime: string, endTime: string) {
@@ -1750,6 +1909,189 @@ export class SupabaseRepository {
       }
     }
     return getLocalStore().getAuditLogs();
+  }
+
+  // -------------------------------------------------------------
+  // 9. REVIEWS & RATINGS
+  // -------------------------------------------------------------
+
+  async createReview(review: Omit<Review, 'id' | 'created_at'> & { id?: string }): Promise<Review> {
+    const validReviewId = ensureValidUuid(review.id);
+    const validBookingId = ensureValidUuid(review.booking_id);
+    const validSpaceId = ensureValidUuid(review.space_id);
+    const validCustomerId = ensureValidUuid(review.customer_id);
+
+    const normalizedReview: Review = {
+      id: validReviewId,
+      booking_id: validBookingId,
+      space_id: validSpaceId,
+      customer_id: validCustomerId,
+      rating: Math.max(1, Math.min(5, Math.round(review.rating))),
+      comment: review.comment ? review.comment.trim() : null,
+      is_approved: review.is_approved ?? true,
+      created_at: new Date().toISOString(),
+    };
+
+    const config = getSupabaseConfigStatus();
+    const supabase = getSupabaseServiceRoleClient() || (await this.getClient());
+    if (supabase) {
+      const { error } = await supabase.from('reviews').upsert({
+        id: validReviewId,
+        booking_id: validBookingId,
+        space_id: validSpaceId,
+        customer_id: validCustomerId,
+        rating: normalizedReview.rating,
+        comment: normalizedReview.comment,
+        is_approved: normalizedReview.is_approved,
+        created_at: normalizedReview.created_at,
+      });
+      if (error) {
+        console.error('[Repository] createReview failed:', error.message);
+        throw new Error(`Failed to save review: ${error.message}`);
+      }
+    } else if (config.isConfigured) {
+      throw new Error('Database client unavailable while saving review.');
+    }
+
+    getLocalStore().addReview({
+      ...normalizedReview,
+      id: validReviewId,
+    });
+
+    return normalizedReview;
+  }
+
+  async getReviewByBookingId(bookingId: string): Promise<Review | null> {
+    const validBookingId = ensureValidUuid(bookingId);
+    const config = getSupabaseConfigStatus();
+    const supabase = getSupabaseServiceRoleClient() || (await this.getClient());
+    if (supabase) {
+      try {
+        const { data, error } = await supabase
+          .from('reviews')
+          .select('*, customer:profiles (*), space:parking_spaces (*)')
+          .or(`booking_id.eq.${validBookingId},id.eq.${validBookingId}`)
+          .maybeSingle();
+
+        if (!error) {
+          return (data as unknown as Review) || null;
+        }
+        console.warn('[Repository] getReviewByBookingId error:', error.message);
+      } catch (err: any) {
+        console.warn('[Repository] getReviewByBookingId exception:', err?.message);
+      }
+    }
+
+    if (config.isConfigured) {
+      return null;
+    }
+
+    return getLocalStore().getAllReviews().find(r => r.booking_id === bookingId || r.booking_id === validBookingId || r.id === bookingId) || null;
+  }
+
+  async getReviewsByProvider(providerId: string): Promise<(Review & { space?: ParkingSpace; customer?: Profile })[]> {
+    const config = getSupabaseConfigStatus();
+    const spaces = await this.getSpacesByProvider(providerId);
+    const spaceMap = new Map<string, ParkingSpace>();
+    const spaceIds: string[] = [];
+
+    for (const s of spaces) {
+      spaceMap.set(s.id, s);
+      spaceIds.push(s.id);
+      const validUuid = ensureValidUuid(s.id);
+      if (validUuid !== s.id) {
+        spaceMap.set(validUuid, s);
+        spaceIds.push(validUuid);
+      }
+      if (s.space_public_id) {
+        spaceMap.set(s.space_public_id, s);
+        const pubUuid = ensureValidUuid(s.space_public_id);
+        spaceMap.set(pubUuid, s);
+        spaceIds.push(pubUuid);
+      }
+    }
+
+    const storeReviews = getLocalStore().getReviewsByProvider(providerId);
+    const storeReviewMap = new Map(storeReviews.map(r => [r.id, r]));
+
+    const supabase = getSupabaseServiceRoleClient() || (await this.getClient());
+    if (supabase) {
+      if (spaceIds.length === 0) {
+        return [];
+      }
+
+      try {
+        const { data, error } = await supabase
+          .from('reviews')
+          .select(`
+            *,
+            customer:profiles (*),
+            space:parking_spaces (*)
+          `)
+          .in('space_id', spaceIds)
+          .order('created_at', { ascending: false });
+
+        if (!error && data) {
+          const dbReviews = data as any[];
+          return dbReviews.map((r) => {
+            const localRev = storeReviewMap.get(r.id);
+            const matchedSpace = spaceMap.get(r.space_id) || r.space;
+            return {
+              ...r,
+              space: matchedSpace,
+              response: localRev?.response || r.response || null,
+              is_reported: localRev?.is_reported ?? r.is_reported ?? false,
+              report_reason: localRev?.report_reason || r.report_reason || null,
+            };
+          });
+        }
+        if (error) {
+          console.warn('[Repository] getReviewsByProvider error:', error.message);
+        }
+      } catch (err: any) {
+        console.warn('[Repository] getReviewsByProvider exception:', err?.message);
+      }
+    }
+
+    if (config.isConfigured) {
+      return [];
+    }
+
+    return storeReviews;
+  }
+
+  async getReviewsBySpace(spaceId: string): Promise<(Review & { customer?: Profile })[]> {
+    const validSpaceId = ensureValidUuid(spaceId);
+    const config = getSupabaseConfigStatus();
+    const supabase = getSupabaseServiceRoleClient() || (await this.getClient());
+    if (supabase) {
+      try {
+        const { data, error } = await supabase
+          .from('reviews')
+          .select(`
+            *,
+            customer:profiles (*)
+          `)
+          .eq('space_id', validSpaceId)
+          .eq('is_approved', true)
+          .order('created_at', { ascending: false });
+
+        if (!error && data) {
+          return data as unknown as (Review & { customer?: Profile })[];
+        }
+        if (error) {
+          console.warn('[Repository] getReviewsBySpace error:', error.message);
+        }
+      } catch (err: any) {
+        console.warn('[Repository] getReviewsBySpace exception:', err?.message);
+      }
+    }
+
+    if (config.isConfigured) {
+      return [];
+    }
+
+    return getLocalStore().getReviewsBySpace(spaceId) as any;
   }
 }
 

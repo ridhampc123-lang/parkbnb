@@ -1,0 +1,38 @@
+import { NextResponse } from 'next/server';
+import { locationRepo } from '@/lib/location/location-repository';
+
+export const dynamic = 'force-dynamic';
+
+export async function GET(request: Request) {
+  try {
+    const { searchParams } = new URL(request.url);
+    const cityId = searchParams.get('cityId') || undefined;
+    const cityName = searchParams.get('cityName') || undefined;
+    const activeOnly = searchParams.get('activeOnly') !== 'false';
+    const query = searchParams.get('q') || undefined;
+
+    if (!cityId && !cityName) {
+      return NextResponse.json(
+        { success: false, error: 'cityId or cityName parameter is required to scope localities.' },
+        { status: 400 }
+      );
+    }
+
+    const localities = await locationRepo.getLocalities({
+      cityId,
+      cityName,
+      activeOnly,
+      query,
+    });
+
+    return NextResponse.json(
+      { success: true, localities },
+      { status: 200, headers: { 'Cache-Control': 'no-store' } }
+    );
+  } catch (error: any) {
+    return NextResponse.json(
+      { success: false, error: error?.message || 'Failed to load localities' },
+      { status: 500 }
+    );
+  }
+}
