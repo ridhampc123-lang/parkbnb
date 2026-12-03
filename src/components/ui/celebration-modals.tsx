@@ -680,13 +680,28 @@ export function BookingConfirmedCelebrationModal({
                   {space.property?.area || 'Designated Zone'}, {space.property?.city || 'India'}
                 </span>
               </p>
-              {space.identifier && (
-                <div className="pl-5 pt-1">
+              <div className="pl-5 pt-1.5 flex flex-wrap gap-1.5">
+                {space.identifier && (
                   <span className="inline-block px-2 py-0.5 bg-primary-soft text-primary font-bold text-[11px] rounded-md border border-primary/20">
                     Allocated: {space.identifier}
                   </span>
-                </div>
-              )}
+                )}
+                {(booking.owner_public_id || space.owner_public_id) && (
+                  <span className="inline-block px-2 py-0.5 bg-purple-50 text-purple-800 font-mono font-bold text-[11px] rounded-md border border-purple-200">
+                    Owner ID: {booking.owner_public_id || space.owner_public_id}
+                  </span>
+                )}
+                {(booking.space_public_id || space.space_public_id) && (
+                  <span className="inline-block px-2 py-0.5 bg-surface text-foreground font-mono font-bold text-[11px] rounded-md border border-border">
+                    Space ID: {booking.space_public_id || space.space_public_id}
+                  </span>
+                )}
+                {booking.customer_public_id && (
+                  <span className="inline-block px-2 py-0.5 bg-cyan-50 text-cyan-900 font-mono font-bold text-[11px] rounded-md border border-cyan-200">
+                    Your Driver ID: {booking.customer_public_id}
+                  </span>
+                )}
+              </div>
             </div>
 
             {/* Schedule & Price Row */}
@@ -735,6 +750,19 @@ export function BookingConfirmedCelebrationModal({
               <p>
                 {space.access_instructions ||
                   'Show your booking reference code or registered vehicle number at the security barrier.'}
+              </p>
+            </div>
+
+            {/* Accepted Cancellation Policy Notice */}
+            <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl text-[11px] space-y-1 text-slate-700">
+              <div className="flex items-center justify-between font-bold text-slate-900">
+                <span>Cancellation Policy ({booking.accepted_policy_version || 'v1.0.0'})</span>
+                <span className="text-[10px] uppercase px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800">
+                  Payment Captured
+                </span>
+              </div>
+              <p>
+                Your booking is confirmed. Voluntary cancellation is restricted under the accepted cancellation policy. Contact Parkbnb support if you experience an exceptional situation.
               </p>
             </div>
           </div>

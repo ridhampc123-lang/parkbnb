@@ -14,28 +14,50 @@ import {
   ShieldCheck,
   FileText,
 } from 'lucide-react';
-import { Booking } from '@/types/database';
+import Link from 'next/link';
+import { Booking, CancellationRequest, RefundEntity } from '@/types/database';
 
 interface PaymentsClientProps {
   bookings: Booking[];
+  refunds?: RefundEntity[];
+  cancellationRequests?: CancellationRequest[];
   customerName: string;
 }
 
-export function PaymentsClient({ bookings, customerName }: PaymentsClientProps) {
+export function PaymentsClient({
+  bookings,
+  refunds = [],
+  cancellationRequests = [],
+  customerName,
+}: PaymentsClientProps) {
   const [filter, setFilter] = useState<'all' | 'captured' | 'refunded'>('all');
   const [selectedReceipt, setSelectedReceipt] = useState<Booking | null>(null);
 
-  // Filter out pending holds, only show actual transactions
   const paymentBookings = bookings.filter((b) =>
-    ['confirmed', 'active', 'completed', 'cancelled_by_customer', 'cancelled_by_provider'].includes(b.status)
+    [
+      'confirmed',
+      'active',
+      'completed',
+      'cancelled_by_customer',
+      'cancelled_by_provider',
+      'cancelled_by_admin',
+    ].includes(b.status)
   );
 
+  const refundByBookingId = new Map<string, RefundEntity[]>();
+  for (const r of refunds) {
+    const arr = refundByBookingId.get(r.booking_id) || [];
+    arr.push(r);
+    refundByBookingId.set(r.booking_id, arr);
+  }
+
   const filteredBookings = paymentBookings.filter((b) => {
+    const bRefunds = refundByBookingId.get(b.id) || [];
     if (filter === 'captured') {
       return ['confirmed', 'active', 'completed'].includes(b.status);
     }
     if (filter === 'refunded') {
-      return b.status.includes('cancelled');
+      return bRefunds.length > 0 || b.status.includes('cancelled');
     }
     return true;
   });
@@ -44,9 +66,11 @@ export function PaymentsClient({ bookings, customerName }: PaymentsClientProps) 
     .filter((b) => ['confirmed', 'active', 'completed'].includes(b.status))
     .reduce((sum, b) => sum + Number(b.total_amount), 0);
 
-  const totalRefunded = paymentBookings
-    .filter((b) => b.status.includes('cancelled'))
-    .reduce((sum, b) => sum + Number(b.total_amount), 0);
+  const completedRefunds = refunds.filter((r) => r.status === 'completed');
+  const totalRefunded = completedRefunds.reduce(
+    (sum, r) => sum + Number(r.approved_amount ?? r.requested_amount ?? 0),
+    0
+  );
 
   return (
     <div className="space-y-6 max-w-5xl mx-auto">
@@ -88,7 +112,7 @@ export function PaymentsClient({ bookings, customerName }: PaymentsClientProps) 
             ₹{totalRefunded.toFixed(2)}
           </div>
           <span className="text-[11px] text-muted-foreground mt-1 block">
-            {paymentBookings.filter((b) => b.status.includes('cancelled')).length} Refunded Reservations
+            {completedRefunds.length} Verified Razorpay Refund(s)
           </span>
         </div>
 
@@ -138,9 +162,67 @@ export function PaymentsClient({ bookings, customerName }: PaymentsClientProps) 
               : 'bg-surface border border-border text-muted-foreground hover:text-foreground'
           }`}
         >
-          Refunds ({paymentBookings.filter((b) => b.status.includes('cancelled')).length})
+          Refunds &amp; Cancellations ({refunds.length})
         </button>
       </div>
+
+      {/* Live Refund & Cancellation Request History */}
+      {(refunds.length > 0 || cancellationRequests.length > 0) && (
+        <div className="bg-surface rounded-card border border-border p-4 sm:p-5 space-y-3 shadow-xs">
+          <div className="flex items-center justify-between">
+            <h2 className="text-xs font-bold uppercase tracking-wider text-foreground">
+              Refund &amp; Cancellation Status History
+            </h2>
+            <Link href="/cancellation-policy" className="text-xs text-primary font-bold hover:underline">
+              Cancellation Policy →
+            </Link>
+          </div>
+          <div className="divide-y divide-border text-xs">
+            {refunds.map((ref) => (
+              <div key={ref.id} className="py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <span className="font-mono font-bold text-primary">
+                    {ref.booking?.booking_reference || ref.booking_id.slice(0, 8)}
+                  </span>{' '}
+                  • <span className="font-semibold text-foreground">₹{Number(ref.approved_amount ?? ref.requested_amount).toFixed(2)}</span>
+                  <span className="text-muted-foreground ml-1.5">({ref.reason})</span>
+                  {ref.provider_refund_id && (
+                    <span className="block font-mono text-[10px] text-muted-foreground">
+                      Razorpay Refund Ref: {ref.provider_refund_id}
+                    </span>
+                  )}
+                </div>
+                <span
+                  className={`text-[10px] font-bold uppercase px-2.5 py-0.5 rounded-full w-fit ${
+                    ref.status === 'completed'
+                      ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                      : ref.status === 'failed' || ref.status === 'manual_review'
+                        ? 'bg-red-50 text-red-700 border border-red-200'
+                        : 'bg-amber-50 text-amber-700 border border-amber-200'
+                  }`}
+                >
+                  {ref.status.replace(/_/g, ' ')}
+                </span>
+              </div>
+            ))}
+            {cancellationRequests
+              .filter((c) => !refunds.some((r) => r.cancellation_request_id === c.id))
+              .map((req) => (
+                <div key={req.id} className="py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div>
+                    <span className="font-mono font-bold text-foreground">
+                      {req.booking?.booking_reference || req.booking_id.slice(0, 8)}
+                    </span>{' '}
+                    • <span className="text-muted-foreground">{req.reason}</span>
+                  </div>
+                  <span className="text-[10px] font-bold uppercase px-2.5 py-0.5 rounded-full bg-surface-muted border border-border w-fit">
+                    Request: {req.status.replace(/_/g, ' ')}
+                  </span>
+                </div>
+              ))}
+          </div>
+        </div>
+      )}
 
       {/* Payments Table / Cards */}
       {filteredBookings.length === 0 ? (
@@ -155,7 +237,11 @@ export function PaymentsClient({ bookings, customerName }: PaymentsClientProps) 
         <div className="bg-surface rounded-card border border-border shadow-xs overflow-hidden">
           <div className="divide-y divide-border">
             {filteredBookings.map((b) => {
-              const isRefunded = b.status.includes('cancelled');
+              const bRefunds = refundByBookingId.get(b.id) || [];
+              const completedRefund = bRefunds.find((r) => r.status === 'completed');
+              const activeRefund = bRefunds[0];
+              const isRefunded = Boolean(completedRefund);
+              const isCancelled = b.status.includes('cancelled');
               return (
                 <div
                   key={b.id}
@@ -166,7 +252,9 @@ export function PaymentsClient({ bookings, customerName }: PaymentsClientProps) 
                       className={`p-2.5 rounded-control mt-0.5 shrink-0 ${
                         isRefunded
                           ? 'bg-blue-50 text-blue-600'
-                          : 'bg-emerald-50 text-emerald-600'
+                          : isCancelled
+                            ? 'bg-amber-50 text-amber-600'
+                            : 'bg-emerald-50 text-emerald-600'
                       }`}
                     >
                       {isRefunded ? (
@@ -187,10 +275,20 @@ export function PaymentsClient({ bookings, customerName }: PaymentsClientProps) 
                           className={`text-[10px] font-bold px-2 py-0.5 rounded-full uppercase tracking-wider ${
                             isRefunded
                               ? 'bg-blue-50 text-blue-700 border border-blue-200'
-                              : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                              : activeRefund
+                                ? 'bg-amber-50 text-amber-700 border border-amber-200'
+                                : isCancelled
+                                  ? 'bg-slate-100 text-slate-700 border border-slate-200'
+                                  : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
                           }`}
                         >
-                          {isRefunded ? 'Refund Processed' : 'Payment Captured'}
+                          {isRefunded
+                            ? 'Refund Confirmed'
+                            : activeRefund
+                              ? `Refund: ${activeRefund.status.replace(/_/g, ' ')}`
+                              : isCancelled
+                                ? 'Cancelled (No Refund)'
+                                : 'Payment Captured'}
                         </span>
                       </div>
 

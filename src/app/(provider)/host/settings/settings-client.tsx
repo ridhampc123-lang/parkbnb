@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { ProviderProfile, Profile } from '@/types/database';
 import { updateHostSettingsAction } from '@/server/actions/host-actions';
+import { ownerUpdateOverstayPolicyAction } from '@/server/actions/overstay-actions';
 import { logoutAction } from '@/server/actions/auth-actions';
 
 interface HostSettingsClientProps {
@@ -36,6 +37,36 @@ export function HostSettingsClient({
   const [bankIfscCode, setBankIfscCode] = useState(provider?.bank_ifsc_code || '');
   const [upiId, setUpiId] = useState(provider?.upi_id || '');
   const [payoutPreference, setPayoutPreference] = useState<'bank_transfer' | 'upi'>(provider?.payout_preference || 'bank_transfer');
+
+  // Configurable Owner Overstay & Vacancy Protection Policy
+  const [graceMinutes, setGraceMinutes] = useState<number>(provider?.overstay_grace_minutes ?? 10);
+  const [overstayMultiplier, setOverstayMultiplier] = useState<number>(provider?.overstay_hourly_multiplier ?? 1.5);
+  const [allowExtensions, setAllowExtensions] = useState<boolean>(provider?.allow_extensions ?? true);
+  const [immediateAlerts, setImmediateAlerts] = useState<boolean>(provider?.immediate_overstay_alerts ?? true);
+  const [allowNewUnconfirmed, setAllowNewUnconfirmed] = useState<boolean>(
+    Boolean(provider?.allow_new_booking_on_unconfirmed_departure)
+  );
+  const [savingPolicy, setSavingPolicy] = useState(false);
+
+  const handleSaveOverstayPolicy = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingPolicy(true);
+    setMsg(null);
+    const res = await ownerUpdateOverstayPolicyAction({
+      overstay_grace_minutes: graceMinutes,
+      overstay_hourly_multiplier: overstayMultiplier,
+      allow_extensions: allowExtensions,
+      immediate_overstay_alerts: immediateAlerts,
+      allow_new_booking_on_unconfirmed_departure: allowNewUnconfirmed,
+      overstay_policy_acknowledged_at: allowNewUnconfirmed ? new Date().toISOString() : null,
+    });
+    setSavingPolicy(false);
+    if (res.error) {
+      setMsg({ type: 'error', text: res.error });
+    } else {
+      setMsg({ type: 'success', text: 'Overstay & departure protection policy saved.' });
+    }
+  };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -238,6 +269,91 @@ export function HostSettingsClient({
               >
                 <Save className="w-4 h-4" />
                 <span>{isSaving ? 'Saving Settings...' : 'Save Settlement Details'}</span>
+              </button>
+            </div>
+          </form>
+
+          {/* Configurable Owner Overstay & Vacancy Policy */}
+          <form onSubmit={handleSaveOverstayPolicy} className="bg-surface rounded-card p-5 sm:p-6 border border-border shadow-xs space-y-4">
+            <div className="flex items-center gap-2 border-b border-border pb-3">
+              <ShieldCheck className="w-4 h-4 text-primary" />
+              <h2 className="text-sm font-bold text-foreground uppercase tracking-wider">
+                Late Checkout & Overstay Protection Policy
+              </h2>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+              <div>
+                <label className="block font-bold text-foreground mb-1">Grace Period (Minutes)</label>
+                <input
+                  type="number"
+                  min={0}
+                  max={60}
+                  value={graceMinutes}
+                  onChange={(e) => setGraceMinutes(Number(e.target.value))}
+                  className="w-full px-3 py-2 rounded-control border border-border bg-surface font-mono"
+                />
+                <span className="text-[10px] text-muted-foreground">Default: 10 minutes after scheduled checkout.</span>
+              </div>
+              <div>
+                <label className="block font-bold text-foreground mb-1">Overstay Fee Multiplier (× Hourly Rate)</label>
+                <input
+                  type="number"
+                  min={1}
+                  max={5}
+                  step={0.25}
+                  value={overstayMultiplier}
+                  onChange={(e) => setOverstayMultiplier(Number(e.target.value))}
+                  className="w-full px-3 py-2 rounded-control border border-border bg-surface font-mono"
+                />
+                <span className="text-[10px] text-muted-foreground">Applied after grace period expires.</span>
+              </div>
+            </div>
+
+            <div className="space-y-2.5 text-xs">
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={allowExtensions}
+                  onChange={(e) => setAllowExtensions(e.target.checked)}
+                />
+                <span className="font-semibold text-foreground">Allow drivers to request paid parking extensions when schedule permits</span>
+              </label>
+
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={immediateAlerts}
+                  onChange={(e) => setImmediateAlerts(e.target.checked)}
+                />
+                <span className="font-semibold text-foreground">Send immediate alerts when checkout becomes overdue or unconfirmed</span>
+              </label>
+
+              <div className="p-3 rounded-control bg-amber-50/70 border border-amber-200 space-y-1.5">
+                <label className="flex items-start gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={allowNewUnconfirmed}
+                    onChange={(e) => setAllowNewUnconfirmed(e.target.checked)}
+                    className="mt-0.5"
+                  />
+                  <span>
+                    <strong className="text-amber-950 block">Opt-In Override: Allow new bookings when driver declared departure before owner confirmation</strong>
+                    <span className="text-[11px] text-amber-900 block">
+                      Default (unchecked) keeps your space protected until you confirm physical vacancy. Enabling this opt-in acknowledges the risk of double-arrival disputes if a departing driver has not actually vacated.
+                    </span>
+                  </span>
+                </label>
+              </div>
+            </div>
+
+            <div className="pt-2 flex justify-end">
+              <button
+                type="submit"
+                disabled={savingPolicy}
+                className="px-4 py-2 bg-primary hover:bg-primary-hover text-white text-xs font-bold rounded-control"
+              >
+                {savingPolicy ? 'Saving Policy...' : 'Save Overstay Policy'}
               </button>
             </div>
           </form>

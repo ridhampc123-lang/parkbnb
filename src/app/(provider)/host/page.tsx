@@ -151,8 +151,11 @@ export default async function HostDashboardPage() {
               {hostBookings.slice(0, 5).map(b => (
                 <div key={b.id} className="p-3.5 bg-surface-muted rounded-control flex items-center justify-between text-xs">
                   <div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <span className="font-mono font-bold text-foreground">{b.vehicle?.registration_number || 'Cleared Plate'}</span>
+                      <span className="font-mono text-[10px] font-bold px-2 py-0.5 rounded bg-cyan-50 text-cyan-900 border border-cyan-200">
+                        Driver ID: {b.customer_public_id || 'PBN-C-VERIFIED'}
+                      </span>
                       <span className="text-muted-foreground">• {b.customer_display_name || 'Driver'}</span>
                     </div>
                     <div className="text-muted-foreground text-[11px] mt-0.5">

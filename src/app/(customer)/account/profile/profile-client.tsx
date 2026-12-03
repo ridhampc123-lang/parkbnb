@@ -39,9 +39,6 @@ export function ProfileClient({ profile, vehicles }: ProfileClientProps) {
   const [preferredVehicleId, setPreferredVehicleId] = useState(
     profile.preferred_vehicle_id || (vehicles.find((v) => v.is_default)?.id || '')
   );
-  const [marketingEmails, setMarketingEmails] = useState(
-    profile.privacy_settings?.marketing_emails ?? false
-  );
   const [inAppNotifications, setInAppNotifications] = useState(
     profile.privacy_settings?.in_app_notifications ?? true
   );
@@ -69,7 +66,6 @@ export function ProfileClient({ profile, vehicles }: ProfileClientProps) {
     formData.append('full_name', fullName);
     formData.append('phone', phone);
     formData.append('preferred_vehicle_id', preferredVehicleId);
-    formData.append('marketing_emails', String(marketingEmails));
     formData.append('in_app_notifications', String(inAppNotifications));
 
     const result = await updateCustomerProfileAction(formData);
@@ -256,22 +252,12 @@ export function ProfileClient({ profile, vehicles }: ProfileClientProps) {
               </div>
             </label>
 
-            <label className="flex items-center gap-3 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={marketingEmails}
-                onChange={(e) => setMarketingEmails(e.target.checked)}
-                className="w-4 h-4 rounded-sm border-border text-primary focus:ring-primary/20"
-              />
-              <div>
-                <span className="text-xs font-semibold text-foreground block">
-                  Marketplace Updates & Parking Promos
-                </span>
-                <span className="text-[11px] text-muted-foreground block">
-                  Receive announcements about new parking zones and promotional discounts.
-                </span>
-              </div>
-            </label>
+            <div className="p-3 rounded-control bg-surface-muted border border-border text-xs text-muted-foreground">
+              Manage Firebase push notification devices, 10-minute checkout reminders, and live inbox preferences in your{' '}
+              <a href="/account/notifications" className="text-primary font-semibold hover:underline">
+                Notification Centre
+              </a>.
+            </div>
           </div>
         </div>
 

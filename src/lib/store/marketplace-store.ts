@@ -29,6 +29,17 @@ import {
   Locality,
   WeeklyScheduleRule,
   AvailabilityAuditLog,
+  HowItWorksGuide,
+  BookingExtension,
+  BookingCheckoutEvent,
+  BookingStatusHistoryEntry,
+  NotificationEvent,
+  OccupancyConfirmation,
+  NotificationRecord,
+  NotificationDevice,
+  NotificationPreferencesRecord,
+  NotificationJob,
+  NotificationDelivery,
 } from '@/types/database';
 import { evaluateSpaceAvailability } from '@/lib/availability/availability-engine';
 import {
@@ -143,12 +154,24 @@ class MarketplaceStore {
   private availabilityBlocks: Map<string, AvailabilityBlock> = new Map();
   private weeklyScheduleRules: Map<string, WeeklyScheduleRule[]> = new Map();
   private availabilityAuditLogs: AvailabilityAuditLog[] = [];
+  private bookingExtensions: Map<string, BookingExtension> = new Map();
+  private bookingCheckoutEvents: BookingCheckoutEvent[] = [];
+  private bookingStatusHistory: BookingStatusHistoryEntry[] = [];
+  private notificationEvents: Map<string, NotificationEvent> = new Map();
+  private notificationRecords: Map<string, NotificationRecord> = new Map();
+  private notificationDevices: Map<string, NotificationDevice> = new Map();
+  private notificationPreferencesMap: Map<string, NotificationPreferencesRecord> = new Map();
+  private notificationJobs: Map<string, NotificationJob> = new Map();
+  private notificationDeliveries: NotificationDelivery[] = [];
+  private occupancyConfirmations: OccupancyConfirmation[] = [];
   private refundRecords: Map<string, RefundRecord> = new Map();
   private deletionRequests: Map<string, { userId: string; reason: string; requestedAt: string; status: string }> = new Map();
   private countries: Map<string, Country> = new Map();
   private states: Map<string, State> = new Map();
   private cities: Map<string, City> = new Map();
   private localities: Map<string, Locality> = new Map();
+  private guides: Map<string, HowItWorksGuide> = new Map();
+  private guidesInitialized = false;
   private settings: PlatformSettings = {
     platformCommissionRate: 0.15,
     gstRate: 0.18,
@@ -218,12 +241,24 @@ class MarketplaceStore {
         availabilityBlocks: Array.from(this.availabilityBlocks.entries()),
         weeklyScheduleRules: Array.from(this.weeklyScheduleRules.entries()),
         availabilityAuditLogs: this.availabilityAuditLogs,
+        bookingExtensions: Array.from(this.bookingExtensions.entries()),
+        bookingCheckoutEvents: this.bookingCheckoutEvents,
+        bookingStatusHistory: this.bookingStatusHistory,
+        notificationEvents: Array.from(this.notificationEvents.entries()),
+        notificationRecords: Array.from(this.notificationRecords.entries()),
+        notificationDevices: Array.from(this.notificationDevices.entries()),
+        notificationPreferencesMap: Array.from(this.notificationPreferencesMap.entries()),
+        notificationJobs: Array.from(this.notificationJobs.entries()),
+        notificationDeliveries: this.notificationDeliveries,
+        occupancyConfirmations: this.occupancyConfirmations,
         refundRecords: Array.from(this.refundRecords.entries()),
         deletionRequests: Array.from(this.deletionRequests.entries()),
         countries: Array.from(this.countries.entries()),
         states: Array.from(this.states.entries()),
         cities: Array.from(this.cities.entries()),
         localities: Array.from(this.localities.entries()),
+        guides: Array.from(this.guides.entries()),
+        guidesInitialized: this.guidesInitialized,
         ledger: this.ledger,
         reviews: this.reviews,
         tickets: this.tickets,
@@ -338,6 +373,48 @@ class MarketplaceStore {
       if (Array.isArray(data.availabilityAuditLogs)) {
         this.availabilityAuditLogs = data.availabilityAuditLogs;
       }
+      if (Array.isArray(data.bookingExtensions)) {
+        for (const [k, v] of data.bookingExtensions) {
+          this.bookingExtensions.set(k, v);
+        }
+      }
+      if (Array.isArray(data.bookingCheckoutEvents)) {
+        this.bookingCheckoutEvents = data.bookingCheckoutEvents;
+      }
+      if (Array.isArray(data.bookingStatusHistory)) {
+        this.bookingStatusHistory = data.bookingStatusHistory;
+      }
+      if (Array.isArray(data.notificationEvents)) {
+        for (const [k, v] of data.notificationEvents) {
+          this.notificationEvents.set(k, v);
+        }
+      }
+      if (Array.isArray(data.notificationRecords)) {
+        for (const [k, v] of data.notificationRecords) {
+          this.notificationRecords.set(k, v);
+        }
+      }
+      if (Array.isArray(data.notificationDevices)) {
+        for (const [k, v] of data.notificationDevices) {
+          this.notificationDevices.set(k, v);
+        }
+      }
+      if (Array.isArray(data.notificationPreferencesMap)) {
+        for (const [k, v] of data.notificationPreferencesMap) {
+          this.notificationPreferencesMap.set(k, v);
+        }
+      }
+      if (Array.isArray(data.notificationJobs)) {
+        for (const [k, v] of data.notificationJobs) {
+          this.notificationJobs.set(k, v);
+        }
+      }
+      if (Array.isArray(data.notificationDeliveries)) {
+        this.notificationDeliveries = data.notificationDeliveries;
+      }
+      if (Array.isArray(data.occupancyConfirmations)) {
+        this.occupancyConfirmations = data.occupancyConfirmations;
+      }
       if (Array.isArray(data.countries)) {
         for (const [k, v] of data.countries) {
           this.countries.set(k, v);
@@ -357,6 +434,14 @@ class MarketplaceStore {
         for (const [k, v] of data.localities) {
           this.localities.set(k, v);
         }
+      }
+      if (Array.isArray(data.guides)) {
+        for (const [k, v] of data.guides) {
+          this.guides.set(k, v);
+        }
+      }
+      if (typeof data.guidesInitialized === 'boolean') {
+        this.guidesInitialized = data.guidesInitialized;
       }
       if (Array.isArray(data.refundRecords)) {
         for (const [k, v] of data.refundRecords) {
@@ -2329,9 +2414,17 @@ class MarketplaceStore {
     startTime: string,
     endTime: string,
     excludingCustomerId?: string,
-    vehicleType?: VehicleType
+    vehicleType?: VehicleType,
+    excludingBookingId?: string
   ): boolean {
-    return this.evaluateAvailability(spaceId, startTime, endTime, excludingCustomerId, vehicleType).available;
+    return this.evaluateAvailability(
+      spaceId,
+      startTime,
+      endTime,
+      excludingCustomerId,
+      vehicleType,
+      excludingBookingId
+    ).available;
   }
 
   public evaluateAvailability(
@@ -2339,7 +2432,9 @@ class MarketplaceStore {
     startTime: string,
     endTime: string,
     excludingCustomerId?: string,
-    vehicleType?: VehicleType
+    vehicleType?: VehicleType,
+    excludingBookingId?: string,
+    isExtensionWindow?: boolean
   ) {
     // Resolve space by id or public_id
     let space = this.spaces.get(spaceId);
@@ -2410,12 +2505,26 @@ class MarketplaceStore {
 
     const providerProfile = this.providerProfiles.get(space.provider_id);
     const ownerVerified = providerProfile ? providerProfile.verification_status !== 'suspended' && providerProfile.verification_status !== 'rejected' : true;
+    const ownerPolicy = providerProfile
+      ? {
+          overstay_grace_minutes: providerProfile.overstay_grace_minutes ?? 10,
+          overstay_hourly_multiplier: providerProfile.overstay_hourly_multiplier ?? 1.5,
+          allow_extensions: providerProfile.allow_extensions ?? true,
+          immediate_overstay_alerts: providerProfile.immediate_overstay_alerts ?? true,
+          allow_new_booking_on_unconfirmed_departure:
+            Boolean(providerProfile.allow_new_booking_on_unconfirmed_departure) &&
+            Boolean(providerProfile.overstay_policy_acknowledged_at),
+          overstay_policy_acknowledged_at: providerProfile.overstay_policy_acknowledged_at || null,
+        }
+      : undefined;
 
     return evaluateSpaceAvailability({
       space,
       startTime,
       endTime,
       excludingCustomerId,
+      excludingBookingId,
+      isExtensionWindow,
       vehicleType,
       rules,
       blocks: matchingBlocks,
@@ -2423,6 +2532,7 @@ class MarketplaceStore {
       holds: matchingHolds,
       emergencyMaintenanceMode: this.settings.emergencyMaintenanceMode,
       ownerVerified,
+      ownerPolicy,
     });
   }
 
@@ -2606,61 +2716,63 @@ class MarketplaceStore {
   public createBooking(booking: Booking): Booking {
     const customer = this.profiles.get(booking.customer_id);
     const space = this.spaces.get(booking.space_id);
-    const provider = space?.provider_id ? this.providerProfiles.get(space.provider_id) : undefined;
+    const provider =
+      (booking.provider_id ? this.providerProfiles.get(booking.provider_id) : undefined) ||
+      (space?.provider_id ? this.providerProfiles.get(space.provider_id) : undefined);
     const bookingWithPrivacy: Booking = {
       ...booking,
       booking_customer_reference: booking.booking_customer_reference || generateBookingCustomerReference(),
       customer_display_name: booking.customer_display_name || maskCustomerDisplayName(customer?.full_name),
+      customer_public_id: booking.customer_public_id || customer?.customer_public_id || undefined,
       space_public_id: booking.space_public_id || space?.space_public_id,
-      owner_public_id: booking.owner_public_id || provider?.owner_public_id,
+      owner_public_id: booking.owner_public_id || space?.owner_public_id || provider?.owner_public_id,
     };
     this.bookings.set(booking.id, bookingWithPrivacy);
     this.saveToDisk();
     return bookingWithPrivacy;
   }
 
+  private hydrateBookingPublicIds(b: Booking, includeCustomerProfile = true): Booking {
+    const space = this.spaces.get(b.space_id) || b.space;
+    const customer = this.profiles.get(b.customer_id) || b.customer;
+    const provider =
+      this.providerProfiles.get(b.provider_id) ||
+      (space?.provider_id ? this.providerProfiles.get(space.provider_id) : undefined);
+
+    return {
+      ...b,
+      customer_public_id: b.customer_public_id || customer?.customer_public_id || undefined,
+      owner_public_id: b.owner_public_id || space?.owner_public_id || provider?.owner_public_id || undefined,
+      space_public_id: b.space_public_id || space?.space_public_id || undefined,
+      space,
+      vehicle: this.vehicles.get(b.vehicle_id) || b.vehicle,
+      customer: includeCustomerProfile ? customer : undefined,
+    };
+  }
+
   public getBookingById(id: string): Booking | undefined {
     const b = this.bookings.get(id);
     if (!b) return undefined;
-    return {
-      ...b,
-      space: this.spaces.get(b.space_id),
-      vehicle: this.vehicles.get(b.vehicle_id),
-      customer: this.profiles.get(b.customer_id),
-    };
+    return this.hydrateBookingPublicIds(b, true);
   }
 
   public getBookingsByCustomer(customerId: string): Booking[] {
     return Array.from(this.bookings.values())
       .filter(b => b.customer_id === customerId)
-      .map(b => ({
-        ...b,
-        space: this.spaces.get(b.space_id),
-        vehicle: this.vehicles.get(b.vehicle_id),
-      }))
+      .map(b => this.hydrateBookingPublicIds(b, false))
       .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
   }
 
   public getBookingsByProvider(providerId: string): Booking[] {
     return Array.from(this.bookings.values())
       .filter(b => b.provider_id === providerId)
-      .map(b => ({
-        ...b,
-        space: this.spaces.get(b.space_id),
-        vehicle: this.vehicles.get(b.vehicle_id),
-        customer: undefined,
-      }))
+      .map(b => this.hydrateBookingPublicIds(b, false))
       .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
   }
 
   public getAllBookings(): Booking[] {
     return Array.from(this.bookings.values())
-      .map(b => ({
-        ...b,
-        space: this.spaces.get(b.space_id),
-        vehicle: this.vehicles.get(b.vehicle_id),
-        customer: this.profiles.get(b.customer_id),
-      }))
+      .map(b => this.hydrateBookingPublicIds(b, true))
       .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
   }
 
@@ -3089,7 +3201,7 @@ class MarketplaceStore {
     full_name?: string;
     phone?: string;
     email?: string;
-    notification_preferences?: { sms: boolean; whatsapp: boolean; email: boolean };
+    notification_preferences?: { push_enabled?: boolean; in_app_enabled?: boolean };
   }): Profile | undefined {
     const profile = this.profiles.get(userId);
     if (!profile) return undefined;
@@ -3730,12 +3842,451 @@ class MarketplaceStore {
     if (deleted) this.saveToDisk();
     return deleted;
   }
+
+  private ensureDefaultGuides(): void {
+    if (this.guidesInitialized || this.guides.size > 0) return;
+    const now = new Date().toISOString();
+    const defaults: HowItWorksGuide[] = [
+      {
+        id: '11111111-1111-4111-a111-100000000001',
+        title: 'How Drivers Find, Hold & Enter Verified Parking in 60 Seconds',
+        content_type: 'post',
+        category: 'driver',
+        summary: 'Step-by-step walkthrough from selecting your city and checking vehicle clearance to receiving your gate access pass.',
+        body: [
+          '1. Choose your city and destination corridor (or use Near Me GPS) to view only live, approved spaces.',
+          '2. Select your arrival and departure times along with your vehicle type so incompatible bay dimensions or active bookings are automatically filtered out.',
+          '3. Start checkout to lock a 10-minute concurrency hold on that bay—guaranteeing nobody else books the slot while you pay.',
+          '4. After payment confirmation, open your digital Booking Pass to view exact gate directions, checkpoint notes, and your verified slot identifier.',
+        ].join('\n\n'),
+        video_url: null,
+        thumbnail_url: null,
+        duration_label: '2 min read',
+        display_order: 1,
+        is_published: true,
+        created_at: now,
+        updated_at: now,
+      },
+      {
+        id: '11111111-1111-4111-a111-100000000002',
+        title: 'How Property Owners List a Spot, Pass KYC & Manage Availability',
+        content_type: 'post',
+        category: 'host',
+        summary: 'Learn what documents are reviewed, how our team verifies listings, and how hosts control open/closed windows.',
+        body: [
+          '1. Register as a Parking Host and submit your society allotment letter, NOC, or commercial property ownership details.',
+          '2. Add bay specifications including vehicle compatibility (Hatchback, Sedan, SUV, Two-Wheeler, or EV), hourly/daily pricing, and gate instructions.',
+          '3. Once approved by ParkBnB Verification Operations, your space immediately goes live in your city discovery feed.',
+          '4. Use the Host Calendar & Availability controls at any time to block maintenance hours or set recurring weekly open hours without affecting existing confirmed bookings.',
+        ].join('\n\n'),
+        video_url: null,
+        thumbnail_url: null,
+        duration_label: '3 min read',
+        display_order: 2,
+        is_published: true,
+        created_at: now,
+        updated_at: now,
+      },
+      {
+        id: '11111111-1111-4111-a111-100000000003',
+        title: 'Mutual Privacy Shield & Gate Clearance Explained',
+        content_type: 'post',
+        category: 'safety',
+        summary: 'How ParkBnB protects personal phone numbers while giving security guards exact vehicle plate verification.',
+        body: [
+          'ParkBnB never exposes personal mobile numbers or email addresses between drivers and space owners.',
+          'Gate guards and hosts see only your masked display name, unique Booking Privacy Reference (PBN-REF-XXXX), and verified vehicle license plate.',
+          'If an access issue ever occurs at arrival, drivers can raise an immediate dispute within 30 minutes for priority resolution or a 100% refund.',
+        ].join('\n\n'),
+        video_url: null,
+        thumbnail_url: null,
+        duration_label: '2 min read',
+        display_order: 3,
+        is_published: true,
+        created_at: now,
+        updated_at: now,
+      },
+    ];
+    for (const g of defaults) {
+      this.guides.set(g.id, g);
+    }
+    this.guidesInitialized = true;
+    this.saveToDisk();
+  }
+
+  public getGuides(publishedOnly = false): HowItWorksGuide[] {
+    this.ensureDefaultGuides();
+    const list = Array.from(this.guides.values()).sort((a, b) => {
+      if (a.display_order !== b.display_order) return a.display_order - b.display_order;
+      return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
+    });
+    return publishedOnly ? list.filter((g) => g.is_published) : list;
+  }
+
+  public upsertGuide(guide: HowItWorksGuide): HowItWorksGuide {
+    this.ensureDefaultGuides();
+    this.guidesInitialized = true;
+    this.guides.set(guide.id, guide);
+    this.saveToDisk();
+    return guide;
+  }
+
+  public deleteGuide(id: string): boolean {
+    this.ensureDefaultGuides();
+    this.guidesInitialized = true;
+    const deleted = this.guides.delete(id);
+    if (deleted) this.saveToDisk();
+    return deleted;
+  }
+
+  // =============================================================
+  // LATE CHECKOUT, OVERSTAY & EXTENSION PERSISTENCE
+  // =============================================================
+  public updateBookingFields(bookingId: string, updates: Partial<Booking>): Booking | null {
+    const existing = this.bookings.get(bookingId);
+    if (!existing) return null;
+    const updated: Booking = {
+      ...existing,
+      ...updates,
+      updated_at: new Date().toISOString(),
+    };
+    this.bookings.set(bookingId, updated);
+    this.saveToDisk();
+    return this.hydrateBookingPublicIds(updated, true);
+  }
+
+  public saveBookingExtension(ext: BookingExtension): BookingExtension {
+    this.bookingExtensions.set(ext.id, ext);
+    this.saveToDisk();
+    return ext;
+  }
+
+  public getBookingExtensionById(id: string): BookingExtension | undefined {
+    return this.bookingExtensions.get(id);
+  }
+
+  public getBookingExtensionByIdempotencyKey(key: string): BookingExtension | undefined {
+    for (const ext of this.bookingExtensions.values()) {
+      if (ext.idempotency_key === key) return ext;
+    }
+    return undefined;
+  }
+
+  public getExtensionsByBooking(bookingId: string): BookingExtension[] {
+    return Array.from(this.bookingExtensions.values())
+      .filter((e) => e.booking_id === bookingId)
+      .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+  }
+
+  public getAllExtensions(): BookingExtension[] {
+    return Array.from(this.bookingExtensions.values()).sort(
+      (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+    );
+  }
+
+  public recordCheckoutEvent(event: BookingCheckoutEvent): boolean {
+    if (this.bookingCheckoutEvents.some((e) => e.event_key === event.event_key)) {
+      return false;
+    }
+    this.bookingCheckoutEvents.unshift(event);
+    if (this.bookingCheckoutEvents.length > 2000) this.bookingCheckoutEvents.length = 2000;
+    this.saveToDisk();
+    return true;
+  }
+
+  public getCheckoutEventsByBooking(bookingId: string): BookingCheckoutEvent[] {
+    return this.bookingCheckoutEvents
+      .filter((e) => e.booking_id === bookingId)
+      .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+  }
+
+  public recordBookingStatusHistory(entry: BookingStatusHistoryEntry): void {
+    this.bookingStatusHistory.unshift(entry);
+    if (this.bookingStatusHistory.length > 3000) this.bookingStatusHistory.length = 3000;
+    this.saveToDisk();
+  }
+
+  public getBookingStatusHistory(bookingId: string): BookingStatusHistoryEntry[] {
+    return this.bookingStatusHistory
+      .filter((h) => h.booking_id === bookingId)
+      .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+  }
+
+  public saveNotificationEvent(notif: NotificationEvent): { created: boolean; event: NotificationEvent } {
+    for (const existing of this.notificationEvents.values()) {
+      if (existing.idempotency_key === notif.idempotency_key) {
+        return { created: false, event: existing };
+      }
+    }
+    this.notificationEvents.set(notif.id, notif);
+    // Mirror sent in_app alerts into user notification feed
+    if (notif.channel === 'in_app') {
+      this.notifications.set(notif.id, {
+        id: notif.id,
+        user_id: notif.recipient_id,
+        title: notif.title,
+        message: notif.message,
+        type: 'reminder',
+        link: notif.link || undefined,
+        is_read: notif.is_read,
+        created_at: notif.created_at,
+      });
+    }
+    this.saveToDisk();
+    return { created: true, event: notif };
+  }
+
+  public updateNotificationEvent(id: string, updates: Partial<NotificationEvent>): NotificationEvent | null {
+    const existing = this.notificationEvents.get(id);
+    if (!existing) return null;
+    const updated = { ...existing, ...updates };
+    this.notificationEvents.set(id, updated);
+    this.saveToDisk();
+    return updated;
+  }
+
+  public getNotificationEventsForUser(userId: string): NotificationEvent[] {
+    return Array.from(this.notificationEvents.values())
+      .filter((n) => n.recipient_id === userId)
+      .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+  }
+
+  public getNotificationEventsForBooking(bookingId: string): NotificationEvent[] {
+    return Array.from(this.notificationEvents.values())
+      .filter((n) => n.booking_id === bookingId)
+      .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+  }
+
+  public getAllNotificationEvents(): NotificationEvent[] {
+    return Array.from(this.notificationEvents.values()).sort(
+      (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+    );
+  }
+
+  public recordOccupancyConfirmation(entry: OccupancyConfirmation): void {
+    this.occupancyConfirmations.unshift(entry);
+    if (this.occupancyConfirmations.length > 2000) this.occupancyConfirmations.length = 2000;
+    this.saveToDisk();
+  }
+
+  public getOccupancyConfirmations(bookingId: string): OccupancyConfirmation[] {
+    return this.occupancyConfirmations
+      .filter((c) => c.booking_id === bookingId)
+      .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+  }
+
+  // -------------------------------------------------------------
+  // FCM PUSH + IN-APP NOTIFICATIONS & DURABLE SCHEDULED JOBS
+  // -------------------------------------------------------------
+  public saveNotificationRecord(rec: NotificationRecord): { created: boolean; record: NotificationRecord } {
+    if (rec.idempotency_key) {
+      const existing = Array.from(this.notificationRecords.values()).find(
+        (n) => n.idempotency_key === rec.idempotency_key
+      );
+      if (existing) return { created: false, record: existing };
+    }
+    this.notificationRecords.set(rec.id, rec);
+    this.saveToDisk();
+    return { created: true, record: rec };
+  }
+
+  public getNotificationRecordsForUser(userId: string): NotificationRecord[] {
+    return Array.from(this.notificationRecords.values())
+      .filter((n) => n.user_id === userId)
+      .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+  }
+
+  public markNotificationRecordRead(userId: string, notificationId: string): boolean {
+    const rec = this.notificationRecords.get(notificationId);
+    if (!rec || rec.user_id !== userId) return false;
+    this.notificationRecords.set(notificationId, {
+      ...rec,
+      is_read: true,
+      read_at: rec.read_at || new Date().toISOString(),
+    });
+    this.saveToDisk();
+    return true;
+  }
+
+  public markAllNotificationRecordsRead(userId: string): number {
+    let count = 0;
+    const now = new Date().toISOString();
+    for (const [id, rec] of this.notificationRecords.entries()) {
+      if (rec.user_id === userId && !rec.is_read) {
+        this.notificationRecords.set(id, { ...rec, is_read: true, read_at: now });
+        count++;
+      }
+    }
+    if (count > 0) this.saveToDisk();
+    return count;
+  }
+
+  public upsertNotificationDevice(device: NotificationDevice): NotificationDevice {
+    for (const [id, existing] of this.notificationDevices.entries()) {
+      if (existing.fcm_token === device.fcm_token && id !== device.id) {
+        this.notificationDevices.delete(id);
+      }
+    }
+    this.notificationDevices.set(device.id, device);
+    this.saveToDisk();
+    return device;
+  }
+
+  public getNotificationDevicesForUser(userId: string, activeOnly = false): NotificationDevice[] {
+    return Array.from(this.notificationDevices.values())
+      .filter((d) => d.user_id === userId && (!activeOnly || d.is_active))
+      .sort((a, b) => new Date(b.last_seen_at).getTime() - new Date(a.last_seen_at).getTime());
+  }
+
+  public deactivateNotificationDeviceByToken(fcmToken: string): void {
+    const now = new Date().toISOString();
+    for (const [id, d] of this.notificationDevices.entries()) {
+      if (d.fcm_token === fcmToken) {
+        this.notificationDevices.set(id, { ...d, is_active: false, revoked_at: now, updated_at: now });
+      }
+    }
+    this.saveToDisk();
+  }
+
+  public deactivateNotificationDeviceForUser(userId: string, deviceIdOrToken: string): boolean {
+    const now = new Date().toISOString();
+    let changed = false;
+    for (const [id, d] of this.notificationDevices.entries()) {
+      if (d.user_id === userId && (d.id === deviceIdOrToken || d.fcm_token === deviceIdOrToken)) {
+        this.notificationDevices.set(id, { ...d, is_active: false, revoked_at: now, updated_at: now });
+        changed = true;
+      }
+    }
+    if (changed) this.saveToDisk();
+    return changed;
+  }
+
+  public getNotificationPreferences(userId: string): NotificationPreferencesRecord {
+    const existing = this.notificationPreferencesMap.get(userId);
+    if (existing) return existing;
+    const now = new Date().toISOString();
+    return {
+      id: crypto.randomUUID(),
+      user_id: userId,
+      push_enabled: true,
+      in_app_enabled: true,
+      checkout_reminders_enabled: true,
+      booking_alerts_enabled: true,
+      overstay_alerts_enabled: true,
+      admin_alerts_enabled: true,
+      created_at: now,
+      updated_at: now,
+    };
+  }
+
+  public saveNotificationPreferences(prefs: NotificationPreferencesRecord): NotificationPreferencesRecord {
+    this.notificationPreferencesMap.set(prefs.user_id, prefs);
+    this.saveToDisk();
+    return prefs;
+  }
+
+  public saveNotificationJob(job: NotificationJob): { created: boolean; job: NotificationJob } {
+    const existing = Array.from(this.notificationJobs.values()).find(
+      (j) => j.idempotency_key === job.idempotency_key
+    );
+    if (existing) {
+      return { created: false, job: existing };
+    }
+    this.notificationJobs.set(job.id, job);
+    this.saveToDisk();
+    return { created: true, job };
+  }
+
+  public updateNotificationJob(id: string, updates: Partial<NotificationJob>): NotificationJob | null {
+    const existing = this.notificationJobs.get(id);
+    if (!existing) return null;
+    const updated: NotificationJob = { ...existing, ...updates, updated_at: new Date().toISOString() };
+    this.notificationJobs.set(id, updated);
+    this.saveToDisk();
+    return updated;
+  }
+
+  public getNotificationJobsByBooking(bookingId: string): NotificationJob[] {
+    return Array.from(this.notificationJobs.values()).filter((j) => j.booking_id === bookingId);
+  }
+
+  public getAllNotificationJobs(): NotificationJob[] {
+    return Array.from(this.notificationJobs.values()).sort(
+      (a, b) => new Date(a.scheduled_at).getTime() - new Date(b.scheduled_at).getTime()
+    );
+  }
+
+  public claimDueNotificationJobs(limit = 50, referenceNowIso = new Date().toISOString()): NotificationJob[] {
+    const nowMs = new Date(referenceNowIso).getTime();
+    const due = Array.from(this.notificationJobs.values())
+      .filter(
+        (j) =>
+          j.status === 'pending' &&
+          j.attempt_count < j.max_attempts &&
+          new Date(j.scheduled_at).getTime() <= nowMs
+      )
+      .sort((a, b) => new Date(a.scheduled_at).getTime() - new Date(b.scheduled_at).getTime())
+      .slice(0, limit);
+
+    const claimed: NotificationJob[] = [];
+    for (const j of due) {
+      const updated: NotificationJob = {
+        ...j,
+        status: 'processing',
+        attempt_count: (j.attempt_count || 0) + 1,
+        updated_at: referenceNowIso,
+      };
+      this.notificationJobs.set(j.id, updated);
+      claimed.push(updated);
+    }
+    if (claimed.length > 0) this.saveToDisk();
+    return claimed;
+  }
+
+  public cancelPendingNotificationJobsForBooking(bookingId: string, reason = 'Cancelled'): number {
+    let count = 0;
+    const now = new Date().toISOString();
+    for (const [id, job] of this.notificationJobs.entries()) {
+      if (job.booking_id === bookingId && (job.status === 'pending' || job.status === 'processing')) {
+        this.notificationJobs.set(id, {
+          ...job,
+          status: 'cancelled',
+          last_error: reason,
+          updated_at: now,
+        });
+        count++;
+      }
+    }
+    if (count > 0) this.saveToDisk();
+    return count;
+  }
+
+  public recordNotificationDelivery(entry: NotificationDelivery): void {
+    this.notificationDeliveries.unshift(entry);
+    if (this.notificationDeliveries.length > 5000) this.notificationDeliveries.length = 5000;
+    this.saveToDisk();
+  }
+
+  public updateNotificationDelivery(id: string, updates: Partial<NotificationDelivery>): void {
+    const idx = this.notificationDeliveries.findIndex((d) => d.id === id);
+    if (idx !== -1) {
+      this.notificationDeliveries[idx] = { ...this.notificationDeliveries[idx], ...updates };
+      this.saveToDisk();
+    }
+  }
+
+  public getAllNotificationDeliveries(): NotificationDelivery[] {
+    return [...this.notificationDeliveries];
+  }
 }
 
-// Global Singleton for Node.js Lifecycle
+// Global Singleton for Node.js Lifecycle (auto-refreshes if Next.js HMR reloads class definition)
 const globalForMarketplace = globalThis as unknown as { marketplaceStore?: MarketplaceStore };
 export const getLocalStore = () => {
-  if (!globalForMarketplace.marketplaceStore) {
+  if (
+    !globalForMarketplace.marketplaceStore ||
+    !(globalForMarketplace.marketplaceStore instanceof MarketplaceStore)
+  ) {
     globalForMarketplace.marketplaceStore = new MarketplaceStore();
   }
   return globalForMarketplace.marketplaceStore;

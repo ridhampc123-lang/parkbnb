@@ -1034,7 +1034,7 @@ export function SearchClient({
                   <div
                     key={space.id}
                     onMouseEnter={() => setSelectedSpaceId(space.id)}
-                    className={`bg-surface rounded-card border transition-all overflow-hidden flex flex-col sm:flex-row hover:shadow-md ${
+                    className={`card-elevated bg-surface rounded-card border overflow-hidden flex flex-col sm:flex-row ${
                       isSelected ? 'border-primary ring-2 ring-primary/20' : 'border-border'
                     }`}
                   >

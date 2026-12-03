@@ -35,6 +35,11 @@ import {
   checkSpaceAvailabilityAction,
   releaseBookingHoldOnFailureAction
 } from '@/server/actions/booking-actions';
+import {
+  getActiveCancellationPolicyAction,
+  acceptCancellationPolicyAction,
+  initiateBookingPaymentOrderAction,
+} from '@/server/actions/cancellation-actions';
 import { DEFAULT_PARKING_TIMEZONE, localDateTimeToUtcIso } from '@/lib/availability/timezone';
 import { completeCustomerOnboardingAction } from '@/server/actions/auth-actions';
 import {
@@ -45,7 +50,15 @@ import {
   saveCustomerVehicleAction
 } from '@/server/actions/otp-actions';
 import { BookingConfirmedCelebrationModal } from '@/components/ui/celebration-modals';
-import { ParkingSpace, CustomerVehicle, VehicleType, Profile, Booking, WeeklyScheduleRule } from '@/types/database';
+import {
+  ParkingSpace,
+  CustomerVehicle,
+  VehicleType,
+  Profile,
+  Booking,
+  WeeklyScheduleRule,
+  CancellationPolicy,
+} from '@/types/database';
 
 export function SpaceDetailClient({
   space,
@@ -128,6 +141,18 @@ export function SpaceDetailClient({
   // Celebration Modal State
   const [confirmedBookingRecord, setConfirmedBookingRecord] = useState<Booking | null>(null);
   const [showBookingCelebration, setShowBookingCelebration] = useState(false);
+
+  // Active Cancellation Policy & Pre-Payment Acceptance State
+  const [activePolicy, setActivePolicy] = useState<CancellationPolicy | null>(null);
+  const [policyAccepted, setPolicyAccepted] = useState(false);
+
+  useEffect(() => {
+    getActiveCancellationPolicyAction()
+      .then((res) => {
+        if (res?.policy) setActivePolicy(res.policy);
+      })
+      .catch(() => {});
+  }, []);
 
   // Photo Gallery & Directions
   const [selectedPhotoIdx, setSelectedPhotoIdx] = useState(0);
@@ -492,67 +517,142 @@ export function SpaceDetailClient({
       setPricingSnapshot(result.pricing);
       setIsHoldActive(true);
       setHoldSecondsRemaining(600); // 10 minutes
+      setPolicyAccepted(false);
       setCheckoutStep('payment');
     }
   }
 
+  function loadRazorpayCheckoutScript(): Promise<boolean> {
+    if (typeof window === 'undefined') return Promise.resolve(false);
+    if ((window as any).Razorpay) return Promise.resolve(true);
+    return new Promise((resolve) => {
+      const script = document.createElement('script');
+      script.src = 'https://checkout.razorpay.com/v1/checkout.js';
+      script.async = true;
+      script.onload = () => resolve(true);
+      script.onerror = () => resolve(false);
+      document.body.appendChild(script);
+    });
+  }
+
   // -------------------------------------------------------------
-  // 11. Payment: Confirm Verified Booking
+  // 11. Payment: Policy Acceptance + Authoritative Razorpay Payment
   // -------------------------------------------------------------
   async function handleConfirmPayment() {
     if (!bookingId) return;
+    if (!policyAccepted) {
+      setErrorMessage('Please confirm all booking details and accept the cancellation policy before payment.');
+      return;
+    }
+
     setPaymentProcessing(true);
     setErrorMessage(null);
 
-    const paymentId = 'pay_' + Math.random().toString(36).substring(2, 12);
-    const result = await confirmBookingPaymentAction({
+    const activeVehicle = savedVehicles.find(v => v.id === selectedVehicleId);
+    const vehicleNumber =
+      activeVehicle?.registration_number ||
+      (activeVehicle as any)?.license_plate ||
+      newVehiclePlate ||
+      'Registered Vehicle';
+
+    // 1. Record server-side policy acceptance evidence before initiating payment
+    const accRes = await acceptCancellationPolicyAction({
       bookingId,
-      paymentId,
-      orderId: 'order_' + Math.random().toString(36).substring(2, 10),
+      policyId: activePolicy?.id || '00000000-0000-4000-a000-000000000100',
+      policyVersion: activePolicy?.policy_version || 'v1.0.0',
+      accepted: true,
+      checkoutSessionRef: bookingRef || bookingId,
+      bookingSnapshot: {
+        location: `${space.title}, ${space.property?.area || ''}, ${space.property?.city || ''}`,
+        startDate,
+        startTime,
+        endDate,
+        endTime,
+        totalHours: pricingSnapshot?.totalHours,
+        vehicleNumber,
+        totalAmount: pricingSnapshot?.totalAmount,
+      },
     });
 
-    setPaymentProcessing(false);
-
-    if (result.error) {
-      setErrorMessage(result.error);
-    } else {
-      setIsHoldActive(false);
-      setCheckoutStep('confirmed');
-      const bRecord = (result as any).booking;
-      const activeVehicle = savedVehicles.find(v => v.id === selectedVehicleId);
-      const vehicleNumber = activeVehicle?.registration_number || (activeVehicle as any)?.license_plate || newVehiclePlate || 'GJ-01-XX-0000';
-
-      if (bRecord) {
-        setConfirmedBookingRecord({
-          ...bRecord,
-          vehicle_number: bRecord.vehicle_number || vehicleNumber,
-        });
-      } else {
-        setConfirmedBookingRecord({
-          id: bookingId,
-          booking_reference: bookingRef || 'PKB-' + Math.random().toString(36).substring(2, 8).toUpperCase(),
-          space_id: space.id,
-          provider_id: space.provider_id,
-          customer_id: 'customer',
-          start_time: startTime,
-          end_time: endTime,
-          total_amount: pricingSnapshot?.totalAmount || Number(space.hourly_rate),
-          status: 'confirmed',
-          payment_status: 'paid',
-          vehicle_number: vehicleNumber,
-          created_at: new Date().toISOString(),
-          updated_at: new Date().toISOString(),
-        } as any);
-      }
-      setShowBookingCelebration(true);
+    if (accRes.error) {
+      setPaymentProcessing(false);
+      setErrorMessage(accRes.error);
+      return;
     }
+
+    // 2. Initiate authoritative Razorpay order on server (checks policy acceptance server-side)
+    const orderRes = await initiateBookingPaymentOrderAction({ bookingId });
+    if (!orderRes.success || !orderRes.razorpayConfigured || !orderRes.orderId || !orderRes.keyId) {
+      setPaymentProcessing(false);
+      setErrorMessage(
+        orderRes.error ||
+          'Razorpay payment gateway is not configured. Payment cannot be completed without verified gateway credentials.'
+      );
+      return;
+    }
+
+    // 3. Open Razorpay Checkout Modal and verify signature on server
+    const loaded = await loadRazorpayCheckoutScript();
+    if (!loaded || !(window as any).Razorpay) {
+      setPaymentProcessing(false);
+      setErrorMessage('Failed to load Razorpay Checkout SDK. Please check your network connection.');
+      return;
+    }
+
+    const rzp = new (window as any).Razorpay({
+      key: orderRes.keyId,
+      amount: orderRes.amountPaise,
+      currency: orderRes.currency || 'INR',
+      name: 'ParkBnB Parking',
+      description: `${space.title} (${bookingRef || bookingId})`,
+      order_id: orderRes.orderId,
+      prefill: {
+        name: customerProfile?.full_name || '',
+        email: customerProfile?.email || '',
+        contact: customerProfile?.phone || '',
+      },
+      handler: async (response: {
+        razorpay_payment_id: string;
+        razorpay_order_id: string;
+        razorpay_signature: string;
+      }) => {
+        const result = await confirmBookingPaymentAction({
+          bookingId,
+          paymentId: response.razorpay_payment_id,
+          orderId: response.razorpay_order_id,
+          signature: response.razorpay_signature,
+        });
+        setPaymentProcessing(false);
+        if (result.error) {
+          setErrorMessage(result.error);
+        } else {
+          setIsHoldActive(false);
+          setCheckoutStep('confirmed');
+          const bRecord = (result as any).booking;
+          if (bRecord) {
+            setConfirmedBookingRecord({
+              ...bRecord,
+              vehicle_number: bRecord.vehicle_number || vehicleNumber,
+            });
+            setShowBookingCelebration(true);
+          }
+        }
+      },
+      modal: {
+        ondismiss: () => {
+          setPaymentProcessing(false);
+          setErrorMessage('Payment was cancelled before completion. Your booking has NOT been confirmed.');
+        },
+      },
+    });
+    rzp.open();
   }
 
   return (
-    <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8 pb-32 md:pb-8">
+    <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8 pb-32 md:pb-8 animate-fade-in">
       {/* Back button */}
       <div>
-        <Link href="/search" className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary hover:underline">
+        <Link href="/search" className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary hover:underline transition-colors">
           <ArrowLeft className="w-4 h-4" /> Back to Search Results
         </Link>
       </div>
@@ -563,13 +663,13 @@ export function SpaceDetailClient({
         <div className="lg:col-span-8 space-y-6">
           {/* Main Photo Gallery */}
           <div className="space-y-2">
-            <div className="rounded-card overflow-hidden h-72 sm:h-96 bg-surface-muted relative border border-border shadow-sm">
+            <div className="rounded-card overflow-hidden h-72 sm:h-96 bg-surface-muted relative border border-border shadow-card">
               {space.photos && space.photos.length > 0 && space.photos[selectedPhotoIdx] ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
                   src={space.photos[selectedPhotoIdx].storage_path}
                   alt={space.title}
-                  className="w-full h-full object-cover transition-all duration-200"
+                  className="w-full h-full object-cover transition-all duration-300"
                 />
               ) : (
                 <div className="w-full h-full flex items-center justify-center text-muted-foreground">
@@ -769,12 +869,20 @@ export function SpaceDetailClient({
           {/* Policy & Rules */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="bg-surface rounded-card p-4 border border-border space-y-2 text-xs">
-              <div className="font-bold text-foreground flex items-center gap-1.5">
-                <Shield className="w-4 h-4 text-primary" />
-                <span>Cancellation Policy</span>
+              <div className="font-bold text-foreground flex items-center justify-between gap-1.5">
+                <span className="flex items-center gap-1.5">
+                  <Shield className="w-4 h-4 text-primary" />
+                  <span>Cancellation &amp; Booking Protection</span>
+                </span>
+                <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-surface-muted border border-border">
+                  {activePolicy?.policy_version || 'v1.0.0'}
+                </span>
               </div>
               <p className="text-muted-foreground">
-                Free cancellation with 100% refund up to 2 hours before your scheduled arrival time.
+                Voluntary cancellations on confirmed bookings are restricted and generally non-refundable. Full refunds apply for verified owner unavailability or platform/access failure.{' '}
+                <Link href="/cancellation-policy" className="text-primary font-semibold hover:underline">
+                  Read policy
+                </Link>
               </p>
             </div>
 
@@ -1436,18 +1544,32 @@ export function SpaceDetailClient({
             )}
 
             {/* ------------------------------------------------------------- */}
-            {/* SUB-STEP E: 10-MINUTE HOLD & PAYMENT CONFIRMATION             */}
+            {/* SUB-STEP E: 10-MINUTE HOLD & PRE-PAYMENT WARNING / POLICY     */}
             {/* ------------------------------------------------------------- */}
             {checkoutStep === 'payment' && pricingSnapshot && (
               <div className="space-y-4 text-xs">
-                {/* Hold Summary Card */}
-                <div className="p-3 bg-surface-muted rounded-control space-y-1">
-                  <div className="font-semibold text-foreground">{space.title}</div>
-                  <div className="text-muted-foreground">
-                    {space.property?.area} • Slot {space.identifier}
+                {/* Pre-Payment Warning Banner */}
+                <div className="p-3.5 bg-amber-50 border-2 border-amber-300 rounded-control text-amber-950 space-y-2">
+                  <div className="font-black text-xs uppercase tracking-wider text-amber-900 flex items-center gap-1.5">
+                    <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
+                    <span>IMPORTANT — PLEASE CONFIRM BEFORE BOOKING</span>
                   </div>
-                  <div className="text-primary font-medium">
-                    Duration: {pricingSnapshot.totalHours} hr{pricingSnapshot.totalHours > 1 ? 's' : ''} ({startDate} {startTime} - {endDate} {endTime})
+                  <p className="text-[11px] text-amber-900 leading-relaxed font-medium">
+                    Once your booking is confirmed, voluntary cancellation may not be permitted and your payment may be
+                    non-refundable under Parkbnb&apos;s cancellation policy.
+                  </p>
+                  <div className="text-[11px] text-amber-950 bg-white/70 rounded p-2.5 border border-amber-200 space-y-1">
+                    <div className="font-bold text-[10px] uppercase tracking-wider text-amber-800">Please verify:</div>
+                    <ul className="grid grid-cols-1 sm:grid-cols-2 gap-x-3 gap-y-0.5">
+                      <li>• <strong>Parking location:</strong> {space.title}, {space.property?.area}</li>
+                      <li>• <strong>Booking date:</strong> {startDate}{endDate !== startDate ? ` → ${endDate}` : ''}</li>
+                      <li>• <strong>Check-in time:</strong> {startTime}</li>
+                      <li>• <strong>Checkout time:</strong> {endTime}</li>
+                      <li>• <strong>Total duration:</strong> {pricingSnapshot.totalHours} hr(s)</li>
+                      <li>• <strong>Vehicle:</strong> {savedVehicles.find(v => v.id === selectedVehicleId)?.registration_number || newVehiclePlate || 'Selected Vehicle'}</li>
+                      <li>• <strong>Total payment:</strong> ₹{pricingSnapshot.totalAmount.toFixed(2)}</li>
+                      <li>• <strong>Policy version:</strong> {activePolicy?.policy_version || 'v1.0.0'}</li>
+                    </ul>
                   </div>
                 </div>
 
@@ -1476,13 +1598,34 @@ export function SpaceDetailClient({
                   </div>
                 </div>
 
+                {/* Mandatory Policy Acceptance Checkbox */}
+                <label className="flex items-start gap-2.5 p-3 rounded-control border border-border bg-surface-muted cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={policyAccepted}
+                    onChange={(e) => setPolicyAccepted(e.target.checked)}
+                    className="mt-0.5 rounded border-border text-primary focus:ring-primary"
+                  />
+                  <span className="text-[11px] text-foreground leading-snug">
+                    I have verified all booking details above and explicitly accept ParkBnB&apos;s{' '}
+                    <Link
+                      href="/cancellation-policy"
+                      target="_blank"
+                      className="text-primary font-bold underline"
+                    >
+                      Cancellation &amp; Refund Policy ({activePolicy?.policy_version || 'v1.0.0'})
+                    </Link>
+                    , including restricted voluntary cancellations after confirmation.
+                  </span>
+                </label>
+
                 {/* Razorpay / UPI Payment Action */}
                 <div className="space-y-2 pt-1">
                   <button
                     type="button"
                     onClick={handleConfirmPayment}
-                    disabled={paymentProcessing}
-                    className="w-full py-3 px-4 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold rounded-control shadow-md transition-colors flex items-center justify-center gap-2 disabled:opacity-60"
+                    disabled={paymentProcessing || !policyAccepted}
+                    className="w-full py-3 px-4 bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold rounded-control shadow-md transition-colors flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     {paymentProcessing ? (
                       <Loader2 className="w-4 h-4 animate-spin" />
@@ -1515,24 +1658,52 @@ export function SpaceDetailClient({
             {/* SUB-STEP F: CONFIRMED BOOKING PASS                            */}
             {/* ------------------------------------------------------------- */}
             {checkoutStep === 'confirmed' && (
-              <div className="space-y-4 text-xs text-center py-2 animate-in zoom-in-95">
-                <div className="w-12 h-12 bg-emerald-100 text-emerald-600 rounded-full flex items-center justify-center mx-auto">
-                  <Check className="w-6 h-6 stroke-[3]" />
+              <div className="space-y-4 text-xs py-2 animate-in zoom-in-95">
+                <div className="text-center space-y-2">
+                  <div className="w-12 h-12 bg-emerald-100 text-emerald-600 rounded-full flex items-center justify-center mx-auto">
+                    <Check className="w-6 h-6 stroke-[3]" />
+                  </div>
+                  <div className="text-[10px] font-black uppercase tracking-widest text-emerald-700">
+                    BOOKING CONFIRMED
+                  </div>
+                  <h4 className="text-base font-bold text-foreground">Your Parking Pass Is Confirmed</h4>
                 </div>
 
-                <div>
-                  <h4 className="text-base font-bold text-foreground">Booking Confirmed!</h4>
-                  <p className="text-muted-foreground text-[11px] mt-0.5">
-                    Your parking slot is securely reserved. Present your clearance reference at the gate.
-                  </p>
+                <div className="p-3.5 bg-surface-muted rounded-control border border-border space-y-1.5 text-[11px]">
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Booking ID:</span>
+                    <span className="font-mono font-bold text-primary">{bookingRef || confirmedBookingRecord?.booking_reference || bookingId}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Parking Location:</span>
+                    <span className="font-semibold text-foreground text-right">{space.title} ({space.property?.area})</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Schedule:</span>
+                    <span className="font-mono text-foreground">{startDate} {startTime} → {endDate} {endTime}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Vehicle:</span>
+                    <span className="font-mono font-bold text-foreground">{confirmedBookingRecord?.vehicle_number || newVehiclePlate || 'Registered Vehicle'}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Payment Amount &amp; Status:</span>
+                    <span className="font-mono font-bold text-emerald-700">
+                      ₹{(confirmedBookingRecord?.total_amount ?? pricingSnapshot?.totalAmount ?? 0).toFixed(2)} • CAPTURED
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Accepted Policy:</span>
+                    <span className="font-mono text-foreground">{activePolicy?.policy_version || 'v1.0.0'}</span>
+                  </div>
                 </div>
 
-                <div className="p-3 bg-surface-muted rounded-control font-mono font-bold text-sm text-primary">
-                  {bookingRef || 'PKB-CONFIRMED'}
+                <div className="p-3 bg-slate-100 border border-slate-200 text-slate-800 rounded-control text-[11px] leading-relaxed">
+                  Your booking is confirmed. Voluntary cancellation is restricted under the accepted cancellation policy. Contact Parkbnb support if you experience an exceptional situation.
                 </div>
 
                 <div className="p-3 bg-amber-50 border border-amber-200 text-amber-900 rounded-control text-left text-[11px] space-y-1">
-                  <strong className="block font-semibold">Access PIN & Clearance Directions:</strong>
+                  <strong className="block font-semibold">Access PIN &amp; Clearance Directions:</strong>
                   <p>{space.access_instructions || 'Show your booking reference at the gate barrier.'}</p>
                 </div>
 
@@ -1542,7 +1713,7 @@ export function SpaceDetailClient({
                     className="w-full py-2.5 px-4 bg-primary hover:bg-primary-hover text-white font-bold rounded-control shadow text-xs flex items-center justify-center gap-1.5"
                   >
                     <Receipt className="w-4 h-4" />
-                    <span>View Access Pass & Receipt</span>
+                    <span>View Access Pass &amp; Receipt</span>
                   </Link>
 
                   <button

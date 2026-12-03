@@ -6,17 +6,21 @@ import { Home, Search, Calendar, Bell, User } from 'lucide-react';
 
 interface CustomerBottomNavProps {
   unreadAlertsCount?: number;
+  isAuthenticated?: boolean;
 }
 
-export function CustomerBottomNav({ unreadAlertsCount = 0 }: CustomerBottomNavProps) {
+export function CustomerBottomNav({
+  unreadAlertsCount = 0,
+  isAuthenticated = false,
+}: CustomerBottomNavProps) {
   const pathname = usePathname();
 
   const tabs = [
     {
-      label: 'Home',
-      href: '/',
+      label: isAuthenticated ? 'Overview' : 'Home',
+      href: isAuthenticated ? '/account' : '/',
       icon: Home,
-      isActive: pathname === '/' || pathname === '/how-it-works',
+      isActive: isAuthenticated ? pathname === '/account' : pathname === '/' || pathname === '/how-it-works',
     },
     {
       label: 'Search',

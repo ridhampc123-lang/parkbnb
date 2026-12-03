@@ -836,10 +836,15 @@ export function HostCalendarClient({
 
           {spaceBookings.map((b) => (
             <div key={b.id} className="p-3 rounded-control border border-blue-200 bg-blue-50/60 text-xs space-y-1">
-              <div className="flex items-center justify-between">
-                <span className="font-bold text-blue-950">
-                  {b.booking_reference} • {b.status.toUpperCase()}
-                </span>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-bold text-blue-950">
+                    {b.booking_reference} • {b.status.toUpperCase()}
+                  </span>
+                  <span className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded bg-cyan-50 text-cyan-900 border border-cyan-200">
+                    Driver ID: {b.customer_public_id || 'PBN-C-VERIFIED'}
+                  </span>
+                </div>
                 <span className="font-mono font-bold text-foreground">₹{b.provider_payout_amount.toFixed(0)}</span>
               </div>
               <p className="text-muted-foreground">

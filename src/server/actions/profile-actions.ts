@@ -14,7 +14,6 @@ export async function updateCustomerProfileAction(formData: FormData) {
   const fullName = (formData.get('full_name') as string)?.trim();
   const phone = (formData.get('phone') as string)?.trim();
   const preferredVehicleId = (formData.get('preferred_vehicle_id') as string)?.trim() || null;
-  const marketingEmails = formData.get('marketing_emails') === 'true';
   const inAppNotifications = formData.get('in_app_notifications') !== 'false';
 
   if (!fullName || fullName.length < 2) {
@@ -26,7 +25,6 @@ export async function updateCustomerProfileAction(formData: FormData) {
     phone: phone || session.user.phone || null,
     preferred_vehicle_id: preferredVehicleId,
     privacy_settings: {
-      marketing_emails: marketingEmails,
       in_app_notifications: inAppNotifications,
     },
   };

@@ -16,6 +16,9 @@ import {
   Loader2,
   Building2,
   X,
+  ShieldCheck,
+  Clock3,
+  Lock,
 } from 'lucide-react';
 import { ParkingSpace, Locality } from '@/types/database';
 import { useLocationContext } from '@/components/location/location-provider';
@@ -154,10 +157,16 @@ export function HomeDiscoveryClient({ initialSpaces, initialCityName }: HomeDisc
 
   return (
     <>
-      {/* Hero Section with City-Scoped Destination Search */}
-      <section className="relative bg-gradient-to-b from-primary-soft/40 via-background to-background pt-6 pb-12 sm:pt-12 sm:pb-20 px-4 sm:px-6 lg:px-8 border-b border-border">
-        <div className="max-w-5xl mx-auto text-center space-y-4 sm:space-y-6">
-          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-primary-soft text-primary text-xs font-semibold uppercase tracking-wider">
+      {/* Classic Architectural Hero Section with City-Scoped Destination Search */}
+      <section className="hero-architectural-bg pt-8 pb-14 sm:pt-14 sm:pb-22 px-4 sm:px-6 lg:px-8 border-b border-border overflow-hidden">
+        {/* Soft Architectural Fade Bottom Mask */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-background to-transparent"
+        />
+
+        <div className="relative max-w-5xl mx-auto text-center space-y-5 sm:space-y-6">
+          <div className="animate-fade-up inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/90 border border-primary/20 shadow-xs text-primary text-xs font-semibold uppercase tracking-wider backdrop-blur-xs">
             <Sparkles className="w-3.5 h-3.5 text-accent" />
             <span>
               {activeCities.length > 0
@@ -166,23 +175,43 @@ export function HomeDiscoveryClient({ initialSpaces, initialCityName }: HomeDisc
             </span>
           </div>
 
-          <h1 className="text-3xl sm:text-5xl lg:text-6xl font-extrabold tracking-tight text-foreground leading-[1.15]">
+          <h1 className="animate-fade-up stagger-1 text-3xl sm:text-5xl lg:text-6xl font-extrabold tracking-tight text-foreground leading-[1.12]">
             Your parking spot, <br className="hidden sm:inline" />
-            <span className="text-primary underline decoration-accent decoration-4 underline-offset-8">
+            <span className="text-primary relative inline-block">
               before you arrive.
+              <span
+                aria-hidden="true"
+                className="absolute -bottom-1.5 left-0 right-0 h-1 bg-accent/80 rounded-full"
+              />
             </span>
           </h1>
 
-          <p className="max-w-2xl mx-auto text-sm sm:text-lg text-muted-foreground leading-relaxed">
+          <p className="animate-fade-up stagger-2 max-w-2xl mx-auto text-sm sm:text-lg text-muted-foreground leading-relaxed">
             Find and reserve verified parking in{' '}
             <strong className="text-foreground">
               {selectedCity ? `${selectedCity.name}, ${selectedCity.stateName}` : 'your city'}
             </strong>
-            . Guaranteed spot, transparent pricing, zero cruising.
+            . Guaranteed bay access, transparent pricing, zero street cruising.
           </p>
 
+          {/* Subtle Classic Trust Bar */}
+          <div className="animate-fade-up stagger-2 flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-[11px] sm:text-xs font-semibold text-muted-foreground pt-1">
+            <span className="inline-flex items-center gap-1.5">
+              <ShieldCheck className="w-3.5 h-3.5 text-primary" />
+              <span>100% Property & NOC Verified</span>
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <Clock3 className="w-3.5 h-3.5 text-accent" />
+              <span>10-Min Atomic Hold Lock</span>
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <Lock className="w-3.5 h-3.5 text-primary" />
+              <span>Zero Personal Phone Sharing</span>
+            </span>
+          </div>
+
           {/* Search Module */}
-          <div className="max-w-4xl mx-auto mt-6 sm:mt-8 bg-surface p-4 sm:p-5 rounded-card shadow-card border border-border text-left space-y-3">
+          <div className="animate-fade-up stagger-3 max-w-4xl mx-auto mt-6 sm:mt-8 bg-white/95 backdrop-blur-md p-4 sm:p-6 rounded-card shadow-[0_18px_45px_-14px_rgba(15,61,52,0.16)] border border-border/90 text-left space-y-3.5 transition-shadow duration-300 hover:shadow-[0_22px_50px_-14px_rgba(15,61,52,0.20)]">
             {/* Active City Bar inside Search Card */}
             <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-border/60">
               <div className="flex items-center gap-2 text-xs">
@@ -332,7 +361,7 @@ export function HomeDiscoveryClient({ initialSpaces, initialCityName }: HomeDisc
               <div className="flex items-end">
                 <button
                   type="submit"
-                  className="w-full min-h-[44px] flex items-center justify-center gap-2 bg-primary hover:bg-primary-hover text-white text-sm font-bold rounded-control shadow-sm transition-colors"
+                  className="w-full min-h-[44px] flex items-center justify-center gap-2 bg-primary hover:bg-primary-hover text-white text-sm font-bold rounded-control shadow-sm hover:shadow transition-all duration-200 active:scale-[0.98]"
                 >
                   <Search className="w-4 h-4" />
                   <span>Find Parking</span>
@@ -437,7 +466,7 @@ export function HomeDiscoveryClient({ initialSpaces, initialCityName }: HomeDisc
             {spaces.map((space) => (
               <div
                 key={space.id}
-                className="group bg-surface rounded-card border border-border overflow-hidden hover:shadow-hover transition-all flex flex-col"
+                className="group card-elevated bg-surface rounded-card border border-border overflow-hidden flex flex-col"
               >
                 {/* Image Preview */}
                 <div className="relative h-48 bg-surface-muted overflow-hidden">
@@ -446,14 +475,14 @@ export function HomeDiscoveryClient({ initialSpaces, initialCityName }: HomeDisc
                     <img
                       src={space.photos[0].storage_path}
                       alt={space.title}
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500 ease-out"
                     />
                   ) : (
                     <div className="w-full h-full flex items-center justify-center text-muted-foreground">
                       <Car className="w-12 h-12 stroke-[1.5]" />
                     </div>
                   )}
-                  <div className="absolute top-3 left-3 bg-white/90 backdrop-blur px-2.5 py-1 rounded-control text-xs font-bold text-foreground shadow-sm">
+                  <div className="absolute top-3 left-3 bg-white/95 backdrop-blur px-2.5 py-1 rounded-control text-xs font-bold text-foreground shadow-sm border border-border/40">
                     ₹{space.hourly_rate} / hr
                   </div>
                   {space.has_ev_charging && (

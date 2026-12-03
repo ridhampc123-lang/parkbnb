@@ -1,10 +1,12 @@
 import { redirect } from 'next/navigation';
 import { getServerSession } from '@/lib/auth/session';
-import { repository } from '@/lib/db/supabase-repository';
-import { NotificationsClient } from './notifications-client';
+import { notificationService } from '@/lib/notifications/notification-service';
+import { NotificationCenter } from '@/components/notifications/notification-center';
+
+export const dynamic = 'force-dynamic';
 
 export const metadata = {
-  title: 'Notification Center & Gate Alerts | ParkBnB',
+  title: 'Notification Centre | ParkBnB Driver',
 };
 
 export default async function CustomerNotificationsPage() {
@@ -13,8 +15,19 @@ export default async function CustomerNotificationsPage() {
     redirect('/login');
   }
 
-  const bookings = await repository.getBookingsByCustomer(session.user.id);
-  const tickets = await repository.getSupportTicketsByUser(session.user.id);
+  const [inbox, preferences, devices] = await Promise.all([
+    notificationService.getUserNotifications(session.user.id, 80),
+    notificationService.getPreferences(session.user.id),
+    notificationService.getUserDevicesForClient(session.user.id, false),
+  ]);
 
-  return <NotificationsClient bookings={bookings} tickets={tickets} />;
+  return (
+    <NotificationCenter
+      userId={session.user.id}
+      portalTitle="Driver"
+      initialNotifications={inbox.notifications}
+      initialPreferences={preferences}
+      initialDevices={devices}
+    />
+  );
 }

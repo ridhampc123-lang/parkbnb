@@ -1,8 +1,20 @@
 'use client';
 
 import { useState } from 'react';
-import { Booking } from '@/types/database';
+import {
+  Booking,
+  BookingExtension,
+  BookingStatusHistoryEntry,
+  CheckoutLifecycleStatus,
+  NotificationEvent,
+  OccupancyConfirmation,
+  OccupancyStatus,
+} from '@/types/database';
 import { forceCompleteBookingAction, adminCancelBookingAction } from '@/server/actions/admin-actions';
+import {
+  getBookingLifecycleTimelineAction,
+  adminResolveOverstayAction,
+} from '@/server/actions/overstay-actions';
 import {
   Calendar,
   Search,
@@ -20,7 +32,15 @@ import {
   Check
 } from 'lucide-react';
 
-export function BookingsClient({ initialBookings }: { initialBookings: Booking[] }) {
+export function BookingsClient({
+  initialBookings,
+  initialExtensions = [],
+  initialFailedNotifications = [],
+}: {
+  initialBookings: Booking[];
+  initialExtensions?: BookingExtension[];
+  initialFailedNotifications?: NotificationEvent[];
+}) {
   const [bookings, setBookings] = useState<Booking[]>(initialBookings);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
@@ -30,16 +50,100 @@ export function BookingsClient({ initialBookings }: { initialBookings: Booking[]
   const [cancelReason, setCancelReason] = useState('Administrative operational cancellation and full refund');
   const [feedback, setFeedback] = useState<string | null>(null);
 
+  // Admin Overstay Timeline & Resolution Inspector
+  const [timelineBooking, setTimelineBooking] = useState<Booking | null>(null);
+  const [timelineLoading, setTimelineLoading] = useState(false);
+  const [timelineData, setTimelineData] = useState<{
+    extensions: BookingExtension[];
+    statusHistory: BookingStatusHistoryEntry[];
+    notifications: NotificationEvent[];
+    occupancyConfirmations: OccupancyConfirmation[];
+  } | null>(null);
+  const [resolveCheckoutStatus, setResolveCheckoutStatus] = useState<CheckoutLifecycleStatus>('CHECKOUT_COMPLETED');
+  const [resolveOccupancyStatus, setResolveOccupancyStatus] = useState<OccupancyStatus>('vacant_confirmed');
+  const [resolveReason, setResolveReason] = useState('');
+  const [resolveEvidence, setResolveEvidence] = useState('');
+  const [resolving, setResolving] = useState(false);
+
+  const nowMs = Date.now();
+  const isUpcomingCheckout = (b: Booking) => {
+    if (b.status !== 'active' && b.status !== 'confirmed') return false;
+    if (b.occupancy_status === 'vacant_confirmed' || b.checkout_status === 'CHECKOUT_COMPLETED') return false;
+    const endMs = new Date(b.end_time).getTime();
+    return endMs > nowMs && endMs - nowMs <= 30 * 60_000;
+  };
+  const isOverdueUnconfirmed = (b: Booking) =>
+    b.checkout_status === 'OVERDUE_UNCONFIRMED' ||
+    b.occupancy_status === 'departure_unconfirmed' ||
+    b.checkout_status === 'DEPARTURE_DECLARED';
+  const isOverstayConfirmed = (b: Booking) =>
+    b.checkout_status === 'OVERSTAY_CONFIRMED' || b.occupancy_status === 'overstay_confirmed';
+
+  async function openTimelineModal(b: Booking) {
+    setTimelineBooking(b);
+    setTimelineLoading(true);
+    setTimelineData(null);
+    setResolveReason('');
+    setResolveEvidence('');
+    const res = await getBookingLifecycleTimelineAction(b.id);
+    setTimelineLoading(false);
+    if (res && !res.error) {
+      setTimelineData({
+        extensions: res.extensions || [],
+        statusHistory: res.statusHistory || [],
+        notifications: res.notifications || [],
+        occupancyConfirmations: res.occupancyConfirmations || [],
+      });
+    }
+  }
+
+  async function handleAdminResolveOverstay() {
+    if (!timelineBooking) return;
+    if (!resolveReason.trim() || resolveReason.trim().length < 5) {
+      alert('Audit reason (minimum 5 characters) is mandatory for status changes.');
+      return;
+    }
+
+    setResolving(true);
+    const res = await adminResolveOverstayAction({
+      bookingId: timelineBooking.id,
+      newCheckoutStatus: resolveCheckoutStatus,
+      newOccupancyStatus: resolveOccupancyStatus,
+      reason: resolveReason.trim(),
+      evidenceNote: resolveEvidence.trim() || undefined,
+    });
+    setResolving(false);
+
+    if (res.error) {
+      alert(res.error);
+      return;
+    }
+
+    if (res.booking) {
+      setBookings((prev) => prev.map((b) => (b.id === timelineBooking.id ? { ...b, ...res.booking! } : b)));
+      setTimelineBooking(res.booking);
+      setFeedback(`Audited resolution applied to ${res.booking.booking_reference}: ${resolveCheckoutStatus}.`);
+      await openTimelineModal(res.booking);
+    }
+  }
+
   const filtered = bookings.filter(b => {
+    const q = search.toLowerCase();
     const matchesSearch =
-      b.booking_reference.toLowerCase().includes(search.toLowerCase()) ||
-      (b.customer?.full_name && b.customer.full_name.toLowerCase().includes(search.toLowerCase())) ||
-      (b.vehicle?.registration_number && b.vehicle.registration_number.toLowerCase().includes(search.toLowerCase())) ||
-      (b.space?.title && b.space.title.toLowerCase().includes(search.toLowerCase())) ||
-      (b.space?.property?.area && b.space.property.area.toLowerCase().includes(search.toLowerCase()));
+      b.booking_reference.toLowerCase().includes(q) ||
+      (b.customer_public_id && b.customer_public_id.toLowerCase().includes(q)) ||
+      (b.owner_public_id && b.owner_public_id.toLowerCase().includes(q)) ||
+      (b.customer?.full_name && b.customer.full_name.toLowerCase().includes(q)) ||
+      (b.vehicle?.registration_number && b.vehicle.registration_number.toLowerCase().includes(q)) ||
+      (b.space?.title && b.space.title.toLowerCase().includes(q)) ||
+      (b.space?.property?.area && b.space.property.area.toLowerCase().includes(q));
 
     const matchesStatus =
       statusFilter === 'all' ||
+      (statusFilter === 'upcoming_checkout' && isUpcomingCheckout(b)) ||
+      (statusFilter === 'overdue' && isOverdueUnconfirmed(b)) ||
+      (statusFilter === 'overstay' && isOverstayConfirmed(b)) ||
+      (statusFilter === 'disputed' && (b.status === 'disputed' || b.checkout_status === 'DISPUTED')) ||
       (statusFilter === 'active' && (b.status === 'confirmed' || b.status === 'active')) ||
       (statusFilter === 'completed' && b.status === 'completed') ||
       (statusFilter === 'cancelled' && b.status.includes('cancelled'));
@@ -150,44 +254,43 @@ export function BookingsClient({ initialBookings }: { initialBookings: Booking[]
           />
         </div>
 
-        <div className="flex items-center gap-2">
-          <Filter className="w-3.5 h-3.5 text-slate-500" />
-          <div className="flex rounded-lg bg-slate-950 border border-slate-800 p-0.5 text-xs font-semibold">
-            <button
-              onClick={() => setStatusFilter('all')}
-              className={`px-3 py-1 rounded-md transition-colors ${
-                statusFilter === 'all' ? 'bg-purple-600 text-white' : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              All ({bookings.length})
-            </button>
-            <button
-              onClick={() => setStatusFilter('active')}
-              className={`px-3 py-1 rounded-md transition-colors ${
-                statusFilter === 'active' ? 'bg-purple-600 text-white' : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              Active ({bookings.filter(b => b.status === 'confirmed' || b.status === 'active').length})
-            </button>
-            <button
-              onClick={() => setStatusFilter('completed')}
-              className={`px-3 py-1 rounded-md transition-colors ${
-                statusFilter === 'completed' ? 'bg-purple-600 text-white' : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              Completed ({bookings.filter(b => b.status === 'completed').length})
-            </button>
-            <button
-              onClick={() => setStatusFilter('cancelled')}
-              className={`px-3 py-1 rounded-md transition-colors ${
-                statusFilter === 'cancelled' ? 'bg-purple-600 text-white' : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              Cancelled ({bookings.filter(b => b.status.includes('cancelled')).length})
-            </button>
+        <div className="flex items-center gap-2 overflow-x-auto">
+          <Filter className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+          <div className="flex flex-wrap rounded-lg bg-slate-950 border border-slate-800 p-0.5 text-xs font-semibold gap-1">
+            {[
+              { id: 'all', label: `All (${bookings.length})` },
+              { id: 'upcoming_checkout', label: `Checkouts ≤30m (${bookings.filter(isUpcomingCheckout).length})` },
+              { id: 'overdue', label: `Unconfirmed/Overdue (${bookings.filter(isOverdueUnconfirmed).length})` },
+              { id: 'overstay', label: `Overstay (${bookings.filter(isOverstayConfirmed).length})` },
+              { id: 'disputed', label: `Disputed (${bookings.filter((b) => b.status === 'disputed' || b.checkout_status === 'DISPUTED').length})` },
+              { id: 'active', label: `Active (${bookings.filter(b => b.status === 'confirmed' || b.status === 'active').length})` },
+              { id: 'completed', label: `Completed (${bookings.filter(b => b.status === 'completed').length})` },
+              { id: 'cancelled', label: `Cancelled (${bookings.filter(b => b.status.includes('cancelled')).length})` },
+            ].map((tab) => (
+              <button
+                key={tab.id}
+                onClick={() => setStatusFilter(tab.id)}
+                className={`px-2.5 py-1 rounded-md transition-colors ${
+                  statusFilter === tab.id ? 'bg-purple-600 text-white' : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
           </div>
         </div>
       </div>
+
+      {/* Overstay Operations Alert Strip */}
+      {(initialExtensions.some((e) => e.status === 'payment_failed') || initialFailedNotifications.length > 0) && (
+        <div className="bg-amber-500/10 border border-amber-500/30 rounded-xl p-3 text-xs text-amber-200 flex flex-wrap items-center justify-between gap-2">
+          <span>
+            Operational Telemetry: {initialExtensions.length} extension(s) recorded •{' '}
+            {initialExtensions.filter((e) => e.status === 'payment_failed').length} failed extension payment(s) •{' '}
+            {initialFailedNotifications.length} external notification delivery issue(s)
+          </span>
+        </div>
+      )}
 
       {/* Manifest Table */}
       <div className="bg-slate-900 rounded-2xl border border-slate-800 overflow-hidden shadow-xl">
@@ -277,6 +380,14 @@ export function BookingsClient({ initialBookings }: { initialBookings: Booking[]
                             Pass
                           </button>
 
+                          <button
+                            type="button"
+                            onClick={() => openTimelineModal(b)}
+                            className="px-2.5 py-1 rounded-lg bg-purple-600/20 hover:bg-purple-600/30 text-purple-300 border border-purple-500/30 text-[11px] font-semibold transition-colors"
+                          >
+                            Timeline & Overstay
+                          </button>
+
                           {isLive && (
                             <>
                               <button
@@ -310,6 +421,125 @@ export function BookingsClient({ initialBookings }: { initialBookings: Booking[]
           </table>
         </div>
       </div>
+
+      {/* Admin Overstay Timeline & Manual Resolution Modal */}
+      {timelineBooking && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-2xl max-h-[88vh] overflow-y-auto shadow-2xl p-6 space-y-5 text-xs">
+            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+              <div>
+                <h3 className="text-base font-bold text-white">
+                  Booking Timeline & Overstay Intervention: {timelineBooking.booking_reference}
+                </h3>
+                <p className="text-slate-400 text-[11px] mt-0.5 font-mono">
+                  Driver ID: {timelineBooking.customer_public_id || 'N/A'} • Owner ID: {timelineBooking.owner_public_id || 'N/A'} • Checkout: {timelineBooking.checkout_status || timelineBooking.status} ({timelineBooking.occupancy_status || 'reserved'})
+                </p>
+              </div>
+              <button onClick={() => setTimelineBooking(null)} className="text-slate-400 hover:text-white">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {timelineLoading ? (
+              <div className="py-10 text-center text-slate-400">Loading timeline, extensions, and notification logs...</div>
+            ) : timelineData ? (
+              <div className="space-y-4">
+                {/* Audited Intervention Form */}
+                <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-3">
+                  <div className="font-bold text-white">Manual Operational Resolution (Audit Logged)</div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-slate-400 mb-1">Target Checkout Lifecycle</label>
+                      <select
+                        value={resolveCheckoutStatus}
+                        onChange={(e) => setResolveCheckoutStatus(e.target.value as CheckoutLifecycleStatus)}
+                        className="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-white"
+                      >
+                        <option value="CHECKOUT_COMPLETED">CHECKOUT_COMPLETED (Confirm Vacant & Close)</option>
+                        <option value="OVERSTAY_CONFIRMED">OVERSTAY_CONFIRMED (Block Space)</option>
+                        <option value="OVERDUE_UNCONFIRMED">OVERDUE_UNCONFIRMED</option>
+                        <option value="DISPUTED">DISPUTED (Hold for Dispute Review)</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-slate-400 mb-1">Target Physical Occupancy</label>
+                      <select
+                        value={resolveOccupancyStatus}
+                        onChange={(e) => setResolveOccupancyStatus(e.target.value as OccupancyStatus)}
+                        className="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-white"
+                      >
+                        <option value="vacant_confirmed">vacant_confirmed (Release Slot)</option>
+                        <option value="overstay_confirmed">overstay_confirmed (Keep Blocked)</option>
+                        <option value="departure_unconfirmed">departure_unconfirmed</option>
+                      </select>
+                    </div>
+                  </div>
+                  <input
+                    type="text"
+                    value={resolveReason}
+                    onChange={(e) => setResolveReason(e.target.value)}
+                    placeholder="Mandatory audit reason (min 5 chars)..."
+                    className="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-white"
+                  />
+                  <input
+                    type="text"
+                    value={resolveEvidence}
+                    onChange={(e) => setResolveEvidence(e.target.value)}
+                    placeholder="Supporting evidence note (e.g. Gate CCTV / owner confirmation call)..."
+                    className="w-full px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-white"
+                  />
+                  <button
+                    type="button"
+                    disabled={resolving}
+                    onClick={handleAdminResolveOverstay}
+                    className="px-4 py-2 rounded-lg bg-purple-600 hover:bg-purple-500 text-white font-bold"
+                  >
+                    {resolving ? 'Applying Audited Resolution...' : 'Apply Audited Status Correction'}
+                  </button>
+                </div>
+
+                {/* Extensions & Payment Records */}
+                <div className="space-y-1.5">
+                  <div className="font-bold text-slate-300 uppercase text-[11px]">
+                    Extension Requests ({timelineData.extensions.length})
+                  </div>
+                  {timelineData.extensions.length === 0 ? (
+                    <p className="text-slate-500">No extension requests recorded.</p>
+                  ) : (
+                    timelineData.extensions.map((ext) => (
+                      <div key={ext.id} className="p-2.5 rounded-lg bg-slate-950 border border-slate-800 flex justify-between">
+                        <div>
+                          <span className="font-bold text-white">+{ext.additional_minutes}m ({ext.status})</span>
+                          {ext.rejection_reason && <span className="text-rose-300 ml-2">{ext.rejection_reason}</span>}
+                        </div>
+                        <span className="font-mono text-emerald-400">₹{ext.total_amount.toFixed(2)}</span>
+                      </div>
+                    ))
+                  )}
+                </div>
+
+                {/* Status History */}
+                <div className="space-y-1.5">
+                  <div className="font-bold text-slate-300 uppercase text-[11px]">
+                    Lifecycle Transition Audit ({timelineData.statusHistory.length})
+                  </div>
+                  {timelineData.statusHistory.map((h) => (
+                    <div key={h.id} className="p-2 rounded-lg bg-slate-950 border border-slate-800 flex justify-between gap-2">
+                      <div>
+                        <span className="text-purple-300 font-bold">{h.new_checkout_status || h.new_status}</span>
+                        <span className="text-slate-400 ml-2">by {h.actor_role}: {h.reason}</span>
+                      </div>
+                      <span className="text-slate-500 font-mono text-[10px] shrink-0">
+                        {new Date(h.created_at).toLocaleString()}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+          </div>
+        </div>
+      )}
 
       {/* Gate Pass & QR Code Inspector Modal */}
       {selectedBooking && (

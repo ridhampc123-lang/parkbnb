@@ -18,6 +18,7 @@ import {
   ShieldCheck
 } from 'lucide-react';
 import { logoutAction } from '@/server/actions/auth-actions';
+import { NotificationBell } from '@/components/notifications/notification-bell';
 
 interface UserNavbarProps {
   user: {
@@ -94,6 +95,10 @@ export function UserNavbar({ user }: UserNavbarProps) {
               <span>Find Parking</span>
             </Link>
 
+            {user.id && (
+              <NotificationBell userId={user.id} centerHref="/account/notifications" />
+            )}
+
             {/* Switch to Host if provider */}
             {user.role === 'provider' && (
               <Link
@@ -131,6 +136,9 @@ export function UserNavbar({ user }: UserNavbarProps) {
 
           {/* Mobile Menu Button */}
           <div className="flex items-center gap-2 md:hidden">
+            {user.id && (
+              <NotificationBell userId={user.id} centerHref="/account/notifications" />
+            )}
             <Link
               href="/search"
               className="p-1.5 rounded-control bg-primary text-white text-xs"

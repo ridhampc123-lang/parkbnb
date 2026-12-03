@@ -5,6 +5,7 @@ import { getServerSession } from '@/lib/auth/session';
 import { repository } from '@/lib/db/supabase-repository';
 import { getLocalStore } from '@/lib/store/marketplace-store';
 import { InAppNotification, RefundRecord } from '@/types/database';
+import { cancellationRepo } from '@/lib/cancellation/cancellation-repository';
 
 /**
  * Updates Customer Profile & Notification Preferences
@@ -31,9 +32,8 @@ export async function updateCustomerProfileAction(formData: FormData) {
     return { error: 'Please enter a valid 10-digit Indian mobile number.' };
   }
 
-  const notify_sms = formData.get('notify_sms') === 'true';
-  const notify_whatsapp = formData.get('notify_whatsapp') === 'true';
-  const notify_email = formData.get('notify_email') === 'true';
+  const push_enabled = formData.get('push_enabled') !== 'false';
+  const in_app_enabled = formData.get('in_app_enabled') !== 'false';
 
   const store = getLocalStore();
   const updated = store.updateProfileDetails(session.user.id, {
@@ -41,9 +41,8 @@ export async function updateCustomerProfileAction(formData: FormData) {
     email: email || undefined,
     phone: phone || undefined,
     notification_preferences: {
-      sms: notify_sms,
-      whatsapp: notify_whatsapp,
-      email: notify_email,
+      push_enabled,
+      in_app_enabled,
     },
   });
 
@@ -106,11 +105,12 @@ export async function getCustomerPaymentsAndRefundsAction() {
     return { error: 'Authentication required.' };
   }
 
-  const store = getLocalStore();
-  const bookings = await repository.getBookingsByCustomer(session.user.id);
-  const refunds = store.getRefundsByCustomer(session.user.id);
+  const [bookings, refunds, cancellationRequests] = await Promise.all([
+    repository.getBookingsByCustomer(session.user.id),
+    cancellationRepo.getRefunds({ customerId: session.user.id }),
+    cancellationRepo.getCancellationRequests({ customerId: session.user.id }),
+  ]);
 
-  // Derive itemized payment records from confirmed, completed, active, cancelled bookings
   const payments = bookings.map(b => ({
     id: b.id,
     booking_reference: b.booking_reference,
@@ -125,8 +125,11 @@ export async function getCustomerPaymentsAndRefundsAction() {
     tax_amount: b.tax_amount,
     total_amount: b.total_amount,
     status: b.status,
+    payment_status: b.payment_status,
+    refund_status: b.refund_status,
+    refunded_amount: b.refunded_amount || 0,
     created_at: b.created_at,
-    has_refund_requested: refunds.some(r => r.booking_id === b.id),
+    has_refund_requested: refunds.some(r => r.booking_id === b.id) || cancellationRequests.some(c => c.booking_id === b.id),
   }));
 
   const totalSpent = payments
@@ -137,12 +140,13 @@ export async function getCustomerPaymentsAndRefundsAction() {
     success: true,
     payments,
     refunds,
+    cancellationRequests,
     totalSpent: Math.round(totalSpent * 100) / 100,
   };
 }
 
 /**
- * Customer submits refund request for an eligible booking
+ * Customer submits exceptional cancellation / refund review request (never auto-cancels or auto-refunds)
  */
 export async function requestBookingRefundAction(bookingId: string, reason: string) {
   const session = await getServerSession();
@@ -151,25 +155,27 @@ export async function requestBookingRefundAction(bookingId: string, reason: stri
   }
 
   if (!reason || reason.trim().length < 5) {
-    return { error: 'Please provide a clear reason for the refund request (min 5 characters).' };
+    return { error: 'Please provide a clear reason for the cancellation/refund request (min 5 characters).' };
   }
 
-  const store = getLocalStore();
-  const result = store.requestCustomerRefund({
+  const result = await cancellationRepo.submitCancellationRequest({
     bookingId,
-    customerId: session.user.id,
+    actorUserId: session.user.id,
+    requesterRole: 'customer',
+    requestType: 'customer_request',
     reason: reason.trim(),
   });
 
   if (!result.success) {
-    return { error: result.error || 'Failed to submit refund request.' };
+    return { error: result.error || 'Failed to submit cancellation request.' };
   }
 
   revalidatePath('/account/payments');
   revalidatePath('/account/bookings');
   revalidatePath(`/account/bookings/${bookingId}`);
+  revalidatePath('/admin/cancellations');
 
-  return { success: true, refund: result.refund };
+  return { success: true, request: result.request };
 }
 
 /**

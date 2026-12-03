@@ -367,9 +367,14 @@ export function AdminDashboardClient({
             <LifeBuoy className="w-4 h-4 text-rose-400" />
             <h3 className="font-bold text-white text-sm">Customer Complaints & Disputes</h3>
           </div>
-          <Link href="/admin/disputes" className="text-xs text-cyan-400 hover:underline">
-            Resolve Disputes →
-          </Link>
+          <div className="flex items-center gap-4">
+            <Link href="/admin/cancellations" className="text-xs text-purple-300 font-semibold hover:underline">
+              Cancellation &amp; Refunds →
+            </Link>
+            <Link href="/admin/disputes" className="text-xs text-cyan-400 hover:underline">
+              Resolve Disputes →
+            </Link>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">

@@ -1,12 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { repository } from '@/lib/db/supabase-repository';
+import { overstayRepo } from '@/lib/overstay/overstay-repository';
 
 export const dynamic = 'force-dynamic';
 
 /**
  * Scheduled Cron Worker Endpoint
- * Cleans up expired temporary 10-minute holds, stale OTPs, and expired reservations.
- * Authorized via CRON_SECRET Bearer token or elevated service role header.
+ * Cleans up expired temporary 10-minute holds, stale OTPs, AND reconciles checkout/overstay lifecycles.
  */
 export async function GET(req: NextRequest) {
   try {
@@ -18,17 +18,19 @@ export async function GET(req: NextRequest) {
     }
 
     const result = await repository.cleanupExpiredHoldsAndOtps();
+    const monitor = await overstayRepo.runCheckoutAndOverstayReconciliation(Date.now());
 
     await repository.recordAuditLog({
       operator_email: 'cron-worker',
       action: 'CRON_CLEANUP_EXECUTED',
       category: 'system',
-      details: `Released ${result.expiredHolds} holds, marked ${result.expiredBookings} bookings expired, purged ${result.expiredOtps} OTPs.`,
+      details: `Released ${result.expiredHolds} holds, ${result.expiredBookings} bookings expired, purged ${result.expiredOtps} OTPs. OverstayMonitor: reminders=${monitor.reminders10mSent}, overdue=${monitor.markedOverdue}`,
     });
 
     return NextResponse.json({
       status: 'ok',
       cleaned: result,
+      checkoutMonitor: monitor,
       timestamp: new Date().toISOString(),
     });
   } catch (error: unknown) {

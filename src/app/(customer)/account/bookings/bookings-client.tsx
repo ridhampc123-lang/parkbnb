@@ -62,7 +62,8 @@ export function BookingsClient({ initialBookings }: { initialBookings: Booking[]
       const matchTitle = b.space?.title?.toLowerCase().includes(q);
       const matchArea = b.space?.property?.area?.toLowerCase().includes(q);
       const matchSlot = b.space?.identifier?.toLowerCase().includes(q);
-      return matchRef || matchTitle || matchArea || matchSlot;
+      const matchOwner = (b.owner_public_id || b.space?.owner_public_id)?.toLowerCase().includes(q);
+      return matchRef || matchTitle || matchArea || matchSlot || matchOwner;
     }
     return true;
   });
@@ -242,6 +243,16 @@ export function BookingsClient({ initialBookings }: { initialBookings: Booking[]
                       <span className="font-mono text-xs font-bold text-foreground bg-surface-muted px-2 py-0.5 rounded border border-border">
                         {b.booking_reference}
                       </span>
+                      {(b.owner_public_id || b.space?.owner_public_id) && (
+                        <span className="font-mono text-[11px] font-bold text-purple-800 bg-purple-50 px-2 py-0.5 rounded border border-purple-200">
+                          Owner ID: {b.owner_public_id || b.space?.owner_public_id}
+                        </span>
+                      )}
+                      {(b.space_public_id || b.space?.space_public_id) && (
+                        <span className="font-mono text-[11px] font-semibold text-foreground bg-surface-muted px-2 py-0.5 rounded border border-border">
+                          Space: {b.space_public_id || b.space?.space_public_id}
+                        </span>
+                      )}
                       {isLive && (
                         <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-blue-100 text-blue-700 animate-pulse">
                           <span className="w-1.5 h-1.5 rounded-full bg-blue-600" />

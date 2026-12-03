@@ -618,33 +618,39 @@ export async function forceCompleteBookingAction(params: {
   return { success: true };
 }
 
+import { cancellationRepo } from '@/lib/cancellation/cancellation-repository';
+
 export async function adminCancelBookingAction(params: {
   bookingId: string;
   refundReason: string;
 }) {
   const session = await getServerSession();
-  if (!session.isAuthenticated || !hasPermission(session, 'operations:arbitrate_disputes')) {
+  if (!session.isAuthenticated || !session.user || !hasPermission(session, 'operations:arbitrate_disputes')) {
     return { error: 'Forbidden: Operational cancellation authorization required.' };
   }
 
-  const store = getLocalStore();
-  const updated = store.adminCancelAndRefund(
-    params.bookingId,
-    params.refundReason,
-    session.profile?.email || 'admin@parkbnb.in'
-  );
+  const res = await cancellationRepo.approveCancellationAndRefund({
+    bookingId: params.bookingId,
+    adminId: session.user.id,
+    adminEmail: session.profile?.email || 'admin@parkbnb.in',
+    decisionReason: params.refundReason,
+    refundMode: 'full',
+    requestTypeOverride: 'admin_initiated',
+  });
 
-  if (!updated) {
-    return { error: 'Booking not found.' };
+  if (!res.success) {
+    return { error: res.error || 'Booking could not be cancelled.' };
   }
 
   revalidatePath('/admin/bookings');
+  revalidatePath('/admin/cancellations');
   revalidatePath('/admin/payments');
   revalidatePath('/admin');
   revalidatePath('/account/bookings');
+  revalidatePath('/account/payments');
   revalidatePath('/host/bookings');
 
-  return { success: true };
+  return { success: true, refund: res.refund };
 }
 
 // -------------------------------------------------------------
@@ -656,13 +662,13 @@ export async function resolveDisputeAction(params: {
   resolutionNotes: string;
 }) {
   const session = await getServerSession();
-  if (!session.isAuthenticated || !hasPermission(session, 'operations:arbitrate_disputes')) {
+  if (!session.isAuthenticated || !session.user || !hasPermission(session, 'operations:arbitrate_disputes')) {
     return { error: 'Forbidden: Dispute resolution authorization required.' };
   }
 
   const store = getLocalStore();
-  const tickets = store.getAllTickets();
-  const ticket = tickets.find(t => t.id === params.ticketId);
+  const tickets = await repository.getAllTickets();
+  const ticket = tickets.find(t => t.id === params.ticketId) || store.getAllTickets().find(t => t.id === params.ticketId);
 
   if (!ticket) {
     return { error: 'Ticket not found.' };
@@ -673,13 +679,19 @@ export async function resolveDisputeAction(params: {
   ticket.updated_at = new Date().toISOString();
 
   if (params.resolution === 'refund_full' && ticket.booking_id) {
-    store.adminCancelAndRefund(
-      ticket.booking_id,
-      params.resolutionNotes,
-      session.profile?.email || 'admin@parkbnb.in'
-    );
+    const cancelRes = await cancellationRepo.approveCancellationAndRefund({
+      bookingId: ticket.booking_id,
+      adminId: session.user.id,
+      adminEmail: session.profile?.email || 'admin@parkbnb.in',
+      decisionReason: params.resolutionNotes,
+      refundMode: 'full',
+      requestTypeOverride: 'safety_issue',
+    });
+    if (!cancelRes.success) {
+      return { error: cancelRes.error || 'Failed to process cancellation refund.' };
+    }
   } else {
-    store.recordAuditLog({
+    await repository.recordAuditLog({
       operator_email: session.profile?.email || 'admin@parkbnb.in',
       action: 'DISPUTE_DISMISSED',
       category: 'dispute',
@@ -690,6 +702,7 @@ export async function resolveDisputeAction(params: {
   }
 
   revalidatePath('/admin/disputes');
+  revalidatePath('/admin/cancellations');
   revalidatePath('/admin/payments');
   revalidatePath('/admin/bookings');
   revalidatePath('/admin');

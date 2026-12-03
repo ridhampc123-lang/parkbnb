@@ -28,46 +28,112 @@ import {
   Sparkles
 } from 'lucide-react';
 import {
-  cancelBookingAction,
-  extendBookingAction,
   customerCheckInAction,
-  customerCheckOutAction
 } from '@/server/actions/booking-actions';
+import {
+  submitCustomerCancellationRequestAction,
+  withdrawCustomerCancellationRequestAction,
+} from '@/server/actions/cancellation-actions';
+import {
+  customerRespondCheckoutAction,
+  customerQuoteExtensionAction,
+  customerInitiateExtensionPaymentAction,
+  customerConfirmExtensionPaymentAction,
+  customerFailExtensionPaymentAction,
+  escalateOverstayDisputeAction,
+} from '@/server/actions/overstay-actions';
 import { generateGoogleMapsDirectionUrl } from '@/lib/location/pincode-directory';
 import { submitReviewAction } from '@/server/actions/review-actions';
-import { Booking, Review } from '@/types/database';
+import {
+  Booking,
+  BookingExtension,
+  BookingPolicyAcceptance,
+  BookingStatusHistoryEntry,
+  CancellationPolicy,
+  CancellationRequest,
+  NotificationEvent,
+  RefundEntity,
+  Review,
+} from '@/types/database';
 
 export function BookingDetailClient({
   booking,
   initialReview,
+  initialExtensions = [],
+  initialHistory = [],
+  initialNotifications = [],
+  initialPolicyAcceptance = null,
+  initialCancellationRequests = [],
+  initialRefunds = [],
+  activePolicy = null,
 }: {
   booking: Booking;
   initialReview?: Review | null;
+  initialExtensions?: BookingExtension[];
+  initialHistory?: BookingStatusHistoryEntry[];
+  initialNotifications?: NotificationEvent[];
+  initialPolicyAcceptance?: BookingPolicyAcceptance | null;
+  initialCancellationRequests?: CancellationRequest[];
+  initialRefunds?: RefundEntity[];
+  activePolicy?: CancellationPolicy | null;
 }) {
   const router = useRouter();
 
   const [currentBooking, setCurrentBooking] = useState<Booking>(booking);
+  const [extensions, setExtensions] = useState<BookingExtension[]>(initialExtensions);
+  const [history] = useState<BookingStatusHistoryEntry[]>(initialHistory);
+  const [notifications] = useState<NotificationEvent[]>(initialNotifications);
+  const [cancellationRequests, setCancellationRequests] = useState<CancellationRequest[]>(initialCancellationRequests);
+  const [refunds] = useState<RefundEntity[]>(initialRefunds);
+  const [showCancelRequestModal, setShowCancelRequestModal] = useState(false);
+  const [cancelReasonOption, setCancelReasonOption] = useState('Medical or travel emergency');
+  const [cancelDescription, setCancelDescription] = useState('');
   const [cancelling, setCancelling] = useState(false);
   const [cancelError, setCancelError] = useState<string | null>(null);
+  const [cancelSuccess, setCancelSuccess] = useState<string | null>(null);
 
-  // In / Out Gate Management state
+  // In / Out & Checkout Response state
   const [checkInLoading, setCheckInLoading] = useState(false);
   const [checkOutLoading, setCheckOutLoading] = useState(false);
+  const [responseLoading, setResponseLoading] = useState<'leaving' | 'left' | null>(null);
   const [gateFeedback, setGateFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
-  // Live timer for active sessions
+  // Live timer for active & confirmed sessions (ticks every 15s for accurate countdown)
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
-    if (currentBooking.status === 'active') {
-      const timer = setInterval(() => setNow(Date.now()), 30000);
+    if (
+      currentBooking.status === 'active' ||
+      currentBooking.status === 'confirmed' ||
+      currentBooking.status === 'disputed'
+    ) {
+      const timer = setInterval(() => setNow(Date.now()), 15000);
       return () => clearInterval(timer);
     }
   }, [currentBooking.status]);
 
-  // Extension state
-  const [extendHours, setExtendHours] = useState(1);
+  // Extension UI & Payment State
+  const [showExtensionPanel, setShowExtensionPanel] = useState(false);
+  const [extensionMinutes, setExtensionMinutes] = useState<number>(30);
+  const [customMinutesInput, setCustomMinutesInput] = useState<string>('45');
+  const [quoteLoading, setQuoteLoading] = useState(false);
+  const [extensionQuote, setExtensionQuote] = useState<{
+    eligible: boolean;
+    error?: string;
+    requestedEndTime?: string;
+    pricing?: {
+      additionalMinutes: number;
+      hourlyRate: number;
+      multiplierApplied: number;
+      baseAmount: number;
+      platformFee: number;
+      taxAmount: number;
+      totalAmount: number;
+    };
+  } | null>(null);
+  const [pendingExtension, setPendingExtension] = useState<BookingExtension | null>(null);
   const [extending, setExtending] = useState(false);
-  const [extendFeedback, setExtendFeedback] = useState<string | null>(null);
+  const [extendFeedback, setExtendFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+  const [escalating, setEscalating] = useState(false);
 
   // Review state
   const [rating, setRating] = useState(initialReview?.rating || 5);
@@ -97,63 +163,190 @@ export function BookingDetailClient({
     }
   }
 
-  // Handle Customer Check-Out (When Out)
-  async function handleCheckOut() {
-    if (!confirm('Confirm departure from the premises and release your parking slot?')) return;
-    setCheckOutLoading(true);
+  // Handle Customer Checkout Response ("I'm Leaving" or "I've Left")
+  async function handleCheckoutResponse(response: 'leaving' | 'left') {
+    setResponseLoading(response);
+    setCheckOutLoading(response === 'left');
     setGateFeedback(null);
 
-    const result = await customerCheckOutAction(currentBooking.id);
+    const result = await customerRespondCheckoutAction({
+      bookingId: currentBooking.id,
+      response,
+    });
+
+    setResponseLoading(null);
     setCheckOutLoading(false);
 
     if (result.error) {
       setGateFeedback({ type: 'error', message: result.error });
     } else if (result.booking) {
       setCurrentBooking(result.booking);
-      let msg = 'Vehicle departure logged and parking slot released back to inventory.';
-      if (result.overstayMinutes && result.overstayMinutes > 0) {
-        msg += ` Note: Overstay of ${result.overstayMinutes} minutes recorded (Additional charge: ₹${result.overstayAmount}).`;
-      }
-      setGateFeedback({ type: 'success', message: msg });
+      setGateFeedback({
+        type: 'success',
+        message:
+          response === 'leaving'
+            ? 'Recorded: You indicated you are leaving on time. Your space stays protected until departure is confirmed.'
+            : 'Departure declared! The host has been notified to confirm physical vacancy of the parking space.',
+      });
       router.refresh();
     }
   }
 
-  async function handleCancel() {
-    if (
-      !confirm(
-        'Are you sure you want to cancel this booking? 100% full refund is credited to your ledger account automatically.'
-      )
-    )
-      return;
-    setCancelling(true);
-    setCancelError(null);
-
-    const result = await cancelBookingAction(currentBooking.id, 'Customer requested cancellation via self-service portal');
-    if (result.error) {
-      setCancelError(result.error);
-      setCancelling(false);
-    } else {
-      router.push('/account/bookings');
-    }
+  // Handle Customer Check-Out ("I've Left" departure declaration)
+  async function handleCheckOut() {
+    if (!confirm('Declare that your vehicle has left the parking space? The host will be notified to confirm vacancy.')) return;
+    await handleCheckoutResponse('left');
   }
 
-  async function handleExtend() {
+  async function handleCheckExtensionQuote(mins: number) {
+    setExtensionMinutes(mins);
+    setShowExtensionPanel(true);
+    setQuoteLoading(true);
+    setExtensionQuote(null);
+    setExtendFeedback(null);
+
+    const res = await customerQuoteExtensionAction({
+      bookingId: currentBooking.id,
+      additionalMinutes: mins,
+    });
+    setQuoteLoading(false);
+    setExtensionQuote(res as any);
+  }
+
+  async function handleStartExtensionPayment() {
     setExtending(true);
     setExtendFeedback(null);
 
-    const result = await extendBookingAction({
+    const initRes = await customerInitiateExtensionPaymentAction({
       bookingId: currentBooking.id,
-      additionalHours: extendHours,
+      additionalMinutes: extensionMinutes,
+    });
+
+    if (initRes.error || !initRes.extension) {
+      setExtending(false);
+      setExtendFeedback({ type: 'error', message: initRes.error || 'Could not initiate extension.' });
+      return;
+    }
+
+    setPendingExtension(initRes.extension);
+    setExtending(false);
+  }
+
+  async function handleConfirmExtensionPayment() {
+    if (!pendingExtension) return;
+    setExtending(true);
+    setExtendFeedback(null);
+
+    const payRes = await customerConfirmExtensionPaymentAction({
+      extensionId: pendingExtension.id,
+      paymentId: 'pay_ext_' + Math.random().toString(36).substring(2, 10),
+      orderId: pendingExtension.razorpay_order_id || undefined,
     });
 
     setExtending(false);
 
+    if (payRes.error) {
+      setExtendFeedback({ type: 'error', message: payRes.error });
+    } else if (payRes.booking) {
+      setCurrentBooking(payRes.booking);
+      if (payRes.extension) {
+        setExtensions((prev) => [payRes.extension!, ...prev.filter((e) => e.id !== payRes.extension!.id)]);
+      }
+      setPendingExtension(null);
+      setExtensionQuote(null);
+      setShowExtensionPanel(false);
+      setExtendFeedback({
+        type: 'success',
+        message: `Payment confirmed! Checkout extended to ${new Date(payRes.booking.end_time).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' })}.`,
+      });
+      router.refresh();
+    }
+  }
+
+  async function handleCancelExtensionPayment() {
+    if (!pendingExtension) return;
+    setExtending(true);
+    await customerFailExtensionPaymentAction({
+      extensionId: pendingExtension.id,
+      reason: 'Customer cancelled extension payment',
+    });
+    setExtending(false);
+    setPendingExtension(null);
+    setExtendFeedback({
+      type: 'error',
+      message: 'Extension payment was cancelled. Your scheduled checkout time was not modified.',
+    });
+    router.refresh();
+  }
+
+  async function handleEscalateIssue() {
+    const issue = prompt('Briefly describe the checkout/overstay issue for ParkBnB Support:');
+    if (!issue || issue.trim().length < 5) return;
+    setEscalating(true);
+    const res = await escalateOverstayDisputeAction({
+      bookingId: currentBooking.id,
+      reason: issue.trim(),
+    });
+    setEscalating(false);
+    if (res.error) {
+      setGateFeedback({ type: 'error', message: res.error });
+    } else {
+      setGateFeedback({
+        type: 'success',
+        message: `Support escalation ticket ${res.ticketNumber} created. ParkBnB Operations will coordinate with the host.`,
+      });
+      router.refresh();
+    }
+  }
+
+  async function handleSubmitCancellationRequest(e: React.FormEvent) {
+    e.preventDefault();
+    setCancelling(true);
+    setCancelError(null);
+    setCancelSuccess(null);
+
+    const result = await submitCustomerCancellationRequestAction({
+      bookingId: currentBooking.id,
+      reason: cancelReasonOption,
+      description: cancelDescription.trim() || undefined,
+    });
+
+    setCancelling(false);
     if (result.error) {
-      setExtendFeedback(`Extension failed: ${result.error}`);
-    } else if (result.booking) {
-      setCurrentBooking(result.booking);
-      setExtendFeedback(`Successfully extended parking by ${extendHours} hour(s)!`);
+      setCancelError(result.error);
+    } else if (result.request) {
+      setCancellationRequests((prev) => [result.request!, ...prev]);
+      setCurrentBooking((prev) => ({
+        ...prev,
+        booking_state: 'cancellation_requested',
+        cancellation_status: 'submitted',
+      }));
+      setShowCancelRequestModal(false);
+      setCancelDescription('');
+      setCancelSuccess(
+        'Cancellation request submitted for admin review. Your booking remains confirmed until reviewed by ParkBnB Operations.'
+      );
+      router.refresh();
+    }
+  }
+
+  async function handleWithdrawCancellationRequest(requestId: string) {
+    if (!confirm('Withdraw your cancellation request and keep your booking confirmed?')) return;
+    setCancelling(true);
+    setCancelError(null);
+    const res = await withdrawCustomerCancellationRequestAction(requestId);
+    setCancelling(false);
+    if (res.error) {
+      setCancelError(res.error);
+    } else if (res.request) {
+      setCancellationRequests((prev) => prev.map((r) => (r.id === requestId ? res.request! : r)));
+      setCurrentBooking((prev) => ({
+        ...prev,
+        booking_state: 'confirmed',
+        cancellation_status: 'cancelled_by_customer',
+      }));
+      setCancelSuccess('Cancellation request withdrawn. Your confirmed reservation remains active.');
+      router.refresh();
     }
   }
 
@@ -179,18 +372,31 @@ export function BookingDetailClient({
     }
   }
 
-  // Calculate elapsed parked duration for active session
+  // Calculate remaining / overdue minutes cleanly in booking timeline
   let elapsedMinutes = 0;
   if (currentBooking.status === 'active' && currentBooking.check_in_at) {
     const startMs = new Date(currentBooking.check_in_at).getTime();
     elapsedMinutes = Math.max(1, Math.floor((now - startMs) / (1000 * 60)));
   }
 
+  const endMs = new Date(currentBooking.end_time).getTime();
+  const isFinalized =
+    currentBooking.status === 'completed' ||
+    currentBooking.status.includes('cancelled') ||
+    currentBooking.status === 'expired' ||
+    currentBooking.status === 'payment_failed' ||
+    currentBooking.occupancy_status === 'vacant_confirmed' ||
+    currentBooking.checkout_status === 'CHECKOUT_COMPLETED';
+
+  const remainingMinutes = Math.max(0, Math.ceil((endMs - now) / (1000 * 60)));
+  const isPastScheduledEnd = !isFinalized && !isNaN(endMs) && now > endMs;
   const isOverstay =
-    currentBooking.status === 'active' && now > new Date(currentBooking.end_time).getTime();
-  const overstayMinutes = isOverstay
-    ? Math.floor((now - new Date(currentBooking.end_time).getTime()) / (1000 * 60))
-    : 0;
+    !isFinalized &&
+    (isPastScheduledEnd ||
+      currentBooking.checkout_status === 'OVERDUE_UNCONFIRMED' ||
+      currentBooking.checkout_status === 'OVERSTAY_CONFIRMED' ||
+      currentBooking.occupancy_status === 'overstay_confirmed');
+  const overstayMinutes = isPastScheduledEnd ? Math.max(1, Math.floor((now - endMs) / (1000 * 60))) : 0;
 
   return (
     <div className="max-w-4xl mx-auto space-y-6 pb-24 md:pb-6">
@@ -210,10 +416,86 @@ export function BookingDetailClient({
         </div>
       )}
 
-      {extendFeedback && (
-        <div className="p-3.5 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-control text-xs flex items-center gap-2">
+      {cancelSuccess && (
+        <div className="p-3.5 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-control text-xs flex items-center gap-2 font-semibold">
           <CheckCircle2 className="w-4 h-4 shrink-0" />
-          <span>{extendFeedback}</span>
+          <span>{cancelSuccess}</span>
+        </div>
+      )}
+
+      {extendFeedback && (
+        <div
+          className={`p-3.5 rounded-control text-xs flex items-center gap-2 border ${
+            extendFeedback.type === 'success'
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-800 font-semibold'
+              : 'bg-red-50 border-red-200 text-red-800 font-semibold'
+          }`}
+        >
+          {extendFeedback.type === 'success' ? (
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+          ) : (
+            <AlertCircle className="w-4 h-4 shrink-0" />
+          )}
+          <span>{extendFeedback.message}</span>
+        </div>
+      )}
+
+      {/* Explicit Overdue / Checkout Unresolved Alert (Phase 7) */}
+      {isOverstay && (
+        <div className="p-4 rounded-card bg-rose-50 border-2 border-rose-300 text-rose-950 space-y-3 shadow-sm">
+          <div className="flex items-start gap-2.5">
+            <AlertCircle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
+            <div className="space-y-1 text-xs">
+              <div className="font-black uppercase tracking-wider text-rose-700">
+                {currentBooking.checkout_status === 'OVERSTAY_CONFIRMED'
+                  ? 'Overstay Confirmed — Additional Charges Apply'
+                  : currentBooking.checkout_status === 'DEPARTURE_DECLARED'
+                    ? 'Departure Declared — Awaiting Owner Verification'
+                    : 'Scheduled Parking Time Ended'}
+              </div>
+              <p className="font-semibold text-sm text-rose-950">
+                Your scheduled parking time has ended. Please confirm that your vehicle has left or contact the owner.
+              </p>
+              <p className="text-rose-800">
+                Scheduled checkout was{' '}
+                <strong className="font-mono">
+                  {new Date(currentBooking.end_time).toLocaleString('en-IN', {
+                    timeZone: 'Asia/Kolkata',
+                    dateStyle: 'medium',
+                    timeStyle: 'short',
+                  })}
+                </strong>{' '}
+                ({overstayMinutes} min past checkout).
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {currentBooking.customer_response_status !== 'left' && (
+              <button
+                type="button"
+                disabled={responseLoading !== null}
+                onClick={() => handleCheckoutResponse('left')}
+                className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-control"
+              >
+                {responseLoading === 'left' ? 'Submitting...' : "I've Left"}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => handleCheckExtensionQuote(extensionMinutes)}
+              className="px-4 py-2 bg-primary hover:bg-primary-hover text-white text-xs font-bold rounded-control"
+            >
+              Request Extension
+            </button>
+            <button
+              type="button"
+              disabled={escalating}
+              onClick={handleEscalateIssue}
+              className="px-4 py-2 bg-white border border-rose-300 text-rose-800 hover:bg-rose-100 text-xs font-bold rounded-control"
+            >
+              {escalating ? 'Escalating...' : 'Contact Support / Host'}
+            </button>
+          </div>
         </div>
       )}
 
@@ -345,19 +627,100 @@ export function BookingDetailClient({
 
           {/* Overstay Warning Banner if driver is still parked past end_time */}
           {isOverstay && (
-            <div className="p-3.5 bg-rose-500/10 border border-rose-500/30 rounded-xl text-rose-300 text-xs flex items-center justify-between animate-pulse">
+            <div className="p-3.5 bg-rose-500/10 border border-rose-500/30 rounded-xl text-rose-300 text-xs flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
                 <span>
-                  <strong>Overstay Warning:</strong> You have exceeded booked departure by {overstayMinutes} min. Additional hourly rate applies upon check-out.
+                  <strong>Checkout Deadline Passed:</strong> {overstayMinutes} min overdue past booked departure. Confirm departure or purchase an extension.
                 </span>
               </div>
               <button
-                onClick={handleExtend}
+                type="button"
+                onClick={() => handleCheckExtensionQuote(extensionMinutes)}
                 className="px-3 py-1 bg-rose-600 hover:bg-rose-500 text-white font-bold text-[11px] rounded-lg shrink-0 ml-2"
               >
-                Extend Booking
+                Extend Parking
               </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Checkout Response & Automated Reminders Card (No QR Required) */}
+      {!isFinalized && (
+        <div className="bg-surface rounded-card p-5 border border-border shadow-xs space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border pb-3">
+            <div>
+              <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
+                <Clock className="w-4 h-4 text-primary" />
+                <span>Checkout Status & Departure Controls</span>
+              </h3>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                Scheduled checkout:{' '}
+                <strong className="text-foreground font-mono">
+                  {new Date(currentBooking.end_time).toLocaleString('en-IN', {
+                    timeZone: 'Asia/Kolkata',
+                    dateStyle: 'medium',
+                    timeStyle: 'short',
+                  })}
+                </strong>{' '}
+                {isPastScheduledEnd
+                  ? `• ${overstayMinutes} min past deadline`
+                  : `• ${Math.floor(remainingMinutes / 60)}h ${remainingMinutes % 60}m remaining`}
+              </p>
+            </div>
+            <span className="text-[10px] font-mono font-bold uppercase px-2.5 py-1 rounded-full bg-surface-muted border border-border text-foreground w-fit">
+              {(currentBooking.checkout_status || currentBooking.status).replace(/_/g, ' ')}
+            </span>
+          </div>
+
+          <div className="flex flex-wrap gap-2.5">
+            {currentBooking.customer_response_status !== 'left' && !isPastScheduledEnd && (
+              <button
+                type="button"
+                disabled={responseLoading !== null}
+                onClick={() => handleCheckoutResponse('leaving')}
+                className={`px-4 py-2 text-xs font-bold rounded-control border transition-colors ${
+                  currentBooking.customer_response_status === 'leaving'
+                    ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
+                    : 'bg-surface-muted border-border text-foreground hover:bg-surface'
+                }`}
+              >
+                {responseLoading === 'leaving'
+                  ? 'Saving...'
+                  : currentBooking.customer_response_status === 'leaving'
+                    ? "Confirmed: I'm Leaving on Time"
+                    : "I'm Leaving on Time"}
+              </button>
+            )}
+
+            <button
+              type="button"
+              disabled={responseLoading !== null}
+              onClick={() => handleCheckoutResponse('left')}
+              className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-control shadow-xs"
+            >
+              {responseLoading === 'left' ? 'Declaring Departure...' : "I've Left (Declare Departure)"}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleCheckExtensionQuote(extensionMinutes)}
+              className="px-4 py-2 bg-primary hover:bg-primary-hover text-white text-xs font-bold rounded-control shadow-xs"
+            >
+              Extend Parking Time
+            </button>
+          </div>
+
+          {notifications.length > 0 && (
+            <div className="space-y-1.5 pt-2 border-t border-border/70">
+              <div className="text-[10px] font-bold uppercase text-muted-foreground">Recent Checkout Alerts</div>
+              {notifications.slice(0, 3).map((n) => (
+                <div key={n.id} className="p-2.5 rounded-control bg-surface-muted/60 border border-border/60 text-xs">
+                  <div className="font-bold text-foreground">{n.title}</div>
+                  <div className="text-[11px] text-muted-foreground">{n.message}</div>
+                </div>
+              ))}
             </div>
           )}
         </div>
@@ -433,8 +796,13 @@ export function BookingDetailClient({
                 Space ID: {currentBooking.space_public_id || currentBooking.space?.space_public_id || 'PBN-S-VERIFIED'}
               </span>
               <span className="font-mono text-[11px] px-2 py-0.5 rounded bg-purple-50 text-purple-800 border border-purple-200 font-semibold">
-                Host ID: {currentBooking.owner_public_id || 'PBN-O-VERIFIED'}
+                Owner ID: {currentBooking.owner_public_id || currentBooking.space?.owner_public_id || 'PBN-O-VERIFIED'}
               </span>
+              {currentBooking.customer_public_id && (
+                <span className="font-mono text-[11px] px-2 py-0.5 rounded bg-cyan-50 text-cyan-900 border border-cyan-200 font-semibold">
+                  Your Driver ID: {currentBooking.customer_public_id}
+                </span>
+              )}
             </div>
 
             {/* Landmark Visual Cue Badge */}
@@ -500,7 +868,7 @@ export function BookingDetailClient({
               <ShieldCheck className="w-4 h-4" /> Security Clearance & Entry Instructions
             </h2>
             <div className="text-[11px] font-mono text-muted-foreground">
-              Verified Host ID: <strong className="text-purple-700">{currentBooking.owner_public_id || 'PBN-O-VERIFIED'}</strong>
+              Verified Owner ID: <strong className="text-purple-700">{currentBooking.owner_public_id || currentBooking.space?.owner_public_id || 'PBN-O-VERIFIED'}</strong>
             </div>
           </div>
           <p className="text-xs text-foreground leading-relaxed">
@@ -509,7 +877,7 @@ export function BookingDetailClient({
           </p>
           <div className="text-[10px] text-muted-foreground pt-1 flex items-center gap-1.5">
             <Lock className="w-3 h-3 text-muted-foreground shrink-0" />
-            <span>If the gate attendant or host denies entry, quote Host ID <strong className="font-mono text-purple-700">{currentBooking.owner_public_id || 'PBN-O-VERIFIED'}</strong> to ParkBnB 24/7 Operations for immediate resolution and 100% refund guarantee.</span>
+            <span>If the gate attendant or host denies entry, quote Owner ID <strong className="font-mono text-purple-700">{currentBooking.owner_public_id || currentBooking.space?.owner_public_id || 'PBN-O-VERIFIED'}</strong> to ParkBnB 24/7 Operations for immediate resolution and 100% refund guarantee.</span>
           </div>
         </div>
 
@@ -604,43 +972,324 @@ export function BookingDetailClient({
           </div>
         </div>
 
-        {/* Controls: Extend Reservation & Cancellation */}
-        {(currentBooking.status === 'confirmed' || currentBooking.status === 'active') && (
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4 border-t border-border pt-6">
-            {/* Extend Slot Form */}
-            <div className="flex items-center gap-2">
-              <span className="text-xs text-muted-foreground font-medium">Extend:</span>
-              <select
-                value={extendHours}
-                onChange={(e) => setExtendHours(Number(e.target.value))}
-                className="px-2.5 py-1.5 bg-surface border border-border rounded-control text-xs text-foreground font-semibold"
-              >
-                <option value={1}>+1 Hour</option>
-                <option value={2}>+2 Hours</option>
-                <option value={4}>+4 Hours</option>
-              </select>
-              <button
-                onClick={handleExtend}
-                disabled={extending}
-                className="px-3.5 py-1.5 bg-primary text-white rounded-control text-xs font-bold hover:bg-primary-hover transition-colors disabled:opacity-50"
-              >
-                {extending ? 'Extending...' : 'Add Time'}
-              </button>
+        {/* Controls: Verified Extension System & Cancellation */}
+        {!isFinalized && (
+          <div className="border-t border-border pt-6 space-y-4">
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs text-muted-foreground font-semibold">Quick Extend:</span>
+                {[
+                  { mins: 15, label: '+15 min' },
+                  { mins: 30, label: '+30 min' },
+                  { mins: 60, label: '+1 hour' },
+                  { mins: 120, label: '+2 hours' },
+                ].map((opt) => (
+                  <button
+                    key={opt.mins}
+                    type="button"
+                    onClick={() => handleCheckExtensionQuote(opt.mins)}
+                    className={`px-3 py-1.5 rounded-control text-xs font-bold border transition-colors ${
+                      showExtensionPanel && extensionMinutes === opt.mins
+                        ? 'bg-primary text-white border-primary'
+                        : 'bg-surface border-border text-foreground hover:bg-surface-muted'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+                <div className="flex items-center gap-1">
+                  <input
+                    type="number"
+                    min={15}
+                    max={720}
+                    step={15}
+                    value={customMinutesInput}
+                    onChange={(e) => setCustomMinutesInput(e.target.value)}
+                    className="w-16 px-2 py-1.5 text-xs rounded-control border border-border bg-surface font-mono"
+                    aria-label="Custom extension minutes"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => handleCheckExtensionQuote(Math.max(15, Number(customMinutesInput) || 30))}
+                    className="px-2.5 py-1.5 rounded-control bg-surface-muted border border-border text-xs font-bold hover:bg-surface"
+                  >
+                    Custom (min)
+                  </button>
+                </div>
+              </div>
+
+              {(currentBooking.status === 'confirmed' || currentBooking.status === 'active') &&
+                !cancellationRequests.some((r) => r.status === 'submitted' || r.status === 'under_review') && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowCancelRequestModal(true)}
+                      disabled={cancelling}
+                      className="px-4 py-2 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 rounded-control text-xs font-bold transition-colors disabled:opacity-50 flex items-center justify-center gap-1.5"
+                    >
+                      <LifeBuoy className="w-3.5 h-3.5" />
+                      <span>Request Cancellation / Contact Support</span>
+                    </button>
+                  </div>
+                )}
             </div>
 
-            {/* Cancel Button */}
-            {currentBooking.status === 'confirmed' && (
-              <button
-                onClick={handleCancel}
-                disabled={cancelling}
-                className="px-4 py-2 bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 rounded-control text-xs font-bold transition-colors disabled:opacity-50 flex items-center justify-center gap-1.5"
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-                <span>{cancelling ? 'Processing Refund...' : 'Cancel Reservation'}</span>
-              </button>
+            {showExtensionPanel && (
+              <div className="p-4 rounded-card bg-surface-muted/70 border border-border space-y-3 text-xs">
+                {quoteLoading ? (
+                  <div className="flex items-center gap-2 text-muted-foreground">
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>Checking host schedule, existing reservations, and extension fee...</span>
+                  </div>
+                ) : extensionQuote && !extensionQuote.eligible ? (
+                  <div className="p-3 rounded-control bg-red-50 border border-red-200 text-red-800 font-semibold flex items-start gap-2">
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span>{extensionQuote.error || 'Extension unavailable for this period.'}</span>
+                  </div>
+                ) : extensionQuote?.eligible && extensionQuote.pricing ? (
+                  <div className="space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-bold text-foreground">
+                        Extend by +{extensionQuote.pricing.additionalMinutes} min (New checkout:{' '}
+                        <span className="font-mono text-primary">
+                          {new Date(extensionQuote.requestedEndTime!).toLocaleString('en-IN', {
+                            timeZone: 'Asia/Kolkata',
+                            dateStyle: 'medium',
+                            timeStyle: 'short',
+                          })}
+                        </span>
+                        )
+                      </span>
+                      <span className="font-mono font-black text-emerald-700 text-sm">
+                        ₹{extensionQuote.pricing.totalAmount.toFixed(2)}
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-muted-foreground flex flex-wrap gap-3">
+                      <span>Base: ₹{extensionQuote.pricing.baseAmount.toFixed(2)}</span>
+                      <span>Service Fee: ₹{extensionQuote.pricing.platformFee.toFixed(2)}</span>
+                      <span>GST: ₹{extensionQuote.pricing.taxAmount.toFixed(2)}</span>
+                    </div>
+
+                    {!pendingExtension ? (
+                      <button
+                        type="button"
+                        disabled={extending}
+                        onClick={handleStartExtensionPayment}
+                        className="px-4 py-2 bg-primary hover:bg-primary-hover text-white font-bold rounded-control"
+                      >
+                        {extending
+                          ? 'Preparing Payment...'
+                          : `Proceed to Pay ₹${extensionQuote.pricing.totalAmount.toFixed(2)}`}
+                      </button>
+                    ) : (
+                      <div className="p-3 rounded-control bg-surface border border-primary/30 space-y-2">
+                        <div className="font-bold text-foreground">
+                          Order {pendingExtension.razorpay_order_id} • Payment Pending Verification
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            disabled={extending}
+                            onClick={handleConfirmExtensionPayment}
+                            className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-control"
+                          >
+                            {extending
+                              ? 'Verifying...'
+                              : `Complete & Verify Payment (₹${pendingExtension.total_amount.toFixed(2)})`}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={extending}
+                            onClick={handleCancelExtensionPayment}
+                            className="px-3 py-2 border border-border rounded-control text-muted-foreground hover:text-foreground font-semibold"
+                          >
+                            Cancel Payment
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                ) : null}
+              </div>
             )}
           </div>
         )}
+
+        {/* Extension & Lifecycle History */}
+        {(extensions.length > 0 || history.length > 0) && (
+          <div className="border-t border-border pt-5 space-y-3 text-xs">
+            <h3 className="font-bold text-foreground uppercase tracking-wider">Booking & Extension History</h3>
+            {extensions.map((ext) => (
+              <div
+                key={ext.id}
+                className="p-2.5 rounded-control bg-surface-muted border border-border/70 flex items-center justify-between"
+              >
+                <div>
+                  <span className="font-bold text-foreground">
+                    +{ext.additional_minutes} min extension ({ext.status.toUpperCase()})
+                  </span>
+                  <div className="text-[11px] text-muted-foreground">
+                    Until{' '}
+                    {new Date(ext.requested_end_time).toLocaleString('en-IN', {
+                      timeZone: 'Asia/Kolkata',
+                      dateStyle: 'short',
+                      timeStyle: 'short',
+                    })}
+                    {ext.rejection_reason ? ` — ${ext.rejection_reason}` : ''}
+                  </div>
+                </div>
+                <span className="font-mono font-bold text-foreground">₹{ext.total_amount.toFixed(2)}</span>
+              </div>
+            ))}
+            {history.slice(0, 6).map((h) => (
+              <div key={h.id} className="text-[11px] text-muted-foreground flex justify-between gap-2">
+                <span>
+                  <strong className="text-foreground">{h.new_checkout_status || h.new_status}</strong> — {h.reason}
+                </span>
+                <span className="shrink-0 font-mono">
+                  {new Date(h.created_at).toLocaleTimeString('en-IN', {
+                    timeZone: 'Asia/Kolkata',
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  })}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* Booking Protection Policy, Cancellation Requests & Refund History */}
+        <div className="border-t border-border pt-6 space-y-4">
+          <div className="bg-surface-muted/70 rounded-card p-4 border border-border space-y-2 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="font-bold text-foreground flex items-center gap-1.5">
+                <ShieldCheck className="w-4 h-4 text-primary" />
+                <span>BOOKING PROTECTION &amp; ACCEPTED CANCELLATION POLICY</span>
+              </div>
+              <span className="font-mono text-[10px] px-2 py-0.5 rounded bg-surface border border-border font-bold">
+                Policy {initialPolicyAcceptance?.policy_version || currentBooking.accepted_policy_version || activePolicy?.policy_version || 'v1.0.0'}
+              </span>
+            </div>
+            <p className="text-muted-foreground leading-relaxed">
+              Your booking is confirmed. Voluntary cancellation is restricted under the accepted cancellation policy. Contact Parkbnb support if you experience an exceptional situation.
+            </p>
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px] text-muted-foreground">
+              <span>
+                Payment Status:{' '}
+                <strong className="uppercase text-foreground">
+                  {(currentBooking.payment_status || 'captured').replace(/_/g, ' ')}
+                </strong>{' '}
+                • Refund Status:{' '}
+                <strong className="uppercase text-foreground">
+                  {(currentBooking.refund_status || 'not_applicable').replace(/_/g, ' ')}
+                </strong>
+              </span>
+              <div className="flex items-center gap-3">
+                <Link href="/cancellation-policy" className="text-primary font-bold hover:underline">
+                  View Policy
+                </Link>
+                <Link href="/account/support" className="text-primary font-bold hover:underline">
+                  Contact Support
+                </Link>
+              </div>
+            </div>
+          </div>
+
+          {cancellationRequests.length > 0 && (
+            <div className="space-y-2 text-xs">
+              <h4 className="font-bold text-foreground uppercase tracking-wider text-[11px]">
+                Cancellation Request Status
+              </h4>
+              {cancellationRequests.map((req) => (
+                <div
+                  key={req.id}
+                  className="p-3.5 rounded-control bg-surface border border-border space-y-1.5"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-bold text-foreground">
+                      {req.request_type.replace(/_/g, ' ').toUpperCase()} — {req.reason}
+                    </span>
+                    <span
+                      className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full ${
+                        req.status === 'approved' || req.status === 'completed'
+                          ? 'bg-emerald-100 text-emerald-800'
+                          : req.status === 'rejected'
+                            ? 'bg-red-100 text-red-800'
+                            : req.status === 'cancelled_by_customer'
+                              ? 'bg-slate-100 text-slate-700'
+                              : 'bg-amber-100 text-amber-800'
+                      }`}
+                    >
+                      {req.status.replace(/_/g, ' ')}
+                    </span>
+                  </div>
+                  {req.description && (
+                    <p className="text-[11px] text-muted-foreground">{req.description}</p>
+                  )}
+                  {req.admin_decision_reason && (
+                    <p className="text-[11px] text-foreground bg-surface-muted p-2 rounded border border-border">
+                      <strong>Admin Decision:</strong> {req.admin_decision_reason}
+                    </p>
+                  )}
+                  <div className="flex items-center justify-between text-[10px] text-muted-foreground pt-1">
+                    <span>Submitted {new Date(req.created_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}</span>
+                    {(req.status === 'submitted' || req.status === 'under_review') &&
+                      req.requester_role === 'customer' && (
+                        <button
+                          type="button"
+                          onClick={() => handleWithdrawCancellationRequest(req.id)}
+                          disabled={cancelling}
+                          className="text-primary font-bold hover:underline"
+                        >
+                          Withdraw Request
+                        </button>
+                      )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {refunds.length > 0 && (
+            <div className="space-y-2 text-xs">
+              <h4 className="font-bold text-foreground uppercase tracking-wider text-[11px]">
+                Refund Status &amp; History
+              </h4>
+              {refunds.map((ref) => (
+                <div
+                  key={ref.id}
+                  className="p-3.5 rounded-control bg-surface border border-border flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                >
+                  <div>
+                    <div className="font-bold text-foreground">
+                      ₹{Number(ref.approved_amount ?? ref.requested_amount).toFixed(2)} ({ref.refund_type.replace(/_/g, ' ')})
+                    </div>
+                    <div className="text-[11px] text-muted-foreground">
+                      {ref.reason}
+                      {ref.provider_refund_id ? ` • Razorpay Ref: ${ref.provider_refund_id}` : ''}
+                    </div>
+                    {ref.failure_reason && (
+                      <div className="text-[11px] text-red-700 mt-0.5">
+                        Gateway Note: {ref.failure_reason}
+                      </div>
+                    )}
+                  </div>
+                  <span
+                    className={`text-[10px] font-bold uppercase px-2.5 py-1 rounded-full w-fit ${
+                      ref.status === 'completed'
+                        ? 'bg-emerald-100 text-emerald-800'
+                        : ref.status === 'failed' || ref.status === 'manual_review'
+                          ? 'bg-red-100 text-red-800'
+                          : 'bg-amber-100 text-amber-800'
+                    }`}
+                  >
+                    {ref.status.replace(/_/g, ' ')}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
 
         {/* Review Form for Bookings */}
         {(currentBooking.status === 'completed' || currentBooking.status === 'confirmed' || reviewSuccess || Boolean(initialReview)) && (
@@ -715,6 +1364,72 @@ export function BookingDetailClient({
           </div>
         )}
       </div>
+
+      {/* Request Cancellation / Exceptional Review Modal */}
+      {showCancelRequestModal && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-surface rounded-card border border-border shadow-2xl max-w-md w-full p-6 space-y-4">
+            <div className="space-y-1 border-b border-border pb-3">
+              <h3 className="text-base font-bold text-foreground">
+                Request Cancellation / Contact Support
+              </h3>
+              <p className="text-xs text-muted-foreground">
+                Voluntary cancellation of confirmed bookings is restricted under ParkBnB policy. Submitting this request notifies Operations for review—your booking is not automatically cancelled or refunded.
+              </p>
+            </div>
+
+            <form onSubmit={handleSubmitCancellationRequest} className="space-y-3 text-xs">
+              <div>
+                <label className="block font-semibold text-foreground mb-1">
+                  Reason for Exceptional Cancellation Request
+                </label>
+                <select
+                  value={cancelReasonOption}
+                  onChange={(e) => setCancelReasonOption(e.target.value)}
+                  className="w-full px-3 py-2 bg-surface-muted border border-border rounded-control text-foreground"
+                >
+                  <option value="Medical or travel emergency">Medical or travel emergency</option>
+                  <option value="Vehicle breakdown before arrival">Vehicle breakdown before arrival</option>
+                  <option value="Parking space inaccessible or occupied">Parking space inaccessible or occupied</option>
+                  <option value="Duplicate booking made in error">Duplicate booking made in error</option>
+                  <option value="Other exceptional situation">Other exceptional situation</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-foreground mb-1">
+                  Optional Explanation &amp; Supporting Details
+                </label>
+                <textarea
+                  rows={3}
+                  value={cancelDescription}
+                  onChange={(e) => setCancelDescription(e.target.value)}
+                  placeholder="Provide details to help ParkBnB Operations evaluate your request..."
+                  className="w-full px-3 py-2 bg-surface-muted border border-border rounded-control text-foreground"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2 border-t border-border">
+                <button
+                  type="button"
+                  onClick={() => setShowCancelRequestModal(false)}
+                  className="px-3 py-2 border border-border rounded-control font-semibold text-muted-foreground hover:text-foreground"
+                >
+                  Keep Booking
+                </button>
+                <button
+                  type="submit"
+                  disabled={cancelling}
+                  className="px-4 py-2 bg-primary hover:bg-primary-hover text-white font-bold rounded-control flex items-center gap-1.5 disabled:opacity-50"
+                >
+                  {cancelling && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  <span>Submit Request for Review</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

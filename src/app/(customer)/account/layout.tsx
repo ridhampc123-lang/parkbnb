@@ -5,7 +5,7 @@ import { UserNavbar } from '@/components/layout/user-navbar';
 import { UserFooter } from '@/components/layout/user-footer';
 import { CustomerBottomNav } from '@/components/layout/customer-bottom-nav';
 import { CustomerContextBar } from '@/components/layout/customer-context-bar';
-import { getLocalStore } from '@/lib/store/marketplace-store';
+import { notificationService } from '@/lib/notifications/notification-service';
 
 export const dynamic = 'force-dynamic';
 
@@ -18,6 +18,9 @@ export default async function CustomerLayout({
   if (!session.isAuthenticated) {
     redirect('/login');
   }
+  if (session.role === 'provider') {
+    redirect('/host');
+  }
 
   const cookieStore = await cookies();
   const initialCityName =
@@ -25,9 +28,10 @@ export default async function CustomerLayout({
     session.profile?.preferred_city ||
     null;
 
-  const store = getLocalStore();
-  const notifications = store.getNotificationsByUser(session.user?.id || '');
-  const unreadAlerts = notifications.filter(n => !n.is_read).length;
+  const inbox = session.user?.id
+    ? await notificationService.getUserNotifications(session.user.id, 30)
+    : { unreadCount: 0 };
+  const unreadAlerts = inbox.unreadCount;
   const firstName = session.profile?.full_name?.split(' ')[0] || 'Driver';
 
   return (

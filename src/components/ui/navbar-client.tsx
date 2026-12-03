@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
+import { usePathname } from 'next/navigation';
 import {
   Car,
   MapPin,
@@ -29,6 +30,7 @@ interface NavbarClientProps {
 }
 
 export function NavbarClient({ session }: NavbarClientProps) {
+  const pathname = usePathname();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const { selectedCity, openModal } = useLocationContext();
 
@@ -36,14 +38,25 @@ export function NavbarClient({ session }: NavbarClientProps) {
     ? `${selectedCity.name}, ${selectedCity.stateName}`
     : 'Select City';
 
+  const navLinkClass = (href: string, emphasize = false) => {
+    const active = pathname === href || (href !== '/' && pathname?.startsWith(href));
+    if (active) {
+      return 'px-3 py-1.5 rounded-control bg-primary-soft text-primary font-bold transition-all duration-200 flex items-center gap-1.5';
+    }
+    if (emphasize) {
+      return 'px-3 py-1.5 rounded-control text-primary hover:bg-primary-soft/60 font-semibold transition-all duration-200 flex items-center gap-1.5';
+    }
+    return 'px-3 py-1.5 rounded-control text-foreground hover:text-primary hover:bg-surface-muted/80 font-medium transition-all duration-200 flex items-center gap-1.5';
+  };
+
   return (
-    <header className="sticky top-0 z-50 bg-white/95 backdrop-blur-md border-b border-border transition-colors">
+    <header className="sticky top-0 z-50 bg-white/90 backdrop-blur-md border-b border-border/90 shadow-[0_1px_10px_rgba(15,23,42,0.03)] transition-all duration-200">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex items-center justify-between h-16 gap-2">
           {/* Logo + Active City Selector */}
           <div className="flex items-center gap-2.5 min-w-0">
-            <Link href="/" className="flex items-center gap-2 font-bold text-xl text-primary tracking-tight shrink-0">
-              <div className="bg-primary text-white p-2 rounded-control flex items-center justify-center shadow-xs">
+            <Link href="/" className="group flex items-center gap-2 font-bold text-xl text-primary tracking-tight shrink-0">
+              <div className="bg-primary group-hover:bg-primary-hover text-white p-2 rounded-control flex items-center justify-center shadow-xs transition-transform duration-200 group-hover:scale-105">
                 <Car className="w-5 h-5" />
               </div>
               <span className="font-extrabold text-foreground">
@@ -54,7 +67,7 @@ export function NavbarClient({ session }: NavbarClientProps) {
             <button
               type="button"
               onClick={() => openModal()}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-surface-muted hover:bg-primary-soft border border-border hover:border-primary/40 text-xs font-bold text-foreground hover:text-primary transition-colors truncate max-w-[175px] sm:max-w-[230px]"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-surface-muted hover:bg-primary-soft border border-border hover:border-primary/40 text-xs font-bold text-foreground hover:text-primary transition-all duration-200 active:scale-[0.98] truncate max-w-[175px] sm:max-w-[230px]"
               title="Change active parking city"
             >
               <MapPin className="w-3.5 h-3.5 text-primary shrink-0" />
@@ -64,19 +77,19 @@ export function NavbarClient({ session }: NavbarClientProps) {
           </div>
 
           {/* Center Public Navigation */}
-          <nav className="hidden md:flex items-center space-x-6 text-sm font-medium text-foreground">
-            <Link href="/search" className="hover:text-primary transition-colors flex items-center gap-1.5 font-semibold">
+          <nav className="hidden md:flex items-center space-x-1 lg:space-x-2 text-sm">
+            <Link href="/search" className={navLinkClass('/search', true)}>
               <MapPin className="w-4 h-4 text-primary" />
               <span>Find Parking</span>
             </Link>
-            <Link href="/how-it-works" className="hover:text-primary transition-colors">
+            <Link href="/how-it-works" className={navLinkClass('/how-it-works')}>
               How It Works
             </Link>
-            <Link href="/list-your-space" className="hover:text-primary transition-colors flex items-center gap-1.5 text-primary font-semibold">
+            <Link href="/list-your-space" className={navLinkClass('/list-your-space', true)}>
               <PlusCircle className="w-4 h-4" />
               <span>List Your Space</span>
             </Link>
-            <Link href="/safety-and-trust" className="hover:text-primary transition-colors">
+            <Link href="/safety-and-trust" className={navLinkClass('/safety-and-trust')}>
               Safety & Trust
             </Link>
           </nav>
@@ -212,7 +225,7 @@ export function NavbarClient({ session }: NavbarClientProps) {
                     className="flex items-center gap-2 px-3 py-2 text-xs font-bold text-accent bg-amber-50 rounded-control"
                   >
                     <LayoutDashboard className="w-4 h-4" />
-                    <span>Host Operations Portal</span>
+                    <span>Host Portal</span>
                   </Link>
                 )}
                 <Link

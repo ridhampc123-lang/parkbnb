@@ -15,11 +15,12 @@ import {
   ChevronRight,
   Filter,
 } from 'lucide-react';
-import { Booking, SupportTicket } from '@/types/database';
+import { Booking, NotificationEvent, SupportTicket } from '@/types/database';
 
 interface NotificationsClientProps {
   bookings: Booking[];
   tickets: SupportTicket[];
+  notificationEvents?: NotificationEvent[];
 }
 
 interface NotificationItem {
@@ -33,11 +34,33 @@ interface NotificationItem {
   isImportant?: boolean;
 }
 
-export function NotificationsClient({ bookings, tickets }: NotificationsClientProps) {
+export function NotificationsClient({
+  bookings,
+  tickets,
+  notificationEvents = [],
+}: NotificationsClientProps) {
   const [filter, setFilter] = useState<'all' | 'booking' | 'gate' | 'payment'>('all');
 
-  // Synthesize dynamic notifications from authoritative booking & ticket state
+  // Synthesize dynamic notifications from authoritative booking, ticket, and overstay event state
   const notifications: NotificationItem[] = [];
+
+  notificationEvents.forEach((evt) => {
+    const evtCat = evt.event_type.includes('PAYMENT')
+      ? 'payment'
+      : evt.event_type.includes('CHECKOUT') || evt.event_type.includes('OVERSTAY') || evt.event_type.includes('GRACE')
+        ? 'gate'
+        : 'booking';
+    notifications.push({
+      id: `evt-${evt.id}`,
+      category: evtCat,
+      title: evt.title,
+      message: evt.message,
+      timestamp: evt.created_at,
+      linkText: evt.booking_id ? 'Respond / Extend Now' : 'View Details',
+      linkHref: evt.link || (evt.booking_id ? `/account/bookings/${evt.booking_id}` : '/account/bookings'),
+      isImportant: evt.event_type.includes('OVERDUE') || evt.event_type.includes('REMINDER') || evt.event_type.includes('OVERSTAY'),
+    });
+  });
 
   bookings.forEach((b) => {
     // 1. Upcoming or Confirmed Booking Notice

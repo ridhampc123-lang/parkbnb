@@ -21,7 +21,10 @@ import {
   X,
   Database,
   Search,
-  MapPin
+  MapPin,
+  Video,
+  Bell,
+  RotateCcw
 } from 'lucide-react';
 import { logoutAction } from '@/server/actions/auth-actions';
 
@@ -69,6 +72,7 @@ export function AdminSidebar({
   ];
 
   const operationsNav = [
+    { href: '/admin/cancellations', label: 'Cancellation & Refunds', icon: RotateCcw },
     { href: '/admin/payments', label: 'Financial Ledger & Escrow', icon: DollarSign },
     {
       href: '/admin/disputes',
@@ -78,6 +82,8 @@ export function AdminSidebar({
       badgeColor: 'bg-rose-500/20 text-rose-300 border-rose-500/30'
     },
     { href: '/admin/settings', label: 'Platform Settings', icon: Sliders },
+    { href: '/admin/guides', label: 'How It Works Guides', icon: Video },
+    { href: '/admin/notifications', label: 'System Alerts & Push', icon: Bell },
     { href: '/admin/audit-logs', label: 'Security Audit Trail', icon: History },
   ];
 

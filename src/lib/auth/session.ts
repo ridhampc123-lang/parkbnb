@@ -17,6 +17,23 @@ export interface UserSession {
   isAuthenticated: boolean;
 }
 
+export function getPortalHomePath(role?: string | null): '/admin' | '/host' | '/account' {
+  if (
+    role === 'admin' ||
+    role === 'super_admin' ||
+    role === 'operations_manager' ||
+    role === 'finance_manager' ||
+    role === 'support_agent' ||
+    role === 'verification_manager'
+  ) {
+    return '/admin';
+  }
+  if (role === 'provider') {
+    return '/host';
+  }
+  return '/account';
+}
+
 export async function getServerSession(): Promise<UserSession> {
   let cookieStore;
   try {

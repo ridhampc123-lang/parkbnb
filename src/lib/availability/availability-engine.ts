@@ -5,12 +5,17 @@ import {
   Booking,
   BookingHold,
   VehicleType,
+  OwnerOverstayPolicy,
 } from '@/types/database';
 import {
   DEFAULT_PARKING_TIMEZONE,
   parseTimeToMinutes,
   splitIntervalIntoLocalDays,
 } from './timezone';
+import {
+  DEFAULT_OVERSTAY_POLICY,
+  doesBookingProtectPostEndOccupancy,
+} from '@/lib/overstay/overstay-engine';
 
 export type AvailabilityRejectionReason =
   | 'INVALID_TIME_RANGE'
@@ -25,7 +30,9 @@ export type AvailabilityRejectionReason =
   | 'OUTSIDE_WEEKLY_SCHEDULE'
   | 'BLOCKED_BY_OWNER'
   | 'BOOKED_CONFLICT'
-  | 'ACTIVE_HOLD_CONFLICT';
+  | 'ACTIVE_HOLD_CONFLICT'
+  | 'OVERSTAY_OCCUPIED'
+  | 'UNCONFIRMED_DEPARTURE';
 
 export interface AvailabilityEvaluationResult {
   available: boolean;
@@ -42,6 +49,8 @@ export interface AvailabilityEvaluationInput {
   startTime: string;
   endTime: string;
   excludingCustomerId?: string;
+  excludingBookingId?: string;
+  isExtensionWindow?: boolean;
   vehicleType?: VehicleType;
   rules?: WeeklyScheduleRule[];
   blocks?: AvailabilityBlock[];
@@ -49,6 +58,7 @@ export interface AvailabilityEvaluationInput {
   holds?: BookingHold[];
   emergencyMaintenanceMode?: boolean;
   ownerVerified?: boolean;
+  ownerPolicy?: OwnerOverstayPolicy;
   enforceLeadTime?: boolean;
 }
 
@@ -103,6 +113,8 @@ export function evaluateSpaceAvailability(
     startTime,
     endTime,
     excludingCustomerId,
+    excludingBookingId,
+    isExtensionWindow = false,
     vehicleType,
     rules = [],
     blocks = [],
@@ -110,6 +122,7 @@ export function evaluateSpaceAvailability(
     holds = [],
     emergencyMaintenanceMode = false,
     ownerVerified = true,
+    ownerPolicy = DEFAULT_OVERSTAY_POLICY,
     enforceLeadTime = false,
   } = input;
 
@@ -187,9 +200,9 @@ export function evaluateSpaceAvailability(
     }
   }
 
-  // 6. Duration & lead-time rules
+  // 6. Duration & lead-time rules (extensions bypass min_duration_hours for 15m/30m/45m increments)
   const durationHours = (reqEndMs - reqStartMs) / (1000 * 60 * 60);
-  if (space.min_duration_hours && durationHours + 0.001 < space.min_duration_hours) {
+  if (!isExtensionWindow && space.min_duration_hours && durationHours + 0.001 < space.min_duration_hours) {
     return {
       available: false,
       reasonCode: 'DURATION_OUT_OF_RANGE',
@@ -205,7 +218,7 @@ export function evaluateSpaceAvailability(
       timezone,
     };
   }
-  if (enforceLeadTime && space.min_lead_time_minutes && space.min_lead_time_minutes > 0) {
+  if (!isExtensionWindow && enforceLeadTime && space.min_lead_time_minutes && space.min_lead_time_minutes > 0) {
     const earliestAllowed = Date.now() + space.min_lead_time_minutes * 60 * 1000;
     if (reqStartMs < earliestAllowed) {
       return {
@@ -260,9 +273,28 @@ export function evaluateSpaceAvailability(
     }
   }
 
-  // 9. Confirmed & Active Bookings
+  // 9. Confirmed, Active, Overdue & Unconfirmed-Occupancy Bookings
   const now = Date.now();
   for (const booking of bookings) {
+    if (excludingBookingId && booking.id === excludingBookingId) {
+      continue;
+    }
+
+    const bStart = new Date(booking.start_time).getTime();
+    const bEnd = new Date(booking.end_time).getTime();
+
+    // Check unconfirmed physical occupancy or confirmed overstay protecting post-end intervals
+    const postEnd = doesBookingProtectPostEndOccupancy(booking, ownerPolicy, now);
+    if (postEnd.protected && !isNaN(bStart) && reqEndMs > bStart) {
+      return {
+        available: false,
+        reasonCode: postEnd.reasonCode || 'UNCONFIRMED_DEPARTURE',
+        customerMessage:
+          postEnd.message || 'This parking space is currently awaiting departure verification.',
+        timezone,
+      };
+    }
+
     const isConfirmedOrActive = booking.status === 'confirmed' || booking.status === 'active';
     const isHoldPendingActive =
       booking.status === 'hold_pending' &&
@@ -273,8 +305,6 @@ export function evaluateSpaceAvailability(
       continue;
     }
 
-    const bStart = new Date(booking.start_time).getTime();
-    const bEnd = new Date(booking.end_time).getTime();
     if (reqStartMs < bEnd && reqEndMs > bStart) {
       return {
         available: false,

@@ -6,8 +6,16 @@ import { getServerSession } from '@/lib/auth/session';
 import { repository } from '@/lib/db/supabase-repository';
 import { locationRepo } from '@/lib/location/location-repository';
 import { availabilityRepo } from '@/lib/availability/availability-repository';
+import { overstayRepo } from '@/lib/overstay/overstay-repository';
+import { notificationService } from '@/lib/notifications/notification-service';
 import { getLocalStore } from '@/lib/store/marketplace-store';
+import { generateCustomerPublicId, generateOwnerPublicId } from '@/lib/privacy/customer-privacy';
 import { Booking, CustomerVehicle, VehicleType } from '@/types/database';
+import { cancellationRepo } from '@/lib/cancellation/cancellation-repository';
+import {
+  getRazorpayServerCredentials,
+  verifyRazorpayPaymentSignature,
+} from '@/lib/cancellation/razorpay-gateway';
 
 export async function initiateBookingHoldAction(params: {
   spaceId: string;
@@ -118,18 +126,60 @@ export async function initiateBookingHoldAction(params: {
     '-' +
     Math.random().toString(36).substring(2, 6).toUpperCase();
 
+  const [providerProfile, customerProfile] = await Promise.all([
+    repository.getProviderProfile(space.provider_id),
+    repository.getProfileById(session.user.id),
+  ]);
+
+  if (
+    providerProfile?.verification_status === 'suspended' ||
+    providerProfile?.booking_restriction_status === 'suspended' ||
+    providerProfile?.booking_restriction_status === 'restricted'
+  ) {
+    await repository.releaseHold(spaceId, session.user.id);
+    return {
+      error: 'This parking space is temporarily restricted from accepting new reservations.',
+    };
+  }
+
+  const ownerPublicId =
+    space.owner_public_id ||
+    providerProfile?.owner_public_id ||
+    generateOwnerPublicId();
+
+  const customerPublicId =
+    session.profile?.customer_public_id ||
+    customerProfile?.customer_public_id ||
+    generateCustomerPublicId();
+
+  const spacePublicId = space.space_public_id || space.id;
+
   const booking: Booking = {
     id: bookingId,
     booking_reference: bookingRef,
     booking_customer_reference: 'PBN-REF-' + Math.random().toString(36).substring(2, 10).toUpperCase(),
     customer_display_name: session.profile?.full_name ? session.profile.full_name.split(' ')[0] + ' ' + (session.profile.full_name.split(' ')[1]?.[0] || '') + '.' : 'Verified Guest',
+    customer_public_id: customerPublicId,
+    owner_public_id: ownerPublicId,
+    space_public_id: spacePublicId,
     space_id: spaceId,
     customer_id: session.user.id,
     provider_id: space.provider_id,
     vehicle_id: resolvedVehicle.id,
     start_time: startTime,
     end_time: endTime,
+    scheduled_start_at: startTime,
+    scheduled_end_at: endTime,
     status: 'hold_pending',
+    booking_state: 'pending_payment',
+    payment_status: 'pending',
+    cancellation_status: null,
+    refund_status: 'not_applicable',
+    captured_amount: 0,
+    refunded_amount: 0,
+    checkout_status: 'PENDING',
+    occupancy_status: 'reserved',
+    customer_response_status: 'none',
     total_hours: pricing.totalHours,
     base_amount: pricing.baseAmount,
     platform_fee: pricing.platformFee,
@@ -166,10 +216,15 @@ export async function confirmBookingPaymentAction(params: {
   paymentId: string;
   orderId?: string;
   signature?: string;
+  method?: string;
 }) {
   const session = await getServerSession();
   if (!session.isAuthenticated || !session.user) {
     return { error: 'Unauthorized.' };
+  }
+
+  if (!params.paymentId || !params.paymentId.trim()) {
+    return { error: 'Missing verified payment reference.' };
   }
 
   const booking = await repository.getBookingById(params.bookingId);
@@ -181,7 +236,84 @@ export async function confirmBookingPaymentAction(params: {
     return { error: 'Access forbidden.' };
   }
 
-  // Idempotency: If already confirmed, return safely
+  // Server-side mandatory cancellation policy acceptance check
+  const policyAcceptance = await cancellationRepo.getPolicyAcceptanceForBooking(
+    booking.id,
+    booking.customer_id
+  );
+  if (!policyAcceptance || !policyAcceptance.accepted) {
+    return {
+      error:
+        'Cancellation policy acceptance is required on the server before payment confirmation. Please confirm the pre-booking warning and policy checkbox.',
+      code: 'POLICY_ACCEPTANCE_REQUIRED',
+    };
+  }
+
+  // Verify Razorpay signature when gateway secret is configured (or when signature is provided)
+  const creds = getRazorpayServerCredentials();
+  if (creds.keySecret) {
+    if (!params.orderId || !params.signature) {
+      return { error: 'Missing Razorpay order ID or payment signature.' };
+    }
+    const sigCheck = verifyRazorpayPaymentSignature({
+      orderId: params.orderId,
+      paymentId: params.paymentId,
+      signature: params.signature,
+      secretOverride: creds.keySecret,
+    });
+    if (!sigCheck.valid) {
+      await repository.updateBookingStatus(booking.id, 'payment_failed', sigCheck.reason || 'Invalid payment signature');
+      return { error: sigCheck.reason || 'Invalid payment signature. Payment verification failed.' };
+    }
+  } else if (params.signature && params.orderId && process.env.RAZORPAY_KEY_SECRET) {
+    const sigCheck = verifyRazorpayPaymentSignature({
+      orderId: params.orderId,
+      paymentId: params.paymentId,
+      signature: params.signature,
+    });
+    if (!sigCheck.valid) {
+      return { error: 'Invalid payment signature. Payment verification failed.' };
+    }
+  }
+
+  // Record payment transaction & check for duplicate capture
+  const txRes = await cancellationRepo.recordCapturedPaymentTransaction({
+    bookingId: booking.id,
+    razorpayOrderId: params.orderId || `order_${booking.id.slice(0, 8)}`,
+    razorpayPaymentId: params.paymentId,
+    razorpaySignature: params.signature || 'verified_server_session',
+    amount: booking.total_amount,
+    method: params.method || 'razorpay',
+  });
+
+  // Duplicate payment protection: if booking already confirmed with another payment ID, queue duplicate refund safely
+  if (booking.status === 'confirmed' && txRes.isDuplicatePaymentForBooking) {
+    await repository.recordAuditLog({
+      operator_email: session.user.email || 'system',
+      action: 'DUPLICATE_PAYMENT_DETECTED',
+      category: 'financial',
+      target_id: booking.id,
+      target_name: booking.booking_reference,
+      details: `Duplicate payment ${params.paymentId} detected for already confirmed booking ${booking.booking_reference}. Queued duplicate refund reconciliation.`,
+    });
+    await cancellationRepo.initiateProviderRefund({
+      booking,
+      amountInr: txRes.transaction.amount,
+      refundType: 'duplicate_payment',
+      reason: `Duplicate payment capture detected (${params.paymentId})`,
+      adminId: booking.customer_id,
+      adminEmail: 'system-duplicate-guard@parkbnb.in',
+      idempotencyKey: `dup_pay:${booking.id}:${params.paymentId}`,
+      paymentTransaction: txRes.transaction,
+    });
+    return {
+      success: true,
+      duplicatePaymentHandled: true,
+      booking,
+    };
+  }
+
+  // Idempotency: If already confirmed with same payment, return safely
   if (booking.status === 'confirmed') {
     return { success: true, booking };
   }
@@ -200,23 +332,31 @@ export async function confirmBookingPaymentAction(params: {
     };
   }
 
-  // Verify Razorpay signature if secret and signature are provided
-  const rzpSecret = process.env.RAZORPAY_KEY_SECRET;
-  if (rzpSecret && params.orderId && params.signature) {
-    const text = `${params.orderId}|${params.paymentId}`;
-    const expectedSig = crypto
-      .createHmac('sha256', rzpSecret)
-      .update(text)
-      .digest('hex');
-
-    if (expectedSig !== params.signature) {
-      return { error: 'Invalid payment signature. Payment verification failed.' };
-    }
-  }
-
   // Update status atomically to confirmed (enforces DB GiST exclusion constraint)
   try {
-    await repository.updateBookingStatus(booking.id, 'confirmed');
+    await overstayRepo.updateBookingOverstayState(
+      booking.id,
+      {
+        status: 'confirmed',
+        booking_state: 'confirmed',
+        payment_status: 'captured',
+        refund_status: 'not_applicable',
+        captured_amount: booking.total_amount,
+        accepted_policy_id: policyAcceptance.policy_id,
+        accepted_policy_version: policyAcceptance.policy_version,
+        policy_accepted_at: policyAcceptance.accepted_at,
+        checkout_status: 'CONFIRMED',
+        occupancy_status: 'reserved',
+        scheduled_start_at: booking.scheduled_start_at || booking.start_time,
+        scheduled_end_at: booking.scheduled_end_at || booking.end_time,
+      },
+      {
+        previousBooking: booking,
+        actorId: session.user.id,
+        actorRole: 'customer',
+        reason: `Booking confirmed via payment ${params.paymentId} (Policy ${policyAcceptance.policy_version})`,
+      }
+    );
   } catch (err: any) {
     if (err?.message === 'BOOKING_CONFLICT_DETECTED') {
       await repository.updateBookingStatus(booking.id, 'payment_failed', 'Database booking overlap detected');
@@ -277,10 +417,46 @@ export async function confirmBookingPaymentAction(params: {
 
   revalidatePath('/account/bookings');
   revalidatePath(`/account/bookings/${booking.id}`);
+  revalidatePath('/account/notifications');
   revalidatePath('/host/bookings');
+  revalidatePath('/host/notifications');
   revalidatePath('/admin/bookings');
 
-  const confirmedBooking = await repository.getBookingById(booking.id);
+  const confirmedBooking = (await repository.getBookingById(booking.id)) || {
+    ...booking,
+    status: 'confirmed' as const,
+    checkout_status: 'CONFIRMED' as const,
+  };
+
+  // Notify customer & owner (In-App Realtime + Firebase FCM Push) and schedule checkout lifecycle jobs
+  const policy = await overstayRepo.getOwnerOverstayPolicy(confirmedBooking.provider_id);
+  await notificationService.scheduleCheckoutJobsForBooking(
+    confirmedBooking,
+    policy.overstay_grace_minutes
+  );
+
+  await notificationService.sendNotification({
+    userId: confirmedBooking.customer_id,
+    recipientRole: 'customer',
+    eventType: 'BOOKING_CONFIRMED',
+    title: 'Booking Confirmed & Gate Pass Ready',
+    message: `Your parking reservation ${confirmedBooking.booking_reference} is confirmed. Open your digital pass for bay access instructions.`,
+    bookingId: confirmedBooking.id,
+    link: `/account/bookings/${confirmedBooking.id}`,
+    idempotencyKey: `cust_booking_confirmed:${confirmedBooking.id}`,
+  });
+
+  await notificationService.sendNotification({
+    userId: confirmedBooking.provider_id,
+    recipientRole: 'provider',
+    eventType: 'NEW_BOOKING',
+    title: `New Confirmed Booking (${confirmedBooking.booking_reference})`,
+    message: `A new verified booking (${confirmedBooking.booking_customer_reference || confirmedBooking.booking_reference}) has been confirmed for your parking slot.`,
+    bookingId: confirmedBooking.id,
+    link: '/host/bookings',
+    idempotencyKey: `owner_new_booking:${confirmedBooking.id}`,
+  });
+
   return { success: true, booking: confirmedBooking };
 }
 
@@ -295,45 +471,60 @@ export async function cancelBookingAction(bookingId: string, reason: string) {
     return { error: 'Booking not found.' };
   }
 
-  if (booking.customer_id !== session.user.id && booking.provider_id !== session.user.id && session.role !== 'admin') {
+  const isStaffAdmin = ['admin', 'super_admin', 'operations_manager', 'finance_manager'].includes(session.role);
+  if (booking.customer_id !== session.user.id && booking.provider_id !== session.user.id && !isStaffAdmin) {
     return { error: 'Permission denied.' };
   }
 
-  const newStatus =
-    session.role === 'admin'
-      ? 'cancelled_by_admin'
-      : session.user.id === booking.customer_id
-        ? 'cancelled_by_customer'
-        : 'cancelled_by_provider';
+  // Customers and Owners cannot directly cancel confirmed bookings or auto-issue refunds.
+  // They must go through the Cancellation Request & Admin Review workflow.
+  if (!isStaffAdmin) {
+    const isOwner = booking.provider_id === session.user.id;
+    const reqRes = await cancellationRepo.submitCancellationRequest({
+      bookingId: booking.id,
+      actorUserId: session.user.id,
+      requesterRole: isOwner ? 'provider' : 'customer',
+      requestType: isOwner ? 'owner_unavailable' : 'customer_request',
+      reason: reason || (isOwner ? 'Owner reported parking unavailable' : 'Customer requested exceptional cancellation'),
+    });
 
-  await repository.updateBookingStatus(bookingId, newStatus, reason);
+    if (!reqRes.success) {
+      return { error: reqRes.error || 'Could not submit cancellation request.' };
+    }
 
-  // Record refund in financial ledger
-  await repository.recordLedgerEntry({
-    booking_id: booking.id,
-    entry_type: 'REFUND_CUSTOMER',
-    debit_account: 'PLATFORM_UNEARNED',
-    credit_account: 'GATEWAY_ESCROW',
-    amount: booking.total_amount,
-    currency: 'INR',
-    description: `Refund processed for cancelled booking ${booking.booking_reference}: ${reason}`,
-    reference_id: booking.id,
+    revalidatePath('/account/bookings');
+    revalidatePath(`/account/bookings/${booking.id}`);
+    revalidatePath('/host/bookings');
+    revalidatePath('/admin/cancellations');
+
+    return {
+      success: true,
+      requestSubmitted: true,
+      request: reqRes.request,
+      message:
+        'Confirmed bookings cannot be self-cancelled. Your cancellation request has been submitted for admin review.',
+    };
+  }
+
+  // Authorized Admin execution path
+  const adminRes = await cancellationRepo.approveCancellationAndRefund({
+    bookingId: booking.id,
+    adminId: session.user.id,
+    adminEmail: session.profile?.email || 'admin@parkbnb.in',
+    decisionReason: reason || 'Administrative cancellation approved',
+    refundMode: 'full',
   });
 
-  await repository.recordAuditLog({
-    operator_email: session.user.email || 'system',
-    action: 'BOOKING_CANCELLED',
-    category: 'booking',
-    target_id: booking.id,
-    target_name: booking.booking_reference,
-    details: `Booking cancelled by ${session.role}. Reason: ${reason}. Refund queued: ₹${booking.total_amount}`,
-  });
+  if (!adminRes.success) {
+    return { error: adminRes.error || 'Failed to cancel booking.' };
+  }
 
   revalidatePath('/account/bookings');
   revalidatePath('/host/bookings');
   revalidatePath('/admin/bookings');
+  revalidatePath('/admin/cancellations');
 
-  return { success: true };
+  return { success: true, request: adminRes.request, refund: adminRes.refund };
 }
 
 export async function extendBookingAction(params: {
@@ -345,27 +536,23 @@ export async function extendBookingAction(params: {
     return { error: 'Please sign in to extend your booking.' };
   }
 
-  const store = getLocalStore();
-  const updatedBooking = store.extendBooking(params.bookingId, params.additionalHours);
-  if (!updatedBooking) {
-    return { error: 'Booking not found or could not be extended.' };
-  }
-
-  await repository.recordAuditLog({
-    operator_email: session.user.email || 'customer',
-    action: 'BOOKING_EXTENDED',
-    category: 'booking',
-    target_id: updatedBooking.id,
-    target_name: updatedBooking.booking_reference,
-    details: `Driver extended reservation by ${params.additionalHours} hours.`,
+  const additionalMinutes = Math.round((params.additionalHours || 0) * 60);
+  const eligibility = await overstayRepo.evaluateExtensionEligibility({
+    bookingId: params.bookingId,
+    customerId: session.user.id,
+    additionalMinutes,
   });
 
-  revalidatePath('/account/bookings');
-  revalidatePath(`/account/bookings/${updatedBooking.id}`);
-  revalidatePath('/host/bookings');
-  revalidatePath('/admin/bookings');
+  if (!eligibility.eligible) {
+    return { error: eligibility.reason || 'Requested extension is unavailable.' };
+  }
 
-  return { success: true, booking: updatedBooking };
+  return {
+    error: 'Direct unpaid extension is disabled. Please confirm payment to extend your reservation.',
+    requiresPayment: true,
+    pricing: eligibility.pricing,
+    requestedEndTime: eligibility.requestedEndTime,
+  };
 }
 
 export async function customerCheckInAction(bookingId: string) {
@@ -375,11 +562,31 @@ export async function customerCheckInAction(bookingId: string) {
   }
 
   const store = getLocalStore();
+  const prevBooking = await repository.getBookingById(bookingId);
   const result = store.customerCheckInBooking(bookingId, session.user.id);
 
   if (!result.success) {
     return { error: result.error || 'Failed to check in.' };
   }
+
+  await overstayRepo.updateBookingOverstayState(
+    bookingId,
+    {
+      status: 'active',
+      checkout_status: 'CHECKED_IN',
+      occupancy_status: 'occupied',
+      gate_status: 'checked_in',
+      check_in_at: new Date().toISOString(),
+    },
+    prevBooking
+      ? {
+          previousBooking: prevBooking,
+          actorId: session.user.id,
+          actorRole: 'customer',
+          reason: 'Customer checked in to parking space',
+        }
+      : undefined
+  );
 
   await repository.recordAuditLog({
     operator_email: session.user.email || 'customer',
@@ -395,29 +602,24 @@ export async function customerCheckInAction(bookingId: string) {
   revalidatePath('/admin/bookings');
   revalidatePath('/search');
 
-  return { success: true, booking: result.booking };
+  return { success: true, booking: (await repository.getBookingById(bookingId)) || result.booking };
 }
 
 export async function customerCheckOutAction(bookingId: string) {
   const session = await getServerSession();
   if (!session.isAuthenticated || !session.user) {
-    return { error: 'Please sign in to check out and release your parking spot.' };
+    return { error: 'Please sign in to declare departure.' };
   }
 
-  const store = getLocalStore();
-  const result = store.customerCheckOutBooking(bookingId, session.user.id);
-
-  if (!result.success) {
-    return { error: result.error || 'Failed to check out.' };
-  }
-
-  await repository.recordAuditLog({
-    operator_email: session.user.email || 'customer',
-    action: 'GATE_CHECK_OUT',
-    category: 'booking',
-    target_id: bookingId,
-    details: `Customer released spot. Overstay minutes: ${result.overstayMinutes || 0}`,
+  const res = await overstayRepo.submitCustomerCheckoutResponse({
+    bookingId,
+    customerId: session.user.id,
+    response: 'left',
   });
+
+  if (!res.success) {
+    return { error: res.error || 'Failed to submit departure declaration.' };
+  }
 
   revalidatePath('/account/bookings');
   revalidatePath(`/account/bookings/${bookingId}`);
@@ -427,9 +629,9 @@ export async function customerCheckOutAction(bookingId: string) {
 
   return {
     success: true,
-    booking: result.booking,
-    overstayMinutes: result.overstayMinutes,
-    overstayAmount: result.overstayAmount,
+    booking: res.booking,
+    overstayMinutes: res.booking?.overstay_minutes || 0,
+    overstayAmount: res.booking?.overstay_amount || 0,
   };
 }
 

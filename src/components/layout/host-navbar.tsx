@@ -18,9 +18,11 @@ import {
   X,
   Sparkles,
   Settings,
-  LifeBuoy
+  LifeBuoy,
+  Bell
 } from 'lucide-react';
 import { logoutAction } from '@/server/actions/auth-actions';
+import { NotificationBell } from '@/components/notifications/notification-bell';
 
 interface HostNavbarProps {
   user: {
@@ -43,6 +45,7 @@ export function HostNavbar({ user }: HostNavbarProps) {
     { href: '/host/bookings', label: 'Manifest', icon: Car },
     { href: '/host/earnings', label: 'Earnings', icon: DollarSign },
     { href: '/host/reviews', label: 'Reviews', icon: Sparkles },
+    { href: '/host/notifications', label: 'Alerts', icon: Bell },
     { href: '/host/settings', label: 'Settings', icon: Settings },
     { href: '/host/support', label: 'Support', icon: LifeBuoy },
   ];
@@ -53,7 +56,7 @@ export function HostNavbar({ user }: HostNavbarProps) {
     <header className="sticky top-0 z-50 bg-white/95 backdrop-blur-md border-b border-border shadow-xs transition-colors">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex items-center justify-between h-16">
-          {/* Brand Logo & Host Portal Badge */}
+          {/* Brand Logo */}
           <div className="flex items-center gap-3">
             <Link href="/host" className="flex items-center gap-2 font-bold text-lg text-primary tracking-tight">
               <div className="bg-primary text-white p-1.5 rounded-control flex items-center justify-center shadow-xs">
@@ -63,10 +66,6 @@ export function HostNavbar({ user }: HostNavbarProps) {
                 Park<span className="text-accent">BnB</span>
               </span>
             </Link>
-            <span className="hidden sm:inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-amber-50 text-amber-800 border border-amber-200">
-              <Sparkles className="w-3 h-3 text-accent" />
-              Host Operations
-            </span>
           </div>
 
           {/* Center Navigation Links (Desktop) */}
@@ -101,6 +100,10 @@ export function HostNavbar({ user }: HostNavbarProps) {
               <PlusCircle className="w-3.5 h-3.5" />
               <span>List Space</span>
             </Link>
+
+            {user.id && (
+              <NotificationBell userId={user.id} centerHref="/host/notifications" />
+            )}
 
             {/* Switch to Driver View CTA */}
             <Link
@@ -137,7 +140,7 @@ export function HostNavbar({ user }: HostNavbarProps) {
               </div>
               <div className="text-left text-xs leading-tight hidden xl:block">
                 <div className="font-bold text-foreground truncate max-w-[100px]">{user.fullName}</div>
-                <div className="text-[10px] text-muted-foreground truncate max-w-[100px]">Host Operations</div>
+                <div className="text-[10px] text-muted-foreground truncate max-w-[100px]">Parking Host</div>
               </div>
             </Link>
 
@@ -155,6 +158,9 @@ export function HostNavbar({ user }: HostNavbarProps) {
 
           {/* Mobile Menu Button */}
           <div className="flex items-center gap-2 lg:hidden">
+            {user.id && (
+              <NotificationBell userId={user.id} centerHref="/host/notifications" />
+            )}
             <Link
               href="/host/spaces/new"
               className="p-1.5 rounded-control bg-primary text-white text-xs"

@@ -6,6 +6,7 @@ import { getLocalStore } from '@/lib/store/marketplace-store';
 import { repository } from '@/lib/db/supabase-repository';
 import { locationRepo } from '@/lib/location/location-repository';
 import { availabilityRepo } from '@/lib/availability/availability-repository';
+import { overstayRepo } from '@/lib/overstay/overstay-repository';
 
 /**
  * Host Gate Check-In: Confirms arrival of driver's vehicle at the gate, marks booking active
@@ -23,7 +24,24 @@ export async function hostCheckInAction(bookingId: string) {
     return { error: result.error || 'Failed to check in driver.' };
   }
 
-  await repository.updateBookingStatus(bookingId, 'active');
+  await overstayRepo.updateBookingOverstayState(
+    bookingId,
+    {
+      status: 'active',
+      checkout_status: 'CHECKED_IN',
+      occupancy_status: 'occupied',
+      gate_status: 'checked_in',
+      check_in_at: new Date().toISOString(),
+    },
+    result.booking
+      ? {
+          previousBooking: result.booking,
+          actorId: session.user.id,
+          actorRole: 'provider',
+          reason: 'Host granted gate entry clearance',
+        }
+      : undefined
+  );
 
   revalidatePath('/host/bookings');
   revalidatePath('/host');
@@ -34,7 +52,7 @@ export async function hostCheckInAction(bookingId: string) {
 }
 
 /**
- * Host Gate Check-Out: Confirms departure of vehicle from the gate, marks booking completed, frees slot
+ * Host Gate Check-Out: Remotely confirms vehicle departed, marks space vacant, frees slot
  */
 export async function hostCheckOutAction(bookingId: string) {
   const session = await getServerSession();
@@ -42,14 +60,18 @@ export async function hostCheckOutAction(bookingId: string) {
     return { error: 'Authentication required.' };
   }
 
-  const store = getLocalStore();
-  const result = store.hostCheckOutBooking(bookingId, session.user.id);
+  const res = await overstayRepo.confirmOccupancyRemotely({
+    bookingId,
+    actorId: session.user.id,
+    actorRole: session.role,
+    action: 'vehicle_left',
+    notes: 'Host confirmed vehicle has departed',
+    signalSource: 'owner_remote',
+  });
 
-  if (!result.success) {
-    return { error: result.error || 'Failed to check out driver.' };
+  if (!res.success) {
+    return { error: res.error || 'Failed to confirm vehicle departure.' };
   }
-
-  await repository.updateBookingStatus(bookingId, 'completed');
 
   revalidatePath('/host/bookings');
   revalidatePath('/host/spaces');
@@ -57,12 +79,13 @@ export async function hostCheckOutAction(bookingId: string) {
   revalidatePath('/host');
   revalidatePath('/admin/bookings');
   revalidatePath(`/account/bookings/${bookingId}`);
+  revalidatePath('/search');
 
-  return { success: true, booking: result.booking };
+  return { success: true, booking: res.booking };
 }
 
 /**
- * Host Reports Overstay / Delayed Departure
+ * Host Reports Overstay / Delayed Departure — confirms overstay & blocks conflicting bookings
  */
 export async function hostReportOverstayAction(params: {
   bookingId: string;
@@ -73,30 +96,26 @@ export async function hostReportOverstayAction(params: {
     return { error: 'Authentication required.' };
   }
 
-  const { bookingId, notes } = params;
-  const store = getLocalStore();
-  const booking = store.getBookingById(bookingId);
-
-  if (!booking) {
-    return { error: 'Booking not found.' };
-  }
-
-  if (booking.provider_id !== session.user.id && session.role !== 'admin') {
-    return { error: 'Unauthorized.' };
-  }
-
-  store.recordAuditLog({
-    operator_email: session.profile?.email || 'host@parkbnb.in',
-    action: 'OVERSTAY_FLAGGED_BY_HOST',
-    category: 'booking',
-    target_id: bookingId,
-    target_name: booking.booking_reference,
-    details: `Host flagged overstay for vehicle ${booking.vehicle?.registration_number || 'Plate'}. Notes: ${notes}`,
+  const res = await overstayRepo.confirmOccupancyRemotely({
+    bookingId: params.bookingId,
+    actorId: session.user.id,
+    actorRole: session.role,
+    action: 'still_parked',
+    notes: params.notes || 'Vehicle remains parked past scheduled checkout time.',
+    signalSource: 'owner_remote',
   });
 
-  revalidatePath('/host/bookings');
+  if (!res.success) {
+    return { error: res.error || 'Failed to confirm overstay.' };
+  }
 
-  return { success: true };
+  revalidatePath('/host/bookings');
+  revalidatePath('/host');
+  revalidatePath(`/account/bookings/${params.bookingId}`);
+  revalidatePath('/admin/bookings');
+  revalidatePath('/search');
+
+  return { success: true, booking: res.booking };
 }
 
 /**

@@ -6,7 +6,7 @@ import { getSupabaseServiceRoleClient } from '@/lib/supabase/service-role';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-const ALLOWED_MIME_TYPES = new Set([
+const ALLOWED_IMAGE_TYPES = new Set([
   'image/jpeg',
   'image/png',
   'image/webp',
@@ -14,32 +14,53 @@ const ALLOWED_MIME_TYPES = new Set([
   'image/heic',
 ]);
 
-const MAX_FILE_SIZE_BYTES = 8 * 1024 * 1024; // 8 MB
+const ALLOWED_VIDEO_TYPES = new Set([
+  'video/mp4',
+  'video/webm',
+  'video/quicktime',
+]);
+
+const MAX_IMAGE_SIZE_BYTES = 8 * 1024 * 1024; // 8 MB
+const MAX_VIDEO_SIZE_BYTES = 40 * 1024 * 1024; // 40 MB
 
 export async function POST(req: NextRequest) {
   try {
     const session = await getServerSession();
     if (!session.isAuthenticated || !session.user) {
-      return NextResponse.json({ error: 'Authentication required to upload photos.' }, { status: 401 });
+      return NextResponse.json({ error: 'Authentication required to upload media.' }, { status: 401 });
     }
 
     const formData = await req.formData();
     const file = formData.get('file') as File | null;
+    const scope = (formData.get('scope') as string) || 'spaces';
 
     if (!file) {
-      return NextResponse.json({ error: 'No image file provided.' }, { status: 400 });
+      return NextResponse.json({ error: 'No media file provided.' }, { status: 400 });
     }
 
-    if (!ALLOWED_MIME_TYPES.has(file.type.toLowerCase())) {
+    const mime = file.type.toLowerCase();
+    const isImage = ALLOWED_IMAGE_TYPES.has(mime);
+    const isVideo = ALLOWED_VIDEO_TYPES.has(mime);
+    const isAdmin = session.role === 'admin' || session.role === 'super_admin' || session.role === 'operations_manager';
+
+    if (isVideo && !isAdmin) {
       return NextResponse.json(
-        { error: 'Invalid file format. Please upload JPG, PNG, or WebP images.' },
+        { error: 'Only authorized admins can upload video guides.' },
+        { status: 403 }
+      );
+    }
+
+    if (!isImage && !isVideo) {
+      return NextResponse.json(
+        { error: isAdmin ? 'Invalid file format. Upload JPG, PNG, WebP images or MP4/WebM videos.' : 'Invalid file format. Please upload JPG, PNG, or WebP images.' },
         { status: 400 }
       );
     }
 
-    if (file.size > MAX_FILE_SIZE_BYTES) {
+    const maxBytes = isVideo ? MAX_VIDEO_SIZE_BYTES : MAX_IMAGE_SIZE_BYTES;
+    if (file.size > maxBytes) {
       return NextResponse.json(
-        { error: 'Image exceeds maximum size of 8 MB. Please compress or choose a smaller photo.' },
+        { error: `File exceeds maximum size of ${isVideo ? '40 MB' : '8 MB'}.` },
         { status: 400 }
       );
     }
@@ -48,9 +69,10 @@ export async function POST(req: NextRequest) {
     const buffer = Buffer.from(arrayBuffer);
 
     // Generate unique sanitized filename
-    const ext = file.name.split('.').pop()?.toLowerCase() || 'jpg';
+    const ext = file.name.split('.').pop()?.toLowerCase() || (isVideo ? 'mp4' : 'jpg');
     const uniqueId = crypto.randomBytes(8).toString('hex');
-    const storagePath = `spaces/${session.user.id}/${Date.now()}-${uniqueId}.${ext}`;
+    const folder = scope === 'guides' && isAdmin ? 'guides' : 'spaces';
+    const storagePath = `${folder}/${session.user.id}/${Date.now()}-${uniqueId}.${ext}`;
 
     // 1. Attempt upload to Supabase Storage bucket 'parking-photos'
     const supabase = getSupabaseServiceRoleClient();
@@ -75,6 +97,7 @@ export async function POST(req: NextRequest) {
               storagePath,
               name: file.name,
               size: file.size,
+              mediaType: isVideo ? 'video' : 'image',
               storage: 'supabase',
             });
           }
@@ -82,6 +105,13 @@ export async function POST(req: NextRequest) {
       } catch (err) {
         console.warn('[Upload] Supabase Storage upload fallback triggered:', err);
       }
+    }
+
+    if (isVideo && file.size > 6 * 1024 * 1024) {
+      return NextResponse.json(
+        { error: 'Video storage upload failed and file is too large for inline fallback. Paste a YouTube/Vimeo link or use a smaller MP4.' },
+        { status: 400 }
+      );
     }
 
     // 2. High-res Data-URL Fallback (guarantees zero-failure in local dev and staging without bucket provisioning)
@@ -94,6 +124,7 @@ export async function POST(req: NextRequest) {
       storagePath: `data-url-${uniqueId}`,
       name: file.name,
       size: file.size,
+      mediaType: isVideo ? 'video' : 'image',
       storage: 'inline_data',
     });
   } catch (err) {

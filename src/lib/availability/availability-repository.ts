@@ -5,6 +5,10 @@ import { getSupabaseConfigStatus } from '@/lib/supabase/config';
 import { getLocalStore } from '@/lib/store/marketplace-store';
 import { ensureValidUuid, repository } from '@/lib/db/supabase-repository';
 import {
+  DEFAULT_OVERSTAY_POLICY,
+  resolveOwnerOverstayPolicy,
+} from '@/lib/overstay/overstay-engine';
+import {
   ParkingSpace,
   WeeklyScheduleRule,
   AvailabilityBlock,
@@ -12,6 +16,7 @@ import {
   Booking,
   BookingHold,
   VehicleType,
+  OwnerOverstayPolicy,
 } from '@/types/database';
 import {
   evaluateSpaceAvailability,
@@ -269,6 +274,8 @@ export class AvailabilityRepository {
     endTime: string,
     options?: {
       excludingCustomerId?: string;
+      excludingBookingId?: string;
+      isExtensionWindow?: boolean;
       vehicleType?: VehicleType;
       enforceLeadTime?: boolean;
     }
@@ -293,6 +300,7 @@ export class AvailabilityRepository {
     let bookings: Booking[] = [];
     let holds: BookingHold[] = [];
     let ownerVerified = true;
+    let ownerPolicy: OwnerOverstayPolicy = DEFAULT_OVERSTAY_POLICY;
 
     if (supabase && this.isLivePostgres()) {
       try {
@@ -303,7 +311,7 @@ export class AvailabilityRepository {
             .from('bookings')
             .select('*')
             .eq('space_id', validSpaceId)
-            .in('status', ['confirmed', 'active', 'hold_pending']),
+            .in('status', ['confirmed', 'active', 'hold_pending', 'disputed']),
           supabase
             .from('booking_holds')
             .select('*')
@@ -311,7 +319,7 @@ export class AvailabilityRepository {
             .eq('is_active', true),
           supabase
             .from('provider_profiles')
-            .select('verification_status')
+            .select('*')
             .eq('id', ensureValidUuid(space.provider_id))
             .maybeSingle(),
         ]);
@@ -355,6 +363,7 @@ export class AvailabilityRepository {
           ownerVerified =
             provRes.data.verification_status !== 'suspended' &&
             provRes.data.verification_status !== 'rejected';
+          ownerPolicy = resolveOwnerOverstayPolicy(provRes.data as any);
         }
       } catch (e) {
         console.warn('[AvailabilityRepo] evaluateSpace DB lookup warning:', e);
@@ -362,10 +371,10 @@ export class AvailabilityRepository {
     } else {
       // Offline / unit test mode: read from store
       bookings = store.getAllBookings().filter((b) => b.space_id === space.id || b.space_id === spaceId);
-      // Holds checked cleanly inside store fallback if any
       const prov = store.getProviderProfile(space.provider_id);
       if (prov) {
         ownerVerified = prov.verification_status !== 'suspended' && prov.verification_status !== 'rejected';
+        ownerPolicy = resolveOwnerOverstayPolicy(prov);
       }
       // Also run store hold & booking check via store.evaluateAvailability when in test mode
       return store.evaluateAvailability(
@@ -373,7 +382,9 @@ export class AvailabilityRepository {
         startTime,
         endTime,
         options?.excludingCustomerId,
-        options?.vehicleType
+        options?.vehicleType,
+        options?.excludingBookingId,
+        options?.isExtensionWindow
       );
     }
 
@@ -384,6 +395,8 @@ export class AvailabilityRepository {
       startTime,
       endTime,
       excludingCustomerId: options?.excludingCustomerId,
+      excludingBookingId: options?.excludingBookingId,
+      isExtensionWindow: options?.isExtensionWindow,
       vehicleType: options?.vehicleType,
       rules,
       blocks,
@@ -391,6 +404,7 @@ export class AvailabilityRepository {
       holds,
       emergencyMaintenanceMode: platformSettings.emergencyMaintenanceMode,
       ownerVerified,
+      ownerPolicy,
       enforceLeadTime: options?.enforceLeadTime,
     });
   }

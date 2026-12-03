@@ -2,13 +2,18 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Booking } from '@/types/database';
+import { Booking, BookingExtension, CancellationRequest, OwnerRestrictionStatus } from '@/types/database';
 import {
   hostCheckInAction,
   hostCheckOutAction,
   hostReportOverstayAction,
   hostSendEmergencyNoticeAction
 } from '@/server/actions/host-actions';
+import {
+  ownerConfirmOccupancyAction,
+  escalateOverstayDisputeAction,
+} from '@/server/actions/overstay-actions';
+import { submitOwnerUnavailableRequestAction } from '@/server/actions/cancellation-actions';
 import {
   Car,
   Clock,
@@ -31,12 +36,31 @@ import {
   Eye
 } from 'lucide-react';
 
-export function HostBookingsClient({ bookings }: { bookings: Booking[] }) {
+export function HostBookingsClient({
+  bookings,
+  initialExtensions = [],
+  initialCancellationRequests = [],
+  ownerStats,
+}: {
+  bookings: Booking[];
+  initialExtensions?: BookingExtension[];
+  initialCancellationRequests?: CancellationRequest[];
+  ownerStats?: {
+    totalBookings: number;
+    totalOwnerReports: number;
+    approvedOwnerCancellations: number;
+    ownerCancellationRate: number;
+    restrictionStatus: OwnerRestrictionStatus;
+    restrictionReason?: string | null;
+  };
+}) {
   const router = useRouter();
 
   // Search & Filter State
   const [searchQuery, setSearchQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'all' | 'confirmed' | 'active' | 'completed'>('all');
+  const [statusFilter, setStatusFilter] = useState<
+    'all' | 'confirmed' | 'active' | 'upcoming_checkout' | 'overdue' | 'completed'
+  >('all');
 
   // Modals & Active Action
   const [selectedBooking, setSelectedBooking] = useState<Booking | null>(null);
@@ -44,8 +68,35 @@ export function HostBookingsClient({ bookings }: { bookings: Booking[] }) {
   const [overstayNotes, setOverstayNotes] = useState('');
   const [emergencyBooking, setEmergencyBooking] = useState<Booking | null>(null);
   const [emergencyMessage, setEmergencyMessage] = useState('');
+  const [unavailableBooking, setUnavailableBooking] = useState<Booking | null>(null);
+  const [unavailableReason, setUnavailableReason] = useState('Emergency bay maintenance / physical damage');
+  const [unavailableDescription, setUnavailableDescription] = useState('');
+  const [cancellationRequests, setCancellationRequests] = useState<CancellationRequest[]>(initialCancellationRequests);
   const [actionLoading, setActionLoading] = useState(false);
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
+
+  const nowMs = Date.now();
+  const isUpcomingCheckout = (b: Booking) => {
+    if (b.status !== 'active' && b.status !== 'confirmed') return false;
+    if (b.occupancy_status === 'vacant_confirmed' || b.checkout_status === 'CHECKOUT_COMPLETED') return false;
+    const endMs = new Date(b.end_time).getTime();
+    return endMs > nowMs && endMs - nowMs <= 30 * 60_000;
+  };
+  const isOverdueOrUnconfirmed = (b: Booking) => {
+    if (b.occupancy_status === 'vacant_confirmed' || b.checkout_status === 'CHECKOUT_COMPLETED') return false;
+    if (b.status === 'cancelled_by_customer' || b.status === 'cancelled_by_provider' || b.status === 'cancelled_by_admin' || b.status === 'expired' || b.status === 'payment_failed') {
+      return false;
+    }
+    const endMs = new Date(b.end_time).getTime();
+    return (
+      b.checkout_status === 'OVERDUE_UNCONFIRMED' ||
+      b.checkout_status === 'OVERSTAY_CONFIRMED' ||
+      b.checkout_status === 'DEPARTURE_DECLARED' ||
+      b.occupancy_status === 'overstay_confirmed' ||
+      b.occupancy_status === 'departure_unconfirmed' ||
+      ((b.status === 'active' || b.status === 'confirmed') && nowMs > endMs)
+    );
+  };
 
   // Filter Bookings
   const filteredBookings = bookings.filter((b) => {
@@ -54,17 +105,72 @@ export function HostBookingsClient({ bookings }: { bookings: Booking[] }) {
       const matchPlate = b.vehicle?.registration_number.toLowerCase().includes(q);
       const matchRef = b.booking_reference.toLowerCase().includes(q);
       const matchCustRef = b.booking_customer_reference?.toLowerCase().includes(q);
+      const matchDriverId = b.customer_public_id?.toLowerCase().includes(q);
       const matchSlot = b.space?.identifier.toLowerCase().includes(q);
       const matchName = b.customer_display_name?.toLowerCase().includes(q);
-      if (!matchPlate && !matchRef && !matchCustRef && !matchSlot && !matchName) return false;
+      if (!matchPlate && !matchRef && !matchCustRef && !matchDriverId && !matchSlot && !matchName) return false;
     }
 
+    if (statusFilter === 'upcoming_checkout') {
+      return isUpcomingCheckout(b);
+    }
+    if (statusFilter === 'overdue') {
+      return isOverdueOrUnconfirmed(b);
+    }
     if (statusFilter !== 'all') {
       if (b.status !== statusFilter) return false;
     }
 
     return true;
   });
+
+  async function handleRemoteOccupancy(bookingId: string, action: 'vehicle_left' | 'still_parked') {
+    const promptMsg =
+      action === 'vehicle_left'
+        ? 'Confirm remotely that the vehicle has left and the parking bay is physically vacant?'
+        : 'Confirm vehicle is still occupying your parking bay? Your listing will remain blocked until vacancy is confirmed.';
+    if (!confirm(promptMsg)) return;
+
+    setActionLoading(true);
+    const res = await ownerConfirmOccupancyAction({
+      bookingId,
+      action,
+      notes:
+        action === 'vehicle_left'
+          ? 'Owner remotely confirmed space is vacant'
+          : 'Owner confirmed vehicle still parked past scheduled checkout',
+    });
+    setActionLoading(false);
+
+    if (res.error) {
+      alert(res.error);
+    } else {
+      setActionSuccess(
+        action === 'vehicle_left'
+          ? 'Space confirmed physically vacant and availability restored.'
+          : 'Overstay confirmed! Conflicting future bookings are blocked and the driver has been notified.'
+      );
+      setTimeout(() => setActionSuccess(null), 4000);
+      router.refresh();
+    }
+  }
+
+  async function handleEscalateProblem(bookingId: string) {
+    const reason = prompt('Describe the parking problem or overstay escalation for ParkBnB Support:');
+    if (!reason || reason.trim().length < 5) return;
+
+    setActionLoading(true);
+    const res = await escalateOverstayDisputeAction({ bookingId, reason: reason.trim() });
+    setActionLoading(false);
+
+    if (res.error) {
+      alert(res.error);
+    } else {
+      setActionSuccess(`Escalation ticket ${res.ticketNumber} opened with ParkBnB Support.`);
+      setTimeout(() => setActionSuccess(null), 4000);
+      router.refresh();
+    }
+  }
 
   // Handle Driver Check-In (Arrival at Gate)
   async function handleCheckIn(bookingId: string) {
@@ -145,18 +251,50 @@ export function HostBookingsClient({ bookings }: { bookings: Booking[] }) {
     }
   }
 
+  // Handle Owner "Report Parking Unavailable" Workflow
+  async function handleSubmitUnavailable(e: React.FormEvent) {
+    e.preventDefault();
+    if (!unavailableBooking) return;
+    if (!unavailableDescription.trim() || unavailableDescription.trim().length < 5) {
+      alert('Please provide detailed information explaining why the parking space cannot be provided.');
+      return;
+    }
+
+    setActionLoading(true);
+    const res = await submitOwnerUnavailableRequestAction({
+      bookingId: unavailableBooking.id,
+      reason: unavailableReason,
+      description: unavailableDescription.trim(),
+    });
+    setActionLoading(false);
+
+    if (res.error) {
+      alert(res.error);
+    } else if (res.request) {
+      setCancellationRequests((prev) => [res.request!, ...prev]);
+      setUnavailableBooking(null);
+      setUnavailableDescription('');
+      setActionSuccess(
+        'Unavailability report submitted. Operations has been alerted and the driver notified. Awaiting admin review.'
+      );
+      setTimeout(() => setActionSuccess(null), 5000);
+      router.refresh();
+    }
+  }
+
   const expectedTodayCount = bookings.filter((b) => b.status === 'confirmed').length;
   const currentlyParkedCount = bookings.filter((b) => b.status === 'active').length;
-  const completedCount = bookings.filter((b) => b.status === 'completed').length;
+  const upcomingCheckoutCount = bookings.filter(isUpcomingCheckout).length;
+  const overdueCount = bookings.filter(isOverdueOrUnconfirmed).length;
 
   return (
     <div className="space-y-6">
       {/* Top Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h2 className="text-xl font-bold text-foreground">Driver Clearance Manifest</h2>
+          <h2 className="text-xl font-bold text-foreground">Checkout & Overstay Management Manifest</h2>
           <p className="text-xs text-muted-foreground">
-            Privacy-safe gate control console. Verify license plates, check in arriving drivers, and release departed spots.
+            Manage active sessions, upcoming checkouts, overdue vehicles, and remote vacancy confirmations without being on-site.
           </p>
         </div>
 
@@ -179,15 +317,9 @@ export function HostBookingsClient({ bookings }: { bookings: Booking[] }) {
       {/* Live Telemetry Stats */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         <div className="bg-surface p-4 rounded-card border border-border shadow-xs space-y-1">
-          <span className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider">Total Bookings</span>
-          <div className="text-xl font-black text-foreground">{bookings.length}</div>
-          <span className="text-[10px] text-muted-foreground">Lifetime reservations</span>
-        </div>
-
-        <div className="bg-surface p-4 rounded-card border border-border shadow-xs space-y-1">
-          <span className="text-[10px] font-semibold text-emerald-700 uppercase tracking-wider">Expected Arrivals</span>
+          <span className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider">Expected Arrivals</span>
           <div className="text-xl font-black text-emerald-700">{expectedTodayCount}</div>
-          <span className="text-[10px] text-emerald-700 font-semibold">Confirmed & awaiting entry</span>
+          <span className="text-[10px] text-emerald-700 font-semibold">Confirmed reservations</span>
         </div>
 
         <div className="bg-surface p-4 rounded-card border border-border shadow-xs space-y-1">
@@ -197,36 +329,98 @@ export function HostBookingsClient({ bookings }: { bookings: Booking[] }) {
         </div>
 
         <div className="bg-surface p-4 rounded-card border border-border shadow-xs space-y-1">
-          <span className="text-[10px] font-semibold text-slate-600 uppercase tracking-wider">Completed Trips</span>
-          <div className="text-xl font-black text-foreground">{completedCount}</div>
-          <span className="text-[10px] text-muted-foreground">Cleared & spot freed</span>
+          <span className="text-[10px] font-semibold text-amber-700 uppercase tracking-wider">Upcoming Checkouts (≤30m)</span>
+          <div className="text-xl font-black text-amber-700">{upcomingCheckoutCount}</div>
+          <span className="text-[10px] text-amber-700 font-semibold">Reminders & responses</span>
+        </div>
+
+        <div className="bg-surface p-4 rounded-card border border-rose-200 shadow-xs space-y-1">
+          <span className="text-[10px] font-semibold text-rose-700 uppercase tracking-wider">Overdue / Unconfirmed</span>
+          <div className="text-xl font-black text-rose-700">{overdueCount}</div>
+          <span className="text-[10px] text-rose-700 font-semibold">Needs departure verification</span>
         </div>
       </div>
 
-      {/* Search & Filter Bar */}
-      <div className="bg-surface p-4 rounded-card border border-border shadow-xs flex flex-col sm:flex-row items-center justify-between gap-3">
-        <div className="relative w-full sm:w-80">
+      {/* Owner Booking Commitment & Cancellation Statistics */}
+      <div className="bg-surface p-4 sm:p-5 rounded-card border border-border shadow-xs space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h3 className="text-xs font-bold uppercase tracking-wider text-foreground flex items-center gap-1.5">
+              <Shield className="w-4 h-4 text-primary" />
+              <span>Booking Commitment &amp; Owner Cancellation Standing</span>
+            </h3>
+            <p className="text-[11px] text-muted-foreground mt-0.5">
+              Confirmed bookings are guaranteed to drivers. Owners cannot directly cancel confirmed bookings—use &quot;Report Parking Unavailable&quot; for urgent incidents so Operations can verify and issue a full customer refund. Repeated unavailability affects host listing standing.
+            </p>
+          </div>
+          <span
+            className={`text-[10px] font-bold uppercase px-2.5 py-1 rounded-full w-fit shrink-0 ${
+              ownerStats?.restrictionStatus === 'suspended' || ownerStats?.restrictionStatus === 'restricted'
+                ? 'bg-red-100 text-red-800 border border-red-200'
+                : ownerStats?.restrictionStatus === 'warned'
+                  ? 'bg-amber-100 text-amber-800 border border-amber-200'
+                  : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+            }`}
+          >
+            Standing: {(ownerStats?.restrictionStatus || 'none') === 'none' ? 'Good Standing' : ownerStats?.restrictionStatus}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+          <div className="p-3 bg-surface-muted rounded-control border border-border/60">
+            <span className="text-[10px] text-muted-foreground block">Confirmed/Completed</span>
+            <strong className="text-sm font-mono text-foreground">{ownerStats?.totalBookings ?? bookings.length}</strong>
+          </div>
+          <div className="p-3 bg-surface-muted rounded-control border border-border/60">
+            <span className="text-[10px] text-muted-foreground block">Unavailable Reports</span>
+            <strong className="text-sm font-mono text-amber-700">{ownerStats?.totalOwnerReports ?? 0}</strong>
+          </div>
+          <div className="p-3 bg-surface-muted rounded-control border border-border/60">
+            <span className="text-[10px] text-muted-foreground block">Approved Owner Cancels</span>
+            <strong className="text-sm font-mono text-foreground">{ownerStats?.approvedOwnerCancellations ?? 0}</strong>
+          </div>
+          <div className="p-3 bg-surface-muted rounded-control border border-border/60">
+            <span className="text-[10px] text-muted-foreground block">Owner Cancellation Rate</span>
+            <strong className="text-sm font-mono text-foreground">{ownerStats?.ownerCancellationRate ?? 0}%</strong>
+          </div>
+        </div>
+      </div>
+
+      {/* Filter Tabs + Search */}
+      <div className="bg-surface p-4 rounded-card border border-border shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {[
+            { id: 'all', label: `All (${bookings.length})` },
+            { id: 'active', label: `Active (${currentlyParkedCount})` },
+            { id: 'upcoming_checkout', label: `Upcoming Checkout (${upcomingCheckoutCount})` },
+            { id: 'overdue', label: `Overdue / Unconfirmed (${overdueCount})` },
+            { id: 'confirmed', label: `Confirmed (${expectedTodayCount})` },
+            { id: 'completed', label: 'Completed' },
+          ].map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setStatusFilter(tab.id as any)}
+              className={`px-3 py-1.5 rounded-control text-xs font-bold transition-colors ${
+                statusFilter === tab.id
+                  ? 'bg-primary text-white shadow-xs'
+                  : 'bg-surface-muted text-foreground hover:bg-surface border border-border/60'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="relative w-full lg:w-72">
           <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-3 top-2.5" />
           <input
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search license plate (e.g. MH 02, GJ 01), ref, or slot..."
+            placeholder="Search plate, Driver ID (PBN-C-), slot..."
             className="w-full pl-8 pr-3 py-1.5 text-xs bg-surface-muted border border-border rounded-control focus:outline-none focus:border-primary text-foreground font-mono"
           />
-        </div>
-
-        <div className="flex items-center gap-2 w-full sm:w-auto">
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value as any)}
-            className="text-xs py-1.5 px-3 bg-surface-muted border border-border rounded-control text-foreground font-medium focus:outline-none"
-          >
-            <option value="all">All Bookings</option>
-            <option value="confirmed">Expected Arrivals (Confirmed)</option>
-            <option value="active">Currently Parked (Active)</option>
-            <option value="completed">Departed (Completed)</option>
-          </select>
         </div>
       </div>
 
@@ -251,7 +445,7 @@ export function HostBookingsClient({ bookings }: { bookings: Booking[] }) {
               <thead className="bg-surface-muted border-b border-border text-muted-foreground font-semibold uppercase text-[10px] tracking-wider">
                 <tr>
                   <th className="p-3.5">Vehicle Plate</th>
-                  <th className="p-3.5">Driver Ref</th>
+                  <th className="p-3.5">Driver Unique ID & Ref</th>
                   <th className="p-3.5">Assigned Slot</th>
                   <th className="p-3.5">Location</th>
                   <th className="p-3.5">Time Window</th>
@@ -277,14 +471,19 @@ export function HostBookingsClient({ bookings }: { bookings: Booking[] }) {
                         </span>
                       </td>
 
-                      {/* Driver Privacy Reference */}
+                      {/* Driver Unique ID & Privacy Reference */}
                       <td className="p-3.5">
-                        <div className="font-mono font-semibold text-foreground">
-                          {b.booking_customer_reference || b.booking_reference}
+                        <div className="flex flex-col gap-1">
+                          <span className="inline-flex w-fit font-mono text-[11px] font-bold px-2 py-0.5 rounded bg-cyan-50 text-cyan-900 border border-cyan-200">
+                            {b.customer_public_id || 'PBN-C-VERIFIED'}
+                          </span>
+                          <span className="font-mono text-[11px] font-semibold text-foreground">
+                            {b.booking_customer_reference || b.booking_reference}
+                          </span>
+                          <span className="text-[10px] text-muted-foreground">
+                            {b.customer_display_name || 'Verified Parker'}
+                          </span>
                         </div>
-                        <span className="text-[10px] text-muted-foreground">
-                          {b.customer_display_name || 'Verified Parker'}
-                        </span>
                       </td>
 
                       {/* Assigned Slot */}
@@ -331,10 +530,9 @@ export function HostBookingsClient({ bookings }: { bookings: Booking[] }) {
                         ₹{b.provider_payout_amount.toFixed(2)}
                       </td>
 
-                      {/* Gate Actions */}
+                      {/* Gate Actions & Remote Occupancy Confirmation */}
                       <td className="p-3.5 text-right">
-                        <div className="inline-flex items-center gap-1.5 justify-end">
-                          {/* Inspect Pass */}
+                        <div className="inline-flex flex-wrap items-center gap-1.5 justify-end">
                           <button
                             onClick={() => setSelectedBooking(b)}
                             title="Inspect Security Gate Pass"
@@ -343,50 +541,74 @@ export function HostBookingsClient({ bookings }: { bookings: Booking[] }) {
                             <Eye className="w-3.5 h-3.5" />
                           </button>
 
-                          {/* Check In Action */}
-                          {isConfirmed && (
-                            <button
-                              onClick={() => handleCheckIn(b.id)}
-                              disabled={actionLoading}
-                              title="Driver Arrived: Clear Gate Entry"
-                              className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] rounded-control shadow-xs flex items-center gap-1 transition-colors"
-                            >
-                              <Check className="w-3 h-3" />
-                              <span>Check In</span>
-                            </button>
+                          {isConfirmed && !isOverdueOrUnconfirmed(b) && (
+                            <>
+                              <button
+                                onClick={() => handleCheckIn(b.id)}
+                                disabled={actionLoading}
+                                title="Driver Arrived: Clear Gate Entry"
+                                className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] rounded-control shadow-xs flex items-center gap-1 transition-colors"
+                              >
+                                <Check className="w-3 h-3" />
+                                <span>Check In</span>
+                              </button>
+                              {!cancellationRequests.some(
+                                (r) => r.booking_id === b.id && (r.status === 'submitted' || r.status === 'under_review')
+                              ) && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setUnavailableBooking(b);
+                                    setUnavailableDescription('');
+                                  }}
+                                  disabled={actionLoading}
+                                  className="px-2.5 py-1 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 font-bold text-[11px] rounded-control"
+                                >
+                                  Report Parking Unavailable
+                                </button>
+                              )}
+                            </>
                           )}
 
-                          {/* Check Out Action */}
-                          {isActive && (
-                            <button
-                              onClick={() => handleCheckOut(b.id)}
-                              disabled={actionLoading}
-                              title="Driver Departing: Release Parking Spot"
-                              className="px-2.5 py-1 bg-blue-600 hover:bg-blue-700 text-white font-bold text-[11px] rounded-control shadow-xs flex items-center gap-1 transition-colors"
-                            >
-                              <LogOut className="w-3 h-3" />
-                              <span>Check Out</span>
-                            </button>
-                          )}
+                          {b.occupancy_status !== 'vacant_confirmed' &&
+                            b.checkout_status !== 'CHECKOUT_COMPLETED' &&
+                            (isActive || isOverdueOrUnconfirmed(b)) && (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={actionLoading}
+                                  onClick={() => handleRemoteOccupancy(b.id, 'vehicle_left')}
+                                  className="px-2.5 py-1 bg-blue-600 hover:bg-blue-700 text-white font-bold text-[11px] rounded-control shadow-xs"
+                                >
+                                  Vehicle Has Left
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={actionLoading}
+                                  onClick={() => handleRemoteOccupancy(b.id, 'still_parked')}
+                                  className="px-2.5 py-1 bg-rose-600 hover:bg-rose-700 text-white font-bold text-[11px] rounded-control shadow-xs"
+                                >
+                                  Still Parked
+                                </button>
+                              </>
+                            )}
 
-                          {/* Flag Overstay / Alert */}
-                          {isActive && (
-                            <button
-                              onClick={() => setOverstayBooking(b)}
-                              title="Flag Overstay"
-                              className="p-1.5 text-amber-600 hover:bg-amber-50 rounded-control"
-                            >
-                              <AlertTriangle className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-
-                          {/* Emergency Driver Notice Relay */}
                           <button
+                            type="button"
                             onClick={() => setEmergencyBooking(b)}
-                            title="Send Masked Emergency Notice to Driver"
+                            title="Contact Driver (Masked Relay)"
                             className="p-1.5 text-muted-foreground hover:text-primary hover:bg-surface rounded-control"
                           >
                             <Send className="w-3.5 h-3.5" />
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => handleEscalateProblem(b.id)}
+                            title="Report Problem / Escalate to Support"
+                            className="p-1.5 text-amber-600 hover:bg-amber-50 rounded-control"
+                          >
+                            <AlertTriangle className="w-3.5 h-3.5" />
                           </button>
                         </div>
                       </td>
@@ -437,8 +659,13 @@ export function HostBookingsClient({ bookings }: { bookings: Booking[] }) {
                       <div className="font-mono font-black text-primary text-sm tracking-wider">
                         {b.vehicle?.registration_number || 'CLEARED GATE PLATE'}
                       </div>
-                      <div className="text-[10px] text-muted-foreground capitalize">
-                        {b.vehicle?.vehicle_type?.replace(/_/g, ' ') || 'Motor Vehicle'} • {b.customer_display_name || 'Driver'}
+                      <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                        <span className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded bg-cyan-50 text-cyan-900 border border-cyan-200">
+                          Driver ID: {b.customer_public_id || 'PBN-C-VERIFIED'}
+                        </span>
+                        <span className="text-[10px] text-muted-foreground capitalize">
+                          {b.vehicle?.vehicle_type?.replace(/_/g, ' ') || 'Motor Vehicle'} • {b.customer_display_name || 'Driver'}
+                        </span>
                       </div>
                     </div>
 
@@ -452,7 +679,7 @@ export function HostBookingsClient({ bookings }: { bookings: Booking[] }) {
                     </button>
                   </div>
 
-                  {/* Location & Time Info */}
+                  {/* Location, Checkout Response & Time Info */}
                   <div className="text-xs text-muted-foreground space-y-1">
                     <div className="text-foreground font-medium line-clamp-1">{b.space?.title}</div>
                     <div className="flex items-center gap-1 text-[11px] font-mono">
@@ -463,52 +690,86 @@ export function HostBookingsClient({ bookings }: { bookings: Booking[] }) {
                         {new Date(b.end_time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })})
                       </span>
                     </div>
+                    {b.checkout_status && (
+                      <div className="text-[10px] font-mono text-foreground">
+                        Checkout Status: <strong>{b.checkout_status}</strong>
+                        {b.customer_response_status && b.customer_response_status !== 'none'
+                          ? ` • Driver Response: ${b.customer_response_status.toUpperCase()}`
+                          : ''}
+                      </div>
+                    )}
                   </div>
 
                   {/* Touch-Friendly Mobile Action Buttons */}
                   <div className="pt-2 flex flex-wrap items-center gap-2 border-t border-border/60">
-                    {isConfirmed && (
-                      <button
-                        type="button"
-                        onClick={() => handleCheckIn(b.id)}
-                        disabled={actionLoading}
-                        className="flex-1 py-2.5 px-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-control shadow-xs flex items-center justify-center gap-1.5 transition-colors min-h-[44px]"
-                      >
-                        <Check className="w-4 h-4" />
-                        <span>Check In Driver (Grant Entry)</span>
-                      </button>
+                    {isConfirmed && !isOverdueOrUnconfirmed(b) && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => handleCheckIn(b.id)}
+                          disabled={actionLoading}
+                          className="flex-1 py-2.5 px-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-control shadow-xs flex items-center justify-center gap-1.5 transition-colors min-h-[44px]"
+                        >
+                          <Check className="w-4 h-4" />
+                          <span>Check In</span>
+                        </button>
+                        {!cancellationRequests.some(
+                          (r) => r.booking_id === b.id && (r.status === 'submitted' || r.status === 'under_review')
+                        ) && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setUnavailableBooking(b);
+                              setUnavailableDescription('');
+                            }}
+                            disabled={actionLoading}
+                            className="py-2.5 px-3 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 font-bold text-xs rounded-control min-h-[44px]"
+                          >
+                            Report Unavailable
+                          </button>
+                        )}
+                      </>
                     )}
 
-                    {isActive && (
-                      <button
-                        type="button"
-                        onClick={() => handleCheckOut(b.id)}
-                        disabled={actionLoading}
-                        className="flex-1 py-2.5 px-3 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-control shadow-xs flex items-center justify-center gap-1.5 transition-colors min-h-[44px]"
-                      >
-                        <LogOut className="w-4 h-4" />
-                        <span>Check Out Driver (Release Bay)</span>
-                      </button>
-                    )}
-
-                    {isActive && (
-                      <button
-                        type="button"
-                        onClick={() => setOverstayBooking(b)}
-                        className="p-2.5 text-amber-600 bg-amber-50 border border-amber-200 rounded-control min-h-[44px] min-w-[44px] flex items-center justify-center"
-                        title="Flag Overstay"
-                      >
-                        <AlertTriangle className="w-4 h-4" />
-                      </button>
-                    )}
+                    {b.occupancy_status !== 'vacant_confirmed' &&
+                      b.checkout_status !== 'CHECKOUT_COMPLETED' &&
+                      (isActive || isOverdueOrUnconfirmed(b)) && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => handleRemoteOccupancy(b.id, 'vehicle_left')}
+                            disabled={actionLoading}
+                            className="flex-1 py-2.5 px-3 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-control shadow-xs min-h-[44px]"
+                          >
+                            Vehicle Has Left
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleRemoteOccupancy(b.id, 'still_parked')}
+                            disabled={actionLoading}
+                            className="flex-1 py-2.5 px-3 bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs rounded-control shadow-xs min-h-[44px]"
+                          >
+                            Still Parked
+                          </button>
+                        </>
+                      )}
 
                     <button
                       type="button"
                       onClick={() => setEmergencyBooking(b)}
                       className="p-2.5 text-muted-foreground bg-surface-muted border border-border rounded-control min-h-[44px] min-w-[44px] flex items-center justify-center"
-                      title="Send Emergency Message"
+                      title="Contact Customer"
                     >
                       <Send className="w-4 h-4" />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleEscalateProblem(b.id)}
+                      className="p-2.5 text-amber-600 bg-amber-50 border border-amber-200 rounded-control min-h-[44px] min-w-[44px] flex items-center justify-center"
+                      title="Report / Escalate Problem"
+                    >
+                      <AlertTriangle className="w-4 h-4" />
                     </button>
                   </div>
                 </div>
@@ -552,6 +813,13 @@ export function HostBookingsClient({ bookings }: { bookings: Booking[] }) {
               <div className="flex justify-between py-1 border-b border-border">
                 <span className="text-muted-foreground">Assigned Slot:</span>
                 <span className="font-bold text-foreground font-mono">{selectedBooking.space?.identifier}</span>
+              </div>
+
+              <div className="flex justify-between py-1 border-b border-border">
+                <span className="text-muted-foreground">Driver Unique ID:</span>
+                <span className="font-bold text-cyan-900 bg-cyan-50 px-2 py-0.5 rounded border border-cyan-200 font-mono">
+                  {selectedBooking.customer_public_id || 'PBN-C-VERIFIED'}
+                </span>
               </div>
 
               <div className="flex justify-between py-1 border-b border-border">
@@ -638,7 +906,7 @@ export function HostBookingsClient({ bookings }: { bookings: Booking[] }) {
             </div>
 
             <p className="text-xs text-muted-foreground">
-              Vehicle <span className="font-mono font-bold text-foreground">{overstayBooking.vehicle?.registration_number}</span> was scheduled to depart at{' '}
+              Driver <span className="font-mono font-bold text-cyan-900 bg-cyan-50 px-1.5 py-0.5 rounded">{overstayBooking.customer_public_id || 'PBN-C-VERIFIED'}</span> • Vehicle <span className="font-mono font-bold text-foreground">{overstayBooking.vehicle?.registration_number}</span> was scheduled to depart at{' '}
               <span className="font-semibold text-foreground">
                 {new Date(overstayBooking.end_time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
               </span>.
@@ -699,7 +967,11 @@ export function HostBookingsClient({ bookings }: { bookings: Booking[] }) {
             </div>
 
             <p className="text-xs text-muted-foreground">
-              Relay an urgent gate notice to the driver of vehicle{' '}
+              Relay an urgent gate notice to driver{' '}
+              <span className="font-mono font-bold text-cyan-900 bg-cyan-50 px-1.5 py-0.5 rounded">
+                {emergencyBooking.customer_public_id || 'PBN-C-VERIFIED'}
+              </span>{' '}
+              of vehicle{' '}
               <span className="font-mono font-bold text-foreground">
                 {emergencyBooking.vehicle?.registration_number}
               </span> without exposing their personal phone number.
@@ -735,6 +1007,119 @@ export function HostBookingsClient({ bookings }: { bookings: Booking[] }) {
                 >
                   {actionLoading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                   <span>Dispatch Alert</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Owner Cancellation Request History & Admin Decisions */}
+      {cancellationRequests.length > 0 && (
+        <div className="bg-surface rounded-card border border-border p-5 space-y-3 shadow-xs">
+          <h3 className="text-xs font-bold uppercase tracking-wider text-foreground">
+            Cancellation Request History &amp; Admin Decisions ({cancellationRequests.length})
+          </h3>
+          <div className="divide-y divide-border text-xs">
+            {cancellationRequests.map((req) => (
+              <div key={req.id} className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div className="space-y-0.5">
+                  <div className="font-bold text-foreground">
+                    <span className="font-mono text-primary">
+                      {req.booking?.booking_reference || req.booking_id.slice(0, 8)}
+                    </span>{' '}
+                    • {req.request_type.replace(/_/g, ' ')} — {req.reason}
+                  </div>
+                  {req.description && <p className="text-[11px] text-muted-foreground">{req.description}</p>}
+                  {req.admin_decision_reason && (
+                    <p className="text-[11px] text-foreground">
+                      <strong>Admin Decision:</strong> {req.admin_decision_reason}
+                    </p>
+                  )}
+                </div>
+                <span
+                  className={`text-[10px] font-bold uppercase px-2.5 py-0.5 rounded-full w-fit ${
+                    req.status === 'approved' || req.status === 'completed'
+                      ? 'bg-emerald-100 text-emerald-800'
+                      : req.status === 'rejected'
+                        ? 'bg-red-100 text-red-800'
+                        : 'bg-amber-100 text-amber-800'
+                  }`}
+                >
+                  {req.status.replace(/_/g, ' ')}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Modal 4: Report Parking Unavailable */}
+      {unavailableBooking && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-surface rounded-card border border-border shadow-2xl w-full max-w-md p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-border pb-3">
+              <div className="flex items-center gap-2">
+                <AlertTriangle className="w-5 h-5 text-amber-600" />
+                <h3 className="text-sm font-bold text-foreground">Report Parking Unavailable</h3>
+              </div>
+              <button
+                onClick={() => setUnavailableBooking(null)}
+                className="text-muted-foreground hover:text-foreground p-1"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-3 bg-amber-50 border border-amber-200 rounded-control text-[11px] text-amber-900">
+              Booking <strong className="font-mono">{unavailableBooking.booking_reference}</strong> cannot be directly cancelled. Submitting this report alerts Operations to review the issue and issue a full customer refund where required.
+            </div>
+
+            <form onSubmit={handleSubmitUnavailable} className="space-y-3 text-xs">
+              <div>
+                <label className="block font-semibold text-foreground mb-1">Reason for Unavailability</label>
+                <select
+                  value={unavailableReason}
+                  onChange={(e) => setUnavailableReason(e.target.value)}
+                  className="w-full px-3 py-2 bg-surface-muted border border-border rounded-control text-foreground"
+                >
+                  <option value="Emergency bay maintenance / physical damage">Emergency bay maintenance / physical damage</option>
+                  <option value="Society or building gate access restriction">Society or building gate access restriction</option>
+                  <option value="Bay obstructed by unauthorized vehicle">Bay obstructed by unauthorized vehicle</option>
+                  <option value="Urgent safety or electrical hazard">Urgent safety or electrical hazard</option>
+                  <option value="Other verified unavailability">Other verified unavailability</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-foreground mb-1">
+                  Additional Details (Required)
+                </label>
+                <textarea
+                  required
+                  rows={3}
+                  value={unavailableDescription}
+                  onChange={(e) => setUnavailableDescription(e.target.value)}
+                  placeholder="Explain the issue and any steps taken..."
+                  className="w-full px-3 py-2 bg-surface-muted border border-border rounded-control text-foreground"
+                />
+              </div>
+
+              <div className="pt-2 flex items-center justify-end gap-2 border-t border-border">
+                <button
+                  type="button"
+                  onClick={() => setUnavailableBooking(null)}
+                  className="px-3 py-1.5 text-xs text-muted-foreground hover:bg-surface-muted rounded-control"
+                >
+                  Keep Booking
+                </button>
+                <button
+                  type="submit"
+                  disabled={actionLoading}
+                  className="px-4 py-1.5 bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs rounded-control shadow flex items-center gap-1"
+                >
+                  {actionLoading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  <span>Submit Unavailability Report</span>
                 </button>
               </div>
             </form>

@@ -27,55 +27,59 @@ import {
 
 export default function SafetyAndTrustPage() {
   return (
-    <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-12 sm:py-16 space-y-16 pb-24 md:pb-16">
+    <div className="flex flex-col pb-24 md:pb-16">
       {/* ------------------------------------------------------------- */}
-      {/* HERO SECTION                                                  */}
+      {/* CLASSIC ARCHITECTURAL HERO SECTION                            */}
       {/* ------------------------------------------------------------- */}
-      <div className="text-center space-y-4 max-w-3xl mx-auto">
-        <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-primary-soft text-primary text-xs font-bold uppercase tracking-wider">
-          <ShieldCheck className="w-4 h-4 text-accent" />
-          <span>DPDP Act 2023 Compliant • Cryptographic Platform Governance</span>
+      <section className="hero-architectural-bg border-b border-border py-12 sm:py-16 px-4 sm:px-6 lg:px-8">
+        <div className="text-center space-y-4 max-w-4xl mx-auto">
+          <div className="animate-fade-up inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white border border-primary/20 shadow-xs text-primary text-xs font-bold uppercase tracking-wider">
+            <ShieldCheck className="w-4 h-4 text-accent" />
+            <span>DPDP Act 2023 Compliant • Cryptographic Platform Governance</span>
+          </div>
+
+          <h1 className="animate-fade-up stagger-1 text-3xl sm:text-5xl font-black text-foreground tracking-tight leading-[1.15]">
+            Safety, Mutual Privacy &amp; <br className="hidden sm:inline" />
+            <span className="text-primary underline decoration-accent decoration-4 underline-offset-8">
+              Forensic Trust Architecture
+            </span>
+          </h1>
+
+          <p className="animate-fade-up stagger-2 text-muted-foreground text-sm sm:text-base leading-relaxed max-w-3xl mx-auto">
+            How ParkBnB safeguards drivers and parking space owners with <strong>zero personal contact disclosure</strong>,
+            mandatory legal title vetting, and <strong>100% digital forensic traceability</strong> in serious incidents.
+          </p>
+
+          {/* Quick Value Metrics */}
+          <div className="animate-fade-up stagger-3 pt-4 grid grid-cols-2 sm:grid-cols-4 gap-3 text-left">
+            <div className="card-elevated p-3.5 bg-surface rounded-control border border-border shadow-xs">
+              <span className="text-[10px] uppercase font-bold text-muted-foreground block">Contact Privacy</span>
+              <span className="text-base font-black text-emerald-600 block mt-0.5">0% PII Shared</span>
+              <span className="text-[11px] text-muted-foreground">Neither phone nor email</span>
+            </div>
+
+            <div className="card-elevated p-3.5 bg-surface rounded-control border border-border shadow-xs">
+              <span className="text-[10px] uppercase font-bold text-muted-foreground block">Listing Vetting</span>
+              <span className="text-base font-black text-primary block mt-0.5">100% NOC Verified</span>
+              <span className="text-[11px] text-muted-foreground">Society share/allotment</span>
+            </div>
+
+            <div className="card-elevated p-3.5 bg-surface rounded-control border border-border shadow-xs">
+              <span className="text-[10px] uppercase font-bold text-muted-foreground block">Gate Access</span>
+              <span className="text-base font-black text-blue-600 block mt-0.5">Digital Manifest</span>
+              <span className="text-[11px] text-muted-foreground">Time-stamped entry &amp; exit</span>
+            </div>
+
+            <div className="card-elevated p-3.5 bg-surface rounded-control border border-border shadow-xs">
+              <span className="text-[10px] uppercase font-bold text-muted-foreground block">Incident Defense</span>
+              <span className="text-base font-black text-purple-600 block mt-0.5">Full Audit Log</span>
+              <span className="text-[11px] text-muted-foreground">Law enforcement protocol</span>
+            </div>
+          </div>
         </div>
+      </section>
 
-        <h1 className="text-3xl sm:text-5xl font-black text-foreground tracking-tight leading-[1.15]">
-          Safety, Mutual Privacy & <br className="hidden sm:inline" />
-          <span className="text-primary underline decoration-accent decoration-4 underline-offset-8">
-            Forensic Trust Architecture
-          </span>
-        </h1>
-
-        <p className="text-muted-foreground text-sm sm:text-base leading-relaxed">
-          How ParkBnB safeguards drivers and parking space owners with <strong>zero personal contact disclosure</strong>, 
-          mandatory legal title vetting, and <strong>100% digital forensic traceability</strong> in serious incidents.
-        </p>
-
-        {/* Quick Value Metrics */}
-        <div className="pt-4 grid grid-cols-2 sm:grid-cols-4 gap-3 text-left">
-          <div className="p-3 bg-surface rounded-control border border-border shadow-xs">
-            <span className="text-[10px] uppercase font-bold text-muted-foreground block">Contact Privacy</span>
-            <span className="text-base font-black text-emerald-600 block mt-0.5">0% PII Shared</span>
-            <span className="text-[11px] text-muted-foreground">Neither phone nor email</span>
-          </div>
-
-          <div className="p-3 bg-surface rounded-control border border-border shadow-xs">
-            <span className="text-[10px] uppercase font-bold text-muted-foreground block">Listing Vetting</span>
-            <span className="text-base font-black text-primary block mt-0.5">100% NOC Verified</span>
-            <span className="text-[11px] text-muted-foreground">Society share/allotment</span>
-          </div>
-
-          <div className="p-3 bg-surface rounded-control border border-border shadow-xs">
-            <span className="text-[10px] uppercase font-bold text-muted-foreground block">Gate Access</span>
-            <span className="text-base font-black text-blue-600 block mt-0.5">Digital Manifest</span>
-            <span className="text-[11px] text-muted-foreground">Time-stamped entry & exit</span>
-          </div>
-
-          <div className="p-3 bg-surface rounded-control border border-border shadow-xs">
-            <span className="text-[10px] uppercase font-bold text-muted-foreground block">Incident Defense</span>
-            <span className="text-base font-black text-purple-600 block mt-0.5">Full Audit Log</span>
-            <span className="text-[11px] text-muted-foreground">Law enforcement protocol</span>
-          </div>
-        </div>
-      </div>
+      <div className="max-w-5xl mx-auto w-full px-4 sm:px-6 lg:px-8 pt-12 space-y-16">
 
       {/* ------------------------------------------------------------- */}
       {/* SECTION 1: MUTUAL PRIVACY SHIELD (ZERO PERSONAL DETAILS)      */}
@@ -548,6 +552,7 @@ export default function SafetyAndTrustPage() {
           <span>Emergency Security Hotline available 24/7 on all active passes</span>
         </div>
       </section>
+      </div>
     </div>
   );
 }

@@ -18,6 +18,7 @@ import {
   AuditLogEntry,
   DashboardMetrics,
   Review,
+  HowItWorksGuide,
 } from '@/types/database';
 import {
   generateCustomerPublicId,
@@ -220,7 +221,6 @@ export class SupabaseRepository {
       password_hash: profile.password_hash || existing?.password_hash || null,
       password_salt: profile.password_salt || existing?.password_salt || null,
       privacy_settings: profile.privacy_settings || existing?.privacy_settings || {
-        marketing_emails: false,
         in_app_notifications: true,
       },
       created_at: existing?.created_at || new Date().toISOString(),
@@ -503,11 +503,15 @@ export class SupabaseRepository {
           { data: providers },
           { data: spaces },
           { data: bookings },
+          { count: openCancelCount },
+          { count: ticketCount },
         ] = await Promise.all([
           supabase.from('profiles').select('id, role, status'),
           supabase.from('provider_profiles').select('id, verification_status'),
           supabase.from('parking_spaces').select('id, status, is_active'),
           supabase.from('bookings').select('id, status, total_amount, provider_payout_amount, platform_fee, tax_amount, created_at'),
+          supabase.from('cancellation_requests').select('id', { count: 'exact', head: true }).in('status', ['submitted', 'under_review']),
+          supabase.from('support_tickets').select('id', { count: 'exact', head: true }).in('status', ['open', 'in_progress']),
         ]);
 
         const allProf = (profiles || []) as Profile[];
@@ -559,16 +563,16 @@ export class SupabaseRepository {
           activeBookings,
           completedBookings,
           cancelledBookings,
-          disputedBookings: 0,
+          disputedBookings: allBk.filter(b => b.status === 'disputed').length,
           paymentTotals,
           grossTransactionVolume: paymentTotals,
           platformRevenue,
           ownerPayableBalance,
           pendingPayouts: 0,
           pendingHostPayouts: 0,
-          openDisputes: 0,
-          refundRequests: 0,
-          supportTickets: 0,
+          openDisputes: Number(ticketCount || 0),
+          refundRequests: Number(openCancelCount || 0),
+          supportTickets: Number(ticketCount || 0),
           maintenanceMode: false,
         };
       } catch (err) {
@@ -1335,6 +1339,97 @@ export class SupabaseRepository {
   // 4. BOOKINGS & GATE ACCESS
   // -------------------------------------------------------------
 
+  private async enrichBookingsWithPublicIds(bookings: Booking[]): Promise<Booking[]> {
+    if (!bookings || bookings.length === 0) return bookings;
+
+    const store = getLocalStore();
+    const customerIds = Array.from(new Set(bookings.map((b) => b.customer_id).filter(Boolean)));
+    const providerIds = Array.from(new Set(bookings.map((b) => b.provider_id).filter(Boolean)));
+
+    const profileMap = new Map<string, { customer_public_id?: string | null; full_name?: string | null }>();
+    const providerMap = new Map<string, { owner_public_id?: string | null }>();
+
+    const supabase = await this.getClient();
+    if (supabase) {
+      try {
+        if (customerIds.length > 0) {
+          const { data: profRows } = await supabase
+            .from('profiles')
+            .select('id, customer_public_id, full_name')
+            .in('id', customerIds);
+          if (profRows) {
+            for (const row of profRows as any[]) {
+              profileMap.set(row.id, row);
+            }
+          }
+        }
+        if (providerIds.length > 0) {
+          const { data: provRows } = await supabase
+            .from('provider_profiles')
+            .select('id, owner_public_id')
+            .in('id', providerIds);
+          if (provRows) {
+            for (const row of provRows as any[]) {
+              providerMap.set(row.id, row);
+            }
+          }
+        }
+      } catch (e) {
+        console.warn('[Repository] enrichBookingsWithPublicIds lookup notice:', e);
+      }
+    }
+
+    return bookings.map((b) => {
+      const memBooking = store.getBookingById(b.id);
+      const prof = profileMap.get(b.customer_id) || store.getProfileById(b.customer_id);
+      const prov = providerMap.get(b.provider_id) || store.getProviderProfile(b.provider_id);
+      const space = b.space || store.getSpaceById(b.space_id);
+
+      const resolvedOwnerId =
+        b.owner_public_id ||
+        memBooking?.owner_public_id ||
+        space?.owner_public_id ||
+        prov?.owner_public_id ||
+        undefined;
+
+      const resolvedCustomerId =
+        b.customer_public_id ||
+        memBooking?.customer_public_id ||
+        prof?.customer_public_id ||
+        b.customer?.customer_public_id ||
+        undefined;
+
+      const resolvedSpacePublicId =
+        b.space_public_id ||
+        memBooking?.space_public_id ||
+        space?.space_public_id ||
+        undefined;
+
+      const resolvedDisplayName =
+        b.customer_display_name ||
+        memBooking?.customer_display_name ||
+        (prof?.full_name ? maskCustomerDisplayName(prof.full_name) : undefined);
+
+      return {
+        ...b,
+        owner_public_id: resolvedOwnerId,
+        customer_public_id: resolvedCustomerId,
+        space_public_id: resolvedSpacePublicId,
+        customer_display_name: resolvedDisplayName,
+        booking_customer_reference:
+          b.booking_customer_reference ||
+          memBooking?.booking_customer_reference ||
+          generateBookingCustomerReference(),
+        space: space
+          ? {
+              ...space,
+              owner_public_id: space.owner_public_id || resolvedOwnerId,
+            }
+          : b.space,
+      };
+    });
+  }
+
   async getBookingsByCustomer(customerId: string): Promise<Booking[]> {
     const validCustomerId = ensureValidUuid(customerId);
     const supabase = await this.getClient();
@@ -1351,7 +1446,7 @@ export class SupabaseRepository {
           .order('created_at', { ascending: false });
 
         if (!error && data) {
-          const bookings = data as unknown as Booking[];
+          const bookings = await this.enrichBookingsWithPublicIds(data as unknown as Booking[]);
           bookings.forEach(b => getLocalStore().createBooking(b));
           return bookings;
         }
@@ -1359,7 +1454,7 @@ export class SupabaseRepository {
         console.warn('[Repository] getBookingsByCustomer error:', e);
       }
     }
-    return getLocalStore().getBookingsByCustomer(customerId);
+    return this.enrichBookingsWithPublicIds(getLocalStore().getBookingsByCustomer(customerId));
   }
 
   async getBookingsByProvider(providerId: string): Promise<Booking[]> {
@@ -1378,7 +1473,7 @@ export class SupabaseRepository {
           .order('created_at', { ascending: false });
 
         if (!error && data) {
-          const bookings = data as unknown as Booking[];
+          const bookings = await this.enrichBookingsWithPublicIds(data as unknown as Booking[]);
           bookings.forEach(b => getLocalStore().createBooking(b));
           return bookings;
         }
@@ -1386,7 +1481,7 @@ export class SupabaseRepository {
         console.warn('[Repository] getBookingsByProvider error:', e);
       }
     }
-    return getLocalStore().getBookingsByProvider(providerId);
+    return this.enrichBookingsWithPublicIds(getLocalStore().getBookingsByProvider(providerId));
   }
 
   async getBookingById(bookingId: string): Promise<Booking | null> {
@@ -1405,13 +1500,17 @@ export class SupabaseRepository {
           .single();
 
         if (!error && data) {
-          return data as unknown as Booking;
+          const [enriched] = await this.enrichBookingsWithPublicIds([data as unknown as Booking]);
+          return enriched;
         }
       } catch (e) {
         console.warn('[Repository] getBookingById error:', e);
       }
     }
-    return getLocalStore().getBookingById(bookingId) || getLocalStore().getBookingById(validBookingId) || null;
+    const local = getLocalStore().getBookingById(bookingId) || getLocalStore().getBookingById(validBookingId) || null;
+    if (!local) return null;
+    const [enriched] = await this.enrichBookingsWithPublicIds([local]);
+    return enriched;
   }
 
   async createBooking(booking: Booking): Promise<Booking> {
@@ -1838,7 +1937,7 @@ export class SupabaseRepository {
           .limit(limit);
 
         if (!error && data) {
-          return data as unknown as Booking[];
+          return this.enrichBookingsWithPublicIds(data as unknown as Booking[]);
         }
       } catch (e) {
         console.warn('[Repository] getAllBookings error:', e);
@@ -1847,7 +1946,7 @@ export class SupabaseRepository {
     if (getSupabaseConfigStatus().isConfigured) {
       return [];
     }
-    return getLocalStore().getAllBookings();
+    return this.enrichBookingsWithPublicIds(getLocalStore().getAllBookings());
   }
 
   // -------------------------------------------------------------
@@ -2092,6 +2191,148 @@ export class SupabaseRepository {
     }
 
     return getLocalStore().getReviewsBySpace(spaceId) as any;
+  }
+
+  // -------------------------------------------------------------
+  // 10. HOW IT WORKS GUIDES & VIDEO WALKTHROUGHS
+  // -------------------------------------------------------------
+
+  private isMissingGuidesRelation(err: any): boolean {
+    const code = err?.code || '';
+    const msg = String(err?.message || '').toLowerCase();
+    return code === 'PGRST205' || code === '42P01' || msg.includes('how_it_works_guides');
+  }
+
+  async getHowItWorksGuides(publishedOnly = false): Promise<{
+    guides: HowItWorksGuide[];
+    tableMissing: boolean;
+  }> {
+    const config = getSupabaseConfigStatus();
+    const supabase = getSupabaseServiceRoleClient() || (await this.getClient());
+
+    if (supabase && process.env.NODE_ENV !== 'test') {
+      try {
+        let query = supabase
+          .from('how_it_works_guides')
+          .select('*')
+          .order('display_order', { ascending: true })
+          .order('created_at', { ascending: false });
+
+        if (publishedOnly) {
+          query = query.eq('is_published', true);
+        }
+
+        const { data, error } = await query;
+        if (!error && data) {
+          const guides = data as HowItWorksGuide[];
+          return { guides, tableMissing: false };
+        }
+        if (error && this.isMissingGuidesRelation(error)) {
+          return {
+            guides: getLocalStore().getGuides(publishedOnly),
+            tableMissing: true,
+          };
+        }
+        if (error) {
+          console.warn('[Repository] getHowItWorksGuides error:', error.message);
+        }
+      } catch (err: any) {
+        console.warn('[Repository] getHowItWorksGuides exception:', err?.message);
+      }
+    }
+
+    return {
+      guides: getLocalStore().getGuides(publishedOnly),
+      tableMissing: config.isConfigured,
+    };
+  }
+
+  async upsertHowItWorksGuide(
+    input: Partial<HowItWorksGuide> &
+      Pick<HowItWorksGuide, 'title' | 'content_type' | 'category' | 'summary' | 'body'>
+  ): Promise<{ guide: HowItWorksGuide; persistedToDb: boolean }> {
+    const now = new Date().toISOString();
+    const validId = input.id ? ensureValidUuid(input.id) : crypto.randomUUID();
+    const normalized: HowItWorksGuide = {
+      id: validId,
+      title: input.title.trim(),
+      content_type: input.content_type,
+      category: input.category,
+      summary: input.summary.trim(),
+      body: input.body.trim(),
+      video_url: input.video_url?.trim() || null,
+      thumbnail_url: input.thumbnail_url?.trim() || null,
+      duration_label: input.duration_label?.trim() || null,
+      display_order: Number.isFinite(Number(input.display_order)) ? Number(input.display_order) : 0,
+      is_published: input.is_published ?? true,
+      created_by: input.created_by ? ensureValidUuid(input.created_by) : null,
+      created_at: input.created_at || now,
+      updated_at: now,
+    };
+
+    const config = getSupabaseConfigStatus();
+    const supabase = getSupabaseServiceRoleClient() || (await this.getClient());
+
+    if (supabase && process.env.NODE_ENV !== 'test') {
+      const dbPayload: Record<string, unknown> = {
+        id: normalized.id,
+        title: normalized.title,
+        content_type: normalized.content_type,
+        category: normalized.category,
+        summary: normalized.summary,
+        body: normalized.body,
+        video_url: normalized.video_url,
+        thumbnail_url: normalized.thumbnail_url,
+        duration_label: normalized.duration_label,
+        display_order: normalized.display_order,
+        is_published: normalized.is_published,
+        updated_at: normalized.updated_at,
+      };
+      if (normalized.created_by) {
+        dbPayload.created_by = normalized.created_by;
+      }
+
+      const { data, error } = await supabase
+        .from('how_it_works_guides')
+        .upsert(dbPayload)
+        .select()
+        .single();
+
+      if (!error && data) {
+        const saved = data as HowItWorksGuide;
+        getLocalStore().upsertGuide(saved);
+        return { guide: saved, persistedToDb: true };
+      }
+
+      if (error && !this.isMissingGuidesRelation(error)) {
+        throw new Error(`Failed to save guide: ${error.message}`);
+      }
+    } else if (config.isConfigured && process.env.NODE_ENV !== 'test') {
+      throw new Error('Database connection unavailable while saving guide.');
+    }
+
+    getLocalStore().upsertGuide(normalized);
+    return { guide: normalized, persistedToDb: false };
+  }
+
+  async deleteHowItWorksGuide(id: string): Promise<{ deleted: boolean; persistedToDb: boolean }> {
+    const validId = ensureValidUuid(id);
+    const supabase = getSupabaseServiceRoleClient() || (await this.getClient());
+
+    if (supabase && process.env.NODE_ENV !== 'test') {
+      const { error } = await supabase.from('how_it_works_guides').delete().eq('id', validId);
+      if (!error) {
+        getLocalStore().deleteGuide(id);
+        getLocalStore().deleteGuide(validId);
+        return { deleted: true, persistedToDb: true };
+      }
+      if (!this.isMissingGuidesRelation(error)) {
+        throw new Error(`Failed to delete guide: ${error.message}`);
+      }
+    }
+
+    const removed = getLocalStore().deleteGuide(id) || getLocalStore().deleteGuide(validId);
+    return { deleted: removed, persistedToDb: false };
   }
 }
 

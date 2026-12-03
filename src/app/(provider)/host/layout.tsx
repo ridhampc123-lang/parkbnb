@@ -19,6 +19,9 @@ export default async function HostLayout({
   if (!session.isAuthenticated) {
     redirect('/login');
   }
+  if (session.role === 'customer') {
+    redirect('/account');
+  }
 
   const provider = session.user?.id ? await repository.getProviderProfile(session.user.id) : null;
   const isVerified = provider?.verification_status === 'approved';

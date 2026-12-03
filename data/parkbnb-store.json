@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "saved_at": "2026-12-01T06:25:00.858Z",
+  "saved_at": "2026-12-02T04:22:11.396Z",
   "profiles": [
     [
       "usr-admin-system-01",
@@ -21,31 +21,16 @@
       "518fda95-5693-423b-b63b-9b689eeb31e6",
       {
         "id": "518fda95-5693-423b-b63b-9b689eeb31e6",
+        "customer_public_id": "PBN-C-K946329K",
         "full_name": "ParkBnB Master Admin",
         "email": "admin@parkbnb.in",
         "phone": "9876543210",
         "phone_verified": true,
         "role": "super_admin",
+        "status": "active",
         "avatar_url": null,
         "created_at": "2026-11-21T15:30:02.099808+00:00",
-        "updated_at": "2026-11-26T02:20:13.24+00:00",
-        "customer_public_id": "PBN-C-Z8NCEMYQ",
-        "phone_verified_at": null,
-        "status": "active",
-        "privacy_settings": {
-          "marketing_emails": false,
-          "in_app_notifications": true
-        },
-        "notification_preferences": {
-          "sms": true,
-          "email": false,
-          "whatsapp": true
-        },
-        "preferred_vehicle_id": null,
-        "last_active_at": "2026-11-26T07:56:44.104163+00:00",
-        "risk_score": 0,
-        "password_hash": "61cf839dbdd2393968cb0037529e0abb259493ef78697e0867227ace93093025f83d26b42c304b370b843c0d60d4b4cdd11392792b6f1decd0324c782b096c53",
-        "password_salt": "9d5ff55a7ff8b76c5ca7a58e9cba2b0c"
+        "updated_at": "2026-11-26T02:20:13.24+00:00"
       }
     ],
     [
@@ -84,34 +69,16 @@
       "acdb8565-46ac-46ac-b160-4f73ec77668c",
       {
         "id": "acdb8565-46ac-46ac-b160-4f73ec77668c",
+        "customer_public_id": "PBN-C-9J6L3N3N",
         "full_name": "rajnikant",
         "email": "rajnikant@gmail.com",
         "phone": "9874512568",
         "phone_verified": true,
         "role": "customer",
+        "status": "active",
         "avatar_url": null,
         "created_at": "2026-11-30T07:31:18.043225+00:00",
-        "updated_at": "2026-11-30T07:31:48.666+00:00",
-        "customer_public_id": "PBN-C-9J6L3N3N",
-        "phone_verified_at": "2026-11-30T07:31:17.946+00:00",
-        "status": "active",
-        "privacy_settings": {
-          "marketing_emails": false,
-          "data_retention_days": 365,
-          "in_app_notifications": true
-        },
-        "notification_preferences": {
-          "sms": true,
-          "email": false,
-          "whatsapp": true
-        },
-        "preferred_vehicle_id": null,
-        "last_active_at": "2026-11-30T07:31:18.043225+00:00",
-        "risk_score": 0,
-        "password_hash": null,
-        "password_salt": null,
-        "preferred_city_id": "b03bd0a4-87e6-47ed-93e4-022fd13ee226",
-        "preferred_city": "Ahmedabad"
+        "updated_at": "2026-11-30T07:31:48.666+00:00"
       }
     ],
     [
@@ -149,31 +116,16 @@
       "b7bfc8aa-cfb9-48bb-93ec-a367cf71d32f",
       {
         "id": "b7bfc8aa-cfb9-48bb-93ec-a367cf71d32f",
+        "customer_public_id": "PBN-C-722UWKDG",
         "full_name": "jayesh patel",
         "email": "jayesh@gmail.com",
         "phone": "9632541789",
         "phone_verified": false,
         "role": "provider",
+        "status": "active",
         "avatar_url": null,
         "created_at": "2026-12-01T11:46:16.203095+00:00",
-        "updated_at": "2026-12-01T06:16:15.883+00:00",
-        "customer_public_id": "PBN-C-722UWKDG",
-        "phone_verified_at": null,
-        "status": "active",
-        "privacy_settings": {
-          "marketing_emails": false,
-          "in_app_notifications": true
-        },
-        "notification_preferences": {
-          "sms": true,
-          "email": false,
-          "whatsapp": true
-        },
-        "preferred_vehicle_id": null,
-        "last_active_at": "2026-12-01T11:46:16.203095+00:00",
-        "risk_score": 0,
-        "password_hash": "af667cb64f9591292187ccb1de2b485651030f30c8af4d5a74a8d4d7234b257e6d40a3d8840e410e3a4bac339578668b0647f05e8cb812cc87d119bbe3750ec0",
-        "password_salt": "7f42e036cb64069834f76e30a91b2354"
+        "updated_at": "2026-12-01T06:16:15.883+00:00"
       }
     ]
   ],
@@ -228,23 +180,23 @@
       "b7bfc8aa-cfb9-48bb-93ec-a367cf71d32f",
       {
         "id": "b7bfc8aa-cfb9-48bb-93ec-a367cf71d32f",
+        "owner_public_id": "PBN-O-KYBZ3S2U",
         "provider_type": "individual_residential",
         "business_name": null,
         "pan_number": null,
         "gstin": null,
         "verification_status": "approved",
-        "rejection_reason": null,
         "verified_at": null,
         "verified_by": null,
+        "bank_name": null,
+        "bank_account_holder": null,
         "bank_account_number": null,
         "bank_ifsc_code": null,
-        "bank_account_holder": null,
-        "created_at": "2026-12-01T11:49:22.752001+00:00",
-        "updated_at": "2026-12-01T11:49:22.752001+00:00",
-        "owner_public_id": "PBN-O-KYBZ3S2U",
         "upi_id": null,
         "payout_preference": "bank_transfer",
-        "commission_rate": 0.15
+        "commission_rate": 0.15,
+        "created_at": "2026-12-01T11:49:22.752001+00:00",
+        "updated_at": "2026-12-01T11:49:22.752001+00:00"
       }
     ]
   ],
@@ -292,21 +244,18 @@
       {
         "id": "e3bbbe89-8a1d-4632-befb-39c49aeff466",
         "provider_id": "b7bfc8aa-cfb9-48bb-93ec-a367cf71d32f",
-        "country_id": "11111111-1111-4111-a111-000000000001",
-        "state_id": "22222222-2222-4222-a222-000000000001",
-        "city_id": "b03bd0a4-87e6-47ed-93e4-022fd13ee226",
-        "locality_id": null,
         "title": "shivalik wave",
         "property_type": "apartment_complex",
         "address_line1": "tower b 22",
-        "landmark": "near sg highway",
+        "address_line2": null,
+        "landmark": null,
+        "google_maps_link": null,
         "area": "New SG Road",
         "city": "Ahmedabad",
         "postal_code": "380061",
         "latitude": 23.097,
         "longitude": 72.536,
-        "google_maps_link": "https://maps.app.goo.gl/RZQXcw38W7UTV5BV7",
-        "created_at": "2026-12-01T06:19:22.056Z"
+        "created_at": "2026-12-01T11:49:23.349988+00:00"
       }
     ]
   ],
@@ -336,7 +285,7 @@
         "status": "approved",
         "is_active": true,
         "created_at": "2026-11-30T05:52:41.524319+00:00",
-        "updated_at": "2026-11-30T05:53:01.484+00:00",
+        "updated_at": "2026-12-02T06:57:56.244+00:00",
         "vehicle_types": [
           "car_sedan",
           "car_suv",
@@ -346,6 +295,13 @@
         "owner_public_id": "PBN-O-PEUN465D",
         "google_maps_link": "https://www.google.com/maps/search/?api=1&query=23.0338,72.515",
         "landmark": "Ndjdj",
+        "availability_status": "open",
+        "availability_schedule_mode": "every_day",
+        "availability_timezone": "Asia/Kolkata",
+        "availability_updated_at": "2026-12-02T06:57:56.243+00:00",
+        "availability_updated_by": "a0c04c60-eddb-4e48-b348-bae1174a8cc2",
+        "admin_availability_override": null,
+        "min_lead_time_minutes": 0,
         "property": {
           "id": "c79e3c96-0b89-4dda-a4d8-df46133b8d91",
           "area": "Bodakdev",
@@ -418,6 +374,13 @@
         "owner_public_id": "PBN-O-BNZUZ8ZP",
         "google_maps_link": "https://www.google.com/maps/search/?api=1&query=23.0338,72.515",
         "landmark": "Jffjjd",
+        "availability_status": "open",
+        "availability_schedule_mode": "every_day",
+        "availability_timezone": "Asia/Kolkata",
+        "availability_updated_at": "2026-12-01T12:03:23.534759+00:00",
+        "availability_updated_by": null,
+        "admin_availability_override": null,
+        "min_lead_time_minutes": 0,
         "property": {
           "id": "4c15824b-e8e7-4e0e-8212-7dac3b4f171e",
           "area": "I I M",
@@ -471,7 +434,7 @@
         "status": "approved",
         "is_active": true,
         "created_at": "2026-12-01T11:49:23.738305+00:00",
-        "updated_at": "2026-12-01T06:19:45.15+00:00",
+        "updated_at": "2026-12-01T06:37:58.725+00:00",
         "vehicle_types": [
           "car_sedan",
           "car_suv",
@@ -481,6 +444,13 @@
         "owner_public_id": "PBN-O-KYBZ3S2U",
         "google_maps_link": null,
         "landmark": null,
+        "availability_status": "open",
+        "availability_schedule_mode": "every_day",
+        "availability_timezone": "Asia/Kolkata",
+        "availability_updated_at": "2026-12-01T06:37:58.523+00:00",
+        "availability_updated_by": "b7bfc8aa-cfb9-48bb-93ec-a367cf71d32f",
+        "admin_availability_override": null,
+        "min_lead_time_minutes": 0,
         "property": {
           "id": "e3bbbe89-8a1d-4632-befb-39c49aeff466",
           "area": "New SG Road",
@@ -616,6 +586,19 @@
         "is_active": false,
         "created_at": "2026-11-30T07:31:51.534Z"
       }
+    ],
+    [
+      "hld-r5znr90",
+      {
+        "id": "hld-r5znr90",
+        "space_id": "ff7a4a7c-c1a8-48af-98d7-a4fd1de013d1",
+        "customer_id": "70a4b4bf-1069-4661-84e3-b8dfed5ec44c",
+        "start_time": "2026-12-01T04:30:00.000Z",
+        "end_time": "2026-12-01T08:30:00.000Z",
+        "expires_at": "2026-12-01T06:44:36.066Z",
+        "is_active": false,
+        "created_at": "2026-12-01T06:34:36.066Z"
+      }
     ]
   ],
   "bookings": [
@@ -681,6 +664,38 @@
         "gate_status": "booked",
         "owner_public_id": "PBN-O-PEUN465D",
         "space_public_id": "PBN-S-FRC92M4R"
+      }
+    ],
+    [
+      "ea3361db-9031-42c3-a698-834f07b592b1",
+      {
+        "id": "ea3361db-9031-42c3-a698-834f07b592b1",
+        "booking_reference": "PKB-20261201-OTL2",
+        "space_id": "ff7a4a7c-c1a8-48af-98d7-a4fd1de013d1",
+        "customer_id": "70a4b4bf-1069-4661-84e3-b8dfed5ec44c",
+        "provider_id": "b7bfc8aa-cfb9-48bb-93ec-a367cf71d32f",
+        "vehicle_id": "3eb5c9b9-ad06-4739-a56c-9d89c10a8e37",
+        "start_time": "2026-12-01T04:30:00+00:00",
+        "end_time": "2026-12-01T08:30:00+00:00",
+        "booking_duration_range": "[\"2026-12-01 04:30:00+00\",\"2026-12-01 08:30:00+00\"]",
+        "status": "confirmed",
+        "total_hours": 4,
+        "base_amount": 280,
+        "platform_fee": 42,
+        "tax_amount": 7.56,
+        "total_amount": 329.56,
+        "provider_payout_amount": 280,
+        "cancellation_reason": null,
+        "cancelled_at": null,
+        "check_in_at": null,
+        "check_out_at": null,
+        "created_at": "2026-12-01T12:04:36.365081+00:00",
+        "updated_at": "2026-12-01T06:34:40.554+00:00",
+        "booking_customer_reference": "PBN-REF-6WAE6IT8",
+        "customer_display_name": "mehul p.",
+        "gate_status": "booked",
+        "owner_public_id": "PBN-O-KYBZ3S2U",
+        "space_public_id": "PBN-S-KHGSZMCN"
       }
     ]
   ],
@@ -770,8 +785,102 @@
       ]
     ]
   ],
-  "notifications": [],
-  "availabilityBlocks": [],
+  "notifications": [
+    [
+      "notif_1796107195383_1rjro",
+      {
+        "id": "notif_1796107195383_1rjro",
+        "user_id": "70a4b4bf-1069-4661-84e3-b8dfed5ec44c",
+        "title": "Parking Owner Replied to Your Review",
+        "message": "The host of Covered Basement Parking Bay replied: \"thanks\"",
+        "type": "booking",
+        "link": "/account/bookings/ea3361db-9031-42c3-a698-834f07b592b1",
+        "is_read": false,
+        "created_at": "2026-12-01T06:39:55.383Z"
+      }
+    ]
+  ],
+  "availabilityBlocks": [
+    [
+      "00c3fd43-a294-4c68-9e6e-806ae53e23e7",
+      {
+        "id": "00c3fd43-a294-4c68-9e6e-806ae53e23e7",
+        "space_id": "ff7a4a7c-c1a8-48af-98d7-a4fd1de013d1",
+        "provider_id": "b7bfc8aa-cfb9-48bb-93ec-a367cf71d32f",
+        "block_type": "full_day",
+        "start_time": "2026-12-03T18:30:00+00:00",
+        "end_time": "2026-12-04T18:29:00+00:00",
+        "reason": "blotc",
+        "private_note": "blotc",
+        "is_active": true,
+        "created_by": "b7bfc8aa-cfb9-48bb-93ec-a367cf71d32f",
+        "created_at": "2026-12-02T08:58:19.789289+00:00"
+      }
+    ]
+  ],
+  "weeklyScheduleRules": [
+    [
+      "ff7a4a7c-c1a8-48af-98d7-a4fd1de013d1",
+      []
+    ]
+  ],
+  "availabilityAuditLogs": [
+    {
+      "id": "5db509b0-17d7-484d-a934-a80a82d00654",
+      "created_at": "2026-12-02T03:28:19.600Z",
+      "space_id": "ff7a4a7c-c1a8-48af-98d7-a4fd1de013d1",
+      "actor_id": "b7bfc8aa-cfb9-48bb-93ec-a367cf71d32f",
+      "actor_role": "owner",
+      "action_type": "BLOCK_CREATED",
+      "new_state": {
+        "start_time": "2026-12-03T18:30:00.000Z",
+        "end_time": "2026-12-04T18:29:00.000Z",
+        "block_type": "full_day"
+      },
+      "reason": "blotc",
+      "reference_id": "00c3fd43-a294-4c68-9e6e-806ae53e23e7"
+    },
+    {
+      "id": "acd821d6-d3ca-407f-9c82-8e830c371d89",
+      "created_at": "2026-12-01T06:37:58.953Z",
+      "space_id": "ff7a4a7c-c1a8-48af-98d7-a4fd1de013d1",
+      "actor_id": "b7bfc8aa-cfb9-48bb-93ec-a367cf71d32f",
+      "actor_role": "owner",
+      "action_type": "OWNER_OPENED_LISTING",
+      "previous_state": {
+        "availability_status": "closed"
+      },
+      "new_state": {
+        "availability_status": "open"
+      },
+      "reason": "Bulk owner open action"
+    },
+    {
+      "id": "27649741-8bb1-42c2-8ad7-336b20d7cb8c",
+      "created_at": "2026-12-01T06:37:18.443Z",
+      "space_id": "ff7a4a7c-c1a8-48af-98d7-a4fd1de013d1",
+      "actor_id": "b7bfc8aa-cfb9-48bb-93ec-a367cf71d32f",
+      "actor_role": "owner",
+      "action_type": "OWNER_CLOSED_LISTING",
+      "previous_state": {
+        "availability_status": "open"
+      },
+      "new_state": {
+        "availability_status": "closed"
+      },
+      "reason": "Owner closed listing for new bookings"
+    }
+  ],
+  "bookingExtensions": [],
+  "bookingCheckoutEvents": [],
+  "bookingStatusHistory": [],
+  "notificationEvents": [],
+  "notificationRecords": [],
+  "notificationDevices": [],
+  "notificationPreferencesMap": [],
+  "notificationJobs": [],
+  "notificationDeliveries": [],
+  "occupancyConfirmations": [],
   "refundRecords": [],
   "deletionRequests": [],
   "countries": [
@@ -1190,6 +1299,63 @@
       }
     ]
   ],
+  "guides": [
+    [
+      "11111111-1111-4111-a111-100000000001",
+      {
+        "id": "11111111-1111-4111-a111-100000000001",
+        "title": "How Drivers Find, Hold & Enter Verified Parking in 60 Seconds",
+        "content_type": "post",
+        "category": "driver",
+        "summary": "Step-by-step walkthrough from selecting your city and checking vehicle clearance to receiving your gate access pass.",
+        "body": "1. Choose your city and destination corridor (or use Near Me GPS) to view only live, approved spaces.\n\n2. Select your arrival and departure times along with your vehicle type so incompatible bay dimensions or active bookings are automatically filtered out.\n\n3. Start checkout to lock a 10-minute concurrency hold on that bay—guaranteeing nobody else books the slot while you pay.\n\n4. After payment confirmation, open your digital Booking Pass to view exact gate directions, checkpoint notes, and your verified slot identifier.",
+        "video_url": null,
+        "thumbnail_url": null,
+        "duration_label": "2 min read",
+        "display_order": 1,
+        "is_published": true,
+        "created_at": "2026-12-02T03:49:13.891Z",
+        "updated_at": "2026-12-02T03:49:13.891Z"
+      }
+    ],
+    [
+      "11111111-1111-4111-a111-100000000002",
+      {
+        "id": "11111111-1111-4111-a111-100000000002",
+        "title": "How Property Owners List a Spot, Pass KYC & Manage Availability",
+        "content_type": "post",
+        "category": "host",
+        "summary": "Learn what documents are reviewed, how our team verifies listings, and how hosts control open/closed windows.",
+        "body": "1. Register as a Parking Host and submit your society allotment letter, NOC, or commercial property ownership details.\n\n2. Add bay specifications including vehicle compatibility (Hatchback, Sedan, SUV, Two-Wheeler, or EV), hourly/daily pricing, and gate instructions.\n\n3. Once approved by ParkBnB Verification Operations, your space immediately goes live in your city discovery feed.\n\n4. Use the Host Calendar & Availability controls at any time to block maintenance hours or set recurring weekly open hours without affecting existing confirmed bookings.",
+        "video_url": null,
+        "thumbnail_url": null,
+        "duration_label": "3 min read",
+        "display_order": 2,
+        "is_published": true,
+        "created_at": "2026-12-02T03:49:13.891Z",
+        "updated_at": "2026-12-02T03:49:13.891Z"
+      }
+    ],
+    [
+      "11111111-1111-4111-a111-100000000003",
+      {
+        "id": "11111111-1111-4111-a111-100000000003",
+        "title": "Mutual Privacy Shield & Gate Clearance Explained",
+        "content_type": "post",
+        "category": "safety",
+        "summary": "How ParkBnB protects personal phone numbers while giving security guards exact vehicle plate verification.",
+        "body": "ParkBnB never exposes personal mobile numbers or email addresses between drivers and space owners.\n\nGate guards and hosts see only your masked display name, unique Booking Privacy Reference (PBN-REF-XXXX), and verified vehicle license plate.\n\nIf an access issue ever occurs at arrival, drivers can raise an immediate dispute within 30 minutes for priority resolution or a 100% refund.",
+        "video_url": null,
+        "thumbnail_url": null,
+        "duration_label": "2 min read",
+        "display_order": 3,
+        "is_published": true,
+        "created_at": "2026-12-02T03:49:13.891Z",
+        "updated_at": "2026-12-02T03:49:13.891Z"
+      }
+    ]
+  ],
+  "guidesInitialized": true,
   "ledger": [
     {
       "id": "0e8dcc19-6d53-4ee9-8f05-ca330e19b216",
@@ -1262,6 +1428,42 @@
       "description": "Net payable to provider for booking PKB-20261130-OVW0",
       "reference_id": "995f6e6e-f60f-4d98-88cd-f295229d2ede",
       "created_at": "2026-11-30T07:32:01.294Z"
+    },
+    {
+      "id": "fb637569-0510-4145-8c20-16bc9c2c4da1",
+      "booking_id": "ea3361db-9031-42c3-a698-834f07b592b1",
+      "entry_type": "CUSTOMER_PAYMENT",
+      "debit_account": "GATEWAY_ESCROW",
+      "credit_account": "PLATFORM_UNEARNED",
+      "amount": 329.56,
+      "currency": "INR",
+      "description": "Customer payment for booking PKB-20261201-OTL2",
+      "reference_id": "pay_3vfh3fk5cr",
+      "created_at": "2026-12-01T06:34:40.776Z"
+    },
+    {
+      "id": "718ed66e-4c1d-4d13-9854-7d1684828f5d",
+      "booking_id": "ea3361db-9031-42c3-a698-834f07b592b1",
+      "entry_type": "PLATFORM_COMMISSION",
+      "debit_account": "PLATFORM_UNEARNED",
+      "credit_account": "PLATFORM_REVENUE",
+      "amount": 49.56,
+      "currency": "INR",
+      "description": "Platform fee + GST for booking PKB-20261201-OTL2",
+      "reference_id": "ea3361db-9031-42c3-a698-834f07b592b1",
+      "created_at": "2026-12-01T06:34:40.995Z"
+    },
+    {
+      "id": "aacc7296-9d20-4d61-b301-59ce5893f880",
+      "booking_id": "ea3361db-9031-42c3-a698-834f07b592b1",
+      "entry_type": "PROVIDER_PAYABLE",
+      "debit_account": "PLATFORM_UNEARNED",
+      "credit_account": "PROVIDER_ESCROW:b7bfc8aa-cfb9-48bb-93ec-a367cf71d32f",
+      "amount": 280,
+      "currency": "INR",
+      "description": "Net payable to provider for booking PKB-20261201-OTL2",
+      "reference_id": "ea3361db-9031-42c3-a698-834f07b592b1",
+      "created_at": "2026-12-01T06:34:41.188Z"
     }
   ],
   "reviews": [
@@ -1274,10 +1476,214 @@
       "comment": "good",
       "is_approved": true,
       "created_at": "2026-11-30T07:33:38.591Z"
+    },
+    {
+      "id": "20a323a0-ae55-4273-a6a1-af7fad494d71",
+      "booking_id": "ea3361db-9031-42c3-a698-834f07b592b1",
+      "space_id": "ff7a4a7c-c1a8-48af-98d7-a4fd1de013d1",
+      "customer_id": "70a4b4bf-1069-4661-84e3-b8dfed5ec44c",
+      "rating": 5,
+      "comment": "good",
+      "is_approved": true,
+      "created_at": "2026-12-01T06:39:31.856Z",
+      "response": {
+        "id": "resp_4q7n51o",
+        "review_id": "20a323a0-ae55-4273-a6a1-af7fad494d71",
+        "provider_id": "b7bfc8aa-cfb9-48bb-93ec-a367cf71d32f",
+        "response_text": "thanks",
+        "created_at": "2026-12-01T06:39:55.382Z"
+      }
     }
   ],
-  "tickets": [],
+  "tickets": [
+    {
+      "id": "8a270044-0aeb-494e-a921-12cce00d7fa4",
+      "ticket_number": "TKT-812455",
+      "user_id": "b7bfc8aa-cfb9-48bb-93ec-a367cf71d32f",
+      "subject": "qwdqwdwqdqw",
+      "category": "gate_incident",
+      "priority": "medium",
+      "status": "open",
+      "created_at": "2026-12-02T03:33:14.549Z",
+      "updated_at": "2026-12-02T03:33:14.549Z"
+    }
+  ],
   "auditLogs": [
+    {
+      "id": "aud-5zeocr3",
+      "timestamp": "2026-12-02T03:38:32.451Z",
+      "operator_email": "mehul@gmail.com",
+      "action": "GATE_CHECK_OUT",
+      "category": "booking",
+      "target_id": "ea3361db-9031-42c3-a698-834f07b592b1",
+      "details": "Customer released spot. Overstay minutes: 1149"
+    },
+    {
+      "id": "aud-jukz8sy",
+      "timestamp": "2026-12-02T03:38:32.449Z",
+      "operator_email": "customer",
+      "action": "DRIVER_SELF_CHECK_OUT",
+      "category": "booking",
+      "target_id": "ea3361db-9031-42c3-a698-834f07b592b1",
+      "target_name": "PKB-20261201-OTL2",
+      "details": "Driver confirmed departure. Slot slot b33 released back to inventory. Overstay: 1149m (Extra: ₹1400)"
+    },
+    {
+      "id": "aud-sba8oo7",
+      "timestamp": "2026-12-02T03:38:12.135Z",
+      "operator_email": "mehul@gmail.com",
+      "action": "GATE_CHECK_IN",
+      "category": "booking",
+      "target_id": "ea3361db-9031-42c3-a698-834f07b592b1",
+      "details": "Customer verified gate arrival and checked in."
+    },
+    {
+      "id": "aud-tr4n8pw",
+      "timestamp": "2026-12-02T03:38:12.133Z",
+      "operator_email": "customer",
+      "action": "DRIVER_SELF_CHECK_IN",
+      "category": "booking",
+      "target_id": "ea3361db-9031-42c3-a698-834f07b592b1",
+      "target_name": "PKB-20261201-OTL2",
+      "details": "Driver self-checked in at gate for vehicle GJ01ER9588. Slot assigned: slot b33"
+    },
+    {
+      "id": "aud-3q5gj5m",
+      "timestamp": "2026-12-02T03:28:19.797Z",
+      "operator_email": "owner:b7bfc8aa-cfb9-48bb-93ec-a367cf71d32f",
+      "action": "BLOCK_CREATED",
+      "category": "space",
+      "target_id": "ff7a4a7c-c1a8-48af-98d7-a4fd1de013d1",
+      "details": "blotc"
+    },
+    {
+      "id": "aud-m3dx4i2",
+      "timestamp": "2026-12-01T06:41:40.601Z",
+      "operator_email": "admin@parkbnb.in",
+      "action": "UNIVERSAL_LOOKUP_OWNER",
+      "category": "host",
+      "target_id": "PBN-O-KYBZ3S2U",
+      "target_name": "jayesh patel",
+      "details": "Staff performed forensic universal lookup on Owner ID: PBN-O-KYBZ3S2U"
+    },
+    {
+      "id": "aud-szzgiat",
+      "timestamp": "2026-12-01T06:41:32.383Z",
+      "operator_email": "admin@parkbnb.in",
+      "action": "UNIVERSAL_LOOKUP_BOOKING",
+      "category": "booking",
+      "target_id": "PKB-20261201-OTL2",
+      "target_name": "mehul p.",
+      "details": "Staff performed forensic universal lookup on Booking Ref: PKB-20261201-OTL2"
+    },
+    {
+      "id": "aud-msjorlo",
+      "timestamp": "2026-12-01T06:40:43.813Z",
+      "operator_email": "admin@parkbnb.in",
+      "action": "UNIVERSAL_LOOKUP_OWNER",
+      "category": "host",
+      "target_id": "PBN-O-KYBZ3S2U",
+      "target_name": "jayesh patel",
+      "details": "Staff performed forensic universal lookup on Owner ID: PBN-O-KYBZ3S2U"
+    },
+    {
+      "id": "aud-owmnsa5",
+      "timestamp": "2026-12-01T06:40:30.576Z",
+      "operator_email": "admin@parkbnb.in",
+      "action": "UNIVERSAL_LOOKUP_BOOKING",
+      "category": "booking",
+      "target_id": "PKB-20261201-OTL2",
+      "target_name": "mehul p.",
+      "details": "Staff performed forensic universal lookup on Booking Ref: PKB-20261201-OTL2"
+    },
+    {
+      "id": "aud-tobvwb0",
+      "timestamp": "2026-12-01T06:40:28.250Z",
+      "operator_email": "admin@parkbnb.in",
+      "action": "UNIVERSAL_LOOKUP_BOOKING",
+      "category": "booking",
+      "target_id": "PKB-20261201-OTL2",
+      "target_name": "mehul p.",
+      "details": "Staff performed forensic universal lookup on Booking Ref: PKB-20261201-OTL2"
+    },
+    {
+      "id": "aud-mamztmh",
+      "timestamp": "2026-12-01T06:39:15.704Z",
+      "operator_email": "admin@parkbnb.in",
+      "action": "UNIVERSAL_LOOKUP_BOOKING",
+      "category": "booking",
+      "target_id": "PKB-20261201-OTL2",
+      "target_name": "mehul p.",
+      "details": "Staff performed forensic universal lookup on Booking Ref: PKB-20261201-OTL2"
+    },
+    {
+      "id": "aud-a6k90tb",
+      "timestamp": "2026-12-01T06:39:13.293Z",
+      "operator_email": "admin@parkbnb.in",
+      "action": "UNIVERSAL_LOOKUP_BOOKING",
+      "category": "booking",
+      "target_id": "PKB-20261201-OTL2",
+      "target_name": "mehul p.",
+      "details": "Staff performed forensic universal lookup on Booking Ref: PKB-20261201-OTL2"
+    },
+    {
+      "id": "aud-qhegenh",
+      "timestamp": "2026-12-01T06:37:59.151Z",
+      "operator_email": "owner:b7bfc8aa-cfb9-48bb-93ec-a367cf71d32f",
+      "action": "OWNER_OPENED_LISTING",
+      "category": "space",
+      "target_id": "ff7a4a7c-c1a8-48af-98d7-a4fd1de013d1",
+      "details": "Bulk owner open action"
+    },
+    {
+      "id": "aud-5f7v3oq",
+      "timestamp": "2026-12-01T06:37:19.399Z",
+      "operator_email": "jayesh@gmail.com",
+      "action": "LISTING_CLOSED_BY_OWNER",
+      "category": "space",
+      "target_id": "ff7a4a7c-c1a8-48af-98d7-a4fd1de013d1",
+      "target_name": "Covered Basement Parking Bay",
+      "details": "Owner closed listing for new bookings"
+    },
+    {
+      "id": "aud-4v9h5zt",
+      "timestamp": "2026-12-01T06:37:18.666Z",
+      "operator_email": "owner:b7bfc8aa-cfb9-48bb-93ec-a367cf71d32f",
+      "action": "OWNER_CLOSED_LISTING",
+      "category": "space",
+      "target_id": "ff7a4a7c-c1a8-48af-98d7-a4fd1de013d1",
+      "details": "Owner closed listing for new bookings"
+    },
+    {
+      "id": "aud-sy67kia",
+      "timestamp": "2026-12-01T06:36:21.170Z",
+      "operator_email": "admin@parkbnb.in",
+      "action": "UNIVERSAL_LOOKUP_BOOKING",
+      "category": "booking",
+      "target_id": "PKB-20261201-OTL2",
+      "target_name": "mehul p.",
+      "details": "Staff performed forensic universal lookup on Booking Ref: PKB-20261201-OTL2"
+    },
+    {
+      "id": "aud-brhk23z",
+      "timestamp": "2026-12-01T06:34:41.605Z",
+      "operator_email": "mehul@gmail.com",
+      "action": "BOOKING_PAYMENT_CONFIRMED",
+      "category": "booking",
+      "target_id": "ea3361db-9031-42c3-a698-834f07b592b1",
+      "target_name": "PKB-20261201-OTL2",
+      "details": "Booking confirmed with payment ID: pay_3vfh3fk5cr. Net payable: ₹280"
+    },
+    {
+      "id": "aud-sfrfx6b",
+      "timestamp": "2026-12-01T06:34:36.272Z",
+      "operator_email": "mehul@gmail.com",
+      "action": "BOOKING_HOLD_CREATED",
+      "category": "booking",
+      "target_id": "ea3361db-9031-42c3-a698-834f07b592b1",
+      "target_name": "PKB-20261201-OTL2",
+      "details": "10-minute hold created for space Covered Basement Parking Bay. Amount: ₹329.56"
+    },
     {
       "id": "aud-2n1rldr",
       "timestamp": "2026-12-01T06:19:45.370Z",

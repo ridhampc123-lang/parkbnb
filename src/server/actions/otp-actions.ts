@@ -251,7 +251,6 @@ export async function verifyOtpAction(params: {
       role: 'customer',
       status: 'active',
       privacy_settings: {
-        marketing_emails: false,
         in_app_notifications: true,
         data_retention_days: 365,
       },
