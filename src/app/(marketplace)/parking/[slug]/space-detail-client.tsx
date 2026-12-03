@@ -41,6 +41,7 @@ import {
   initiateBookingPaymentOrderAction,
 } from '@/server/actions/cancellation-actions';
 import { DEFAULT_PARKING_TIMEZONE, localDateTimeToUtcIso } from '@/lib/availability/timezone';
+import { subscribePortalRealtimeEvents, usePortalRealtimeSync } from '@/lib/realtime/use-portal-sync';
 import { completeCustomerOnboardingAction } from '@/server/actions/auth-actions';
 import {
   checkMobileIdentityAction,
@@ -69,6 +70,8 @@ export function SpaceDetailClient({
 }) {
   const router = useRouter();
   const searchParams = useSearchParams();
+  usePortalRealtimeSync({ role: 'public', autoRefreshRouter: false });
+  const [realtimeAvailabilityTick, setRealtimeAvailabilityTick] = useState(0);
   const listingTimezone = space.availability_timezone || DEFAULT_PARKING_TIMEZONE;
 
   // -------------------------------------------------------------
@@ -259,6 +262,17 @@ export function SpaceDetailClient({
   // Real-Time Dynamic Slot Availability & Overlap Check
   // -------------------------------------------------------------
   useEffect(() => {
+    return subscribePortalRealtimeEvents(
+      (evt) => {
+        if (!evt.spaceId || evt.spaceId === space.id) {
+          setRealtimeAvailabilityTick((t) => t + 1);
+        }
+      },
+      ['space', 'booking', 'cancellation']
+    );
+  }, [space.id]);
+
+  useEffect(() => {
     let cancelled = false;
 
     async function checkSlot() {
@@ -305,7 +319,7 @@ export function SpaceDetailClient({
     return () => {
       cancelled = true;
     };
-  }, [space.id, startDate, startTime, endDate, endTime, vehicleType, listingTimezone]);
+  }, [space.id, startDate, startTime, endDate, endTime, vehicleType, listingTimezone, realtimeAvailabilityTick]);
 
   // -------------------------------------------------------------
   // 6. Step 2 -> Step 3 Action: Customer Clicks "Book Now"

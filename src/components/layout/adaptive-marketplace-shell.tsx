@@ -1,7 +1,7 @@
 import { cookies } from 'next/headers';
 import { getServerSession } from '@/lib/auth/session';
 import { repository } from '@/lib/db/supabase-repository';
-import { getLocalStore } from '@/lib/store/marketplace-store';
+import { notificationService } from '@/lib/notifications/notification-service';
 import { Navbar } from '@/components/ui/navbar';
 import { Footer } from '@/components/ui/footer';
 import { UserNavbar } from '@/components/layout/user-navbar';
@@ -52,9 +52,8 @@ export async function AdaptiveMarketplaceShell({
         cookieStore.get('parkbnb_city_name')?.value ||
         session.profile?.preferred_city ||
         null;
-      const unreadAlerts = getLocalStore()
-        .getNotificationsByUser(session.user.id)
-        .filter((n) => !n.is_read).length;
+      const inbox = await notificationService.getUserNotifications(session.user.id, 30);
+      const unreadAlerts = inbox.unreadCount;
 
       return (
         <div className="min-h-screen flex flex-col bg-background text-foreground pb-20 md:pb-0">

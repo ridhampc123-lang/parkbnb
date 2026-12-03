@@ -50,7 +50,7 @@ export default async function HostLayout({
             <div>
               <div className="flex items-center gap-2">
                 <h1 className="text-sm sm:text-lg font-bold text-foreground">
-                  {provider?.business_name || session.profile?.full_name || 'Host Operations'}
+                  {provider?.business_name || session.profile?.full_name || 'Parking Host'}
                 </h1>
                 {isVerified ? (
                   <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">

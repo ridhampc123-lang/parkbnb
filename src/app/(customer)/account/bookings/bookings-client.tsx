@@ -14,8 +14,11 @@ import {
   QrCode,
   ShieldCheck,
   RotateCcw,
+  LogIn,
+  Loader2,
 } from 'lucide-react';
 import { Booking } from '@/types/database';
+import { customerCheckInAction } from '@/server/actions/booking-actions';
 
 type FilterTab = 'all' | 'upcoming' | 'active' | 'completed' | 'cancelled';
 
@@ -23,6 +26,8 @@ export function BookingsClient({ initialBookings }: { initialBookings: Booking[]
   const [bookings, setBookings] = useState<Booking[]>(initialBookings);
   const [activeTab, setActiveTab] = useState<FilterTab>('all');
   const [searchQuery, setSearchQuery] = useState('');
+  const [checkingInId, setCheckingInId] = useState<string | null>(null);
+  const [quickToast, setQuickToast] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
   useEffect(() => {
     setBookings(initialBookings);
@@ -85,6 +90,24 @@ export function BookingsClient({ initialBookings }: { initialBookings: Booking[]
   const activeCount = categorized.filter((b) => b.category === 'active').length;
   const completedCount = categorized.filter((b) => b.category === 'completed').length;
   const cancelledCount = categorized.filter((b) => b.category === 'cancelled').length;
+
+  async function handleQuickCheckIn(bookingId: string) {
+    setCheckingInId(bookingId);
+    setQuickToast(null);
+    const res = await customerCheckInAction(bookingId);
+    setCheckingInId(null);
+
+    if (res.error) {
+      setQuickToast({ type: 'error', message: res.error });
+    } else if (res.booking) {
+      setBookings((prev) => prev.map((b) => (b.id === bookingId ? { ...b, ...res.booking! } : b)));
+      setQuickToast({
+        type: 'success',
+        message: 'Checked in! Your gate pass is now live.',
+      });
+      setTimeout(() => setQuickToast(null), 3500);
+    }
+  }
 
   const filtered = categorized.filter((b) => {
     if (activeTab !== 'all' && b.category !== activeTab) return false;
@@ -219,6 +242,24 @@ export function BookingsClient({ initialBookings }: { initialBookings: Booking[]
         </div>
       </div>
 
+      {/* Quick Feedback Toast */}
+      {quickToast && (
+        <div
+          className={`p-3 rounded-control border text-xs font-semibold flex items-center gap-2 ${
+            quickToast.type === 'success'
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+              : 'bg-red-50 border-red-200 text-red-700'
+          }`}
+        >
+          {quickToast.type === 'success' ? (
+            <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" />
+          ) : (
+            <AlertCircle className="w-4 h-4 shrink-0 text-red-600" />
+          )}
+          <span>{quickToast.message}</span>
+        </div>
+      )}
+
       {/* Bookings List */}
       {filtered.length === 0 ? (
         <div className="bg-surface rounded-card p-12 border border-border text-center space-y-3">
@@ -262,7 +303,7 @@ export function BookingsClient({ initialBookings }: { initialBookings: Booking[]
             return (
               <div
                 key={b.id}
-                className={`bg-surface rounded-card p-5 border transition-all ${
+                className={`bg-surface rounded-card p-4 sm:p-5 border transition-all mobile-list-item ${
                   isLive
                     ? 'border-blue-500/60 shadow-md ring-1 ring-blue-500/20'
                     : 'border-border hover:border-primary/40'
@@ -340,18 +381,36 @@ export function BookingsClient({ initialBookings }: { initialBookings: Booking[]
                       <div className="text-[10px] text-muted-foreground">Paid (Base + 18% GST)</div>
                     </div>
 
-                    <Link
-                      href={`/account/bookings/${b.id}`}
-                      className={`px-3.5 py-1.5 font-semibold text-xs rounded-control transition-all flex items-center gap-1.5 shadow-sm ${
-                        isLive
-                          ? 'bg-blue-600 text-white hover:bg-blue-700'
-                          : 'bg-primary-soft text-primary hover:bg-primary hover:text-white'
-                      }`}
-                    >
-                      <QrCode className="w-3.5 h-3.5" />
-                      <span>{isLive ? 'Active Gate Pass' : 'View Pass & QR'}</span>
-                      <ArrowRight className="w-3.5 h-3.5" />
-                    </Link>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {b.status === 'confirmed' && b.checkout_status !== 'CHECKED_IN' && (
+                        <button
+                          type="button"
+                          onClick={() => handleQuickCheckIn(b.id)}
+                          disabled={checkingInId === b.id}
+                          className="px-3.5 py-2 font-bold text-xs rounded-control bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white shadow-sm transition-all flex items-center gap-1.5 min-h-[40px] disabled:opacity-60"
+                        >
+                          {checkingInId === b.id ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <LogIn className="w-3.5 h-3.5" />
+                          )}
+                          <span>{checkingInId === b.id ? 'Checking In...' : 'Check In'}</span>
+                        </button>
+                      )}
+
+                      <Link
+                        href={`/account/bookings/${b.id}`}
+                        className={`px-3.5 py-2 font-semibold text-xs rounded-control active:scale-95 transition-all flex items-center gap-1.5 shadow-sm min-h-[40px] ${
+                          isLive
+                            ? 'bg-blue-600 text-white hover:bg-blue-700'
+                            : 'bg-primary-soft text-primary hover:bg-primary hover:text-white'
+                        }`}
+                      >
+                        <QrCode className="w-3.5 h-3.5" />
+                        <span>{isLive ? 'Active Gate Pass' : 'View Pass & QR'}</span>
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </Link>
+                    </div>
                   </div>
                 </div>
               </div>

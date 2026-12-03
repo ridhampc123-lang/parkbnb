@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import { ParkingSpace, Locality } from '@/types/database';
 import { useLocationContext } from '@/components/location/location-provider';
+import { subscribePortalRealtimeEvents, usePortalRealtimeSync } from '@/lib/realtime/use-portal-sync';
 
 interface HomeDiscoveryClientProps {
   initialSpaces: ParkingSpace[];
@@ -30,6 +31,8 @@ interface HomeDiscoveryClientProps {
 
 export function HomeDiscoveryClient({ initialSpaces, initialCityName }: HomeDiscoveryClientProps) {
   const router = useRouter();
+  usePortalRealtimeSync({ role: 'public', autoRefreshRouter: false });
+  const initialMatchedRef = useRef(true);
   const {
     activeCities,
     selectedCity,
@@ -66,13 +69,17 @@ export function HomeDiscoveryClient({ initialSpaces, initialCityName }: HomeDisc
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  // Fetch city-strict spaces from backend whenever selectedCity changes
+  // Fetch city-strict spaces from backend whenever selectedCity changes (and subscribe to live space/booking updates)
   useEffect(() => {
+    if (!selectedCity) return;
     let cancelled = false;
-    async function fetchCitySpaces() {
+
+    async function fetchCitySpaces(showSpinner: boolean) {
       if (!selectedCity) return;
-      setSpaces([]); // Never show old city results while loading
-      setLoadingSpaces(true);
+      if (showSpinner) {
+        setSpaces([]); // Never show old city results while loading a different city
+        setLoadingSpaces(true);
+      }
       try {
         const res = await fetch(
           `/api/parking/search?cityId=${encodeURIComponent(selectedCity.id)}&cityName=${encodeURIComponent(selectedCity.name)}`,
@@ -83,17 +90,34 @@ export function HomeDiscoveryClient({ initialSpaces, initialCityName }: HomeDisc
           setSpaces(data.spaces || []);
         }
       } catch {
-        if (!cancelled) setSpaces([]);
+        if (!cancelled && showSpinner) setSpaces([]);
       } finally {
-        if (!cancelled) setLoadingSpaces(false);
+        if (!cancelled && showSpinner) setLoadingSpaces(false);
       }
     }
 
-    fetchCitySpaces();
+    const alreadyHydratedSameCity =
+      initialMatchedRef.current &&
+      initialSpaces.length > 0 &&
+      Boolean(initialCityName) &&
+      selectedCity.name.trim().toLowerCase() === initialCityName!.trim().toLowerCase();
+
+    if (alreadyHydratedSameCity) {
+      initialMatchedRef.current = false;
+    } else {
+      initialMatchedRef.current = false;
+      void fetchCitySpaces(true);
+    }
+
+    const unsub = subscribePortalRealtimeEvents(() => {
+      void fetchCitySpaces(false);
+    }, ['space', 'booking']);
+
     return () => {
       cancelled = true;
+      unsub();
     };
-  }, [selectedCity]);
+  }, [selectedCity, initialCityName, initialSpaces.length]);
 
   // Debounced area/locality autocomplete scoped to selectedCity
   useEffect(() => {

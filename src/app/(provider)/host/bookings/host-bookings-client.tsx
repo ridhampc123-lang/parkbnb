@@ -105,6 +105,7 @@ export function HostBookingsClient({
   const [unavailableDescription, setUnavailableDescription] = useState('');
   const [cancellationRequests, setCancellationRequests] = useState<CancellationRequest[]>(initialCancellationRequests);
   const [actionLoading, setActionLoading] = useState(false);
+  const [loadingBookingId, setLoadingBookingId] = useState<string | null>(null);
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
 
   const nowMs = Date.now();
@@ -164,6 +165,7 @@ export function HostBookingsClient({
     if (!confirm(promptMsg)) return;
 
     setActionLoading(true);
+    setLoadingBookingId(bookingId);
     const res = await ownerConfirmOccupancyAction({
       bookingId,
       action,
@@ -173,6 +175,7 @@ export function HostBookingsClient({
           : 'Owner confirmed vehicle still parked past scheduled checkout',
     });
     setActionLoading(false);
+    setLoadingBookingId(null);
 
     if (res.error) {
       alert(res.error);
@@ -212,8 +215,10 @@ export function HostBookingsClient({
     if (!confirm('Confirm driver arrival and grant security gate clearance?')) return;
 
     setActionLoading(true);
+    setLoadingBookingId(bookingId);
     const result = await hostCheckInAction(bookingId);
     setActionLoading(false);
+    setLoadingBookingId(null);
 
     if (result.error) {
       alert(result.error);
@@ -671,7 +676,7 @@ export function HostBookingsClient({
               const isActive = b.status === 'active';
 
               return (
-                <div key={b.id} className="p-4 space-y-3 bg-surface">
+                <div key={b.id} className="p-4 space-y-3 bg-surface mobile-list-item">
                   {/* Card Header: Slot, Status Pill, Payout */}
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
@@ -752,11 +757,15 @@ export function HostBookingsClient({
                         <button
                           type="button"
                           onClick={() => handleCheckIn(b.id)}
-                          disabled={actionLoading}
-                          className="flex-1 py-2.5 px-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-control shadow-xs flex items-center justify-center gap-1.5 transition-colors min-h-[44px]"
+                          disabled={loadingBookingId === b.id}
+                          className="flex-1 py-2.5 px-3 bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white font-bold text-xs rounded-control shadow-xs flex items-center justify-center gap-1.5 transition-all min-h-[44px] disabled:opacity-60"
                         >
-                          <Check className="w-4 h-4" />
-                          <span>Check In</span>
+                          {loadingBookingId === b.id ? (
+                            <Loader2 className="w-4 h-4 animate-spin" />
+                          ) : (
+                            <Check className="w-4 h-4" />
+                          )}
+                          <span>{loadingBookingId === b.id ? 'Checking In...' : 'Check In'}</span>
                         </button>
                         {!cancellationRequests.some(
                           (r) => r.booking_id === b.id && (r.status === 'submitted' || r.status === 'under_review')
@@ -783,18 +792,19 @@ export function HostBookingsClient({
                           <button
                             type="button"
                             onClick={() => handleRemoteOccupancy(b.id, 'vehicle_left')}
-                            disabled={actionLoading}
-                            className="flex-1 py-2.5 px-3 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-control shadow-xs min-h-[44px]"
+                            disabled={loadingBookingId === b.id}
+                            className="flex-1 py-2.5 px-3 bg-blue-600 hover:bg-blue-700 active:scale-95 text-white font-bold text-xs rounded-control shadow-xs min-h-[44px] transition-all flex items-center justify-center gap-1.5 disabled:opacity-60"
                           >
-                            Vehicle Has Left
+                            {loadingBookingId === b.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null}
+                            <span>Vehicle Has Left</span>
                           </button>
                           <button
                             type="button"
                             onClick={() => handleRemoteOccupancy(b.id, 'still_parked')}
-                            disabled={actionLoading}
-                            className="flex-1 py-2.5 px-3 bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs rounded-control shadow-xs min-h-[44px]"
+                            disabled={loadingBookingId === b.id}
+                            className="flex-1 py-2.5 px-3 bg-rose-600 hover:bg-rose-700 active:scale-95 text-white font-bold text-xs rounded-control shadow-xs min-h-[44px] transition-all flex items-center justify-center gap-1.5 disabled:opacity-60"
                           >
-                            Still Parked
+                            <span>Still Parked</span>
                           </button>
                         </>
                       )}

@@ -61,7 +61,7 @@ export default async function CustomerLayout({
       </div>
 
       {/* Mobile-First Persistent Bottom Navigation */}
-      <CustomerBottomNav unreadAlertsCount={unreadAlerts} />
+      <CustomerBottomNav isAuthenticated unreadAlertsCount={unreadAlerts} />
     </div>
   );
 }
