@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import {
   Users,
@@ -30,11 +30,18 @@ export type { DashboardMetrics };
 
 export function AdminDashboardClient({
   initialMetrics,
+  metricsByWindow,
 }: {
   initialMetrics: DashboardMetrics;
+  metricsByWindow?: {
+    today: DashboardMetrics;
+    '7days': DashboardMetrics;
+    '30days': DashboardMetrics;
+    all: DashboardMetrics;
+  };
 }) {
-  const [metrics] = useState<DashboardMetrics>(initialMetrics);
   const [timeFilter, setTimeFilter] = useState<'today' | '7days' | '30days' | 'all'>('all');
+  const metrics = metricsByWindow ? metricsByWindow[timeFilter] : initialMetrics;
   const [isExporting, setIsExporting] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
 
@@ -172,10 +179,13 @@ export function AdminDashboardClient({
             <p className="text-[11px] text-slate-500">Total customer collections</p>
           </div>
 
-          {/* Platform Revenue */}
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-2">
+          {/* Platform Revenue & Admin Commission */}
+          <Link
+            href="/admin/payments"
+            className="bg-slate-900 border border-purple-500/30 hover:border-purple-400 rounded-2xl p-5 space-y-2 transition-colors block"
+          >
             <div className="flex items-center justify-between text-slate-400 text-xs font-semibold">
-              <span>Platform Commission</span>
+              <span>Admin Commission Income</span>
               <div className="p-2 rounded-xl bg-purple-500/10 text-purple-400">
                 <TrendingUp className="w-4 h-4" />
               </div>
@@ -183,8 +193,15 @@ export function AdminDashboardClient({
             <p className="text-2xl sm:text-3xl font-extrabold text-purple-300 font-mono">
               ₹{metrics.platformRevenue.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
             </p>
-            <p className="text-[11px] text-slate-500">15% Convenience Fee + 18% GST</p>
-          </div>
+            <div className="flex items-center justify-between text-[11px]">
+              <span className="text-slate-400">
+                Rate: {((metrics.platformCommissionRate ?? 0.15) * 100).toFixed(1)}% + GST ({((metrics.gstRate ?? 0.18) * 100).toFixed(0)}%)
+              </span>
+              <span className="text-emerald-400 font-semibold">
+                Bal: ₹{(metrics.adminAccountBalance ?? metrics.platformRevenue).toLocaleString('en-IN')} →
+              </span>
+            </div>
+          </Link>
 
           {/* Owner Payable Balance */}
           <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-2">
@@ -276,9 +293,11 @@ export function AdminDashboardClient({
           </div>
 
           <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-1">
-            <span className="text-[11px] text-slate-400 font-medium">Active & Bookable</span>
+            <span className="text-[11px] text-slate-400 font-medium">Active &amp; Bookable</span>
             <p className="text-xl font-black text-emerald-400 font-mono">{metrics.activeListings}</p>
-            <span className="text-[10px] text-slate-500">Live in Ahmedabad search</span>
+            <Link href="/admin/listings" className="text-[10px] text-cyan-400 hover:underline block">
+              Inspect All Spaces →
+            </Link>
           </div>
 
           <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-1">
@@ -377,8 +396,8 @@ export function AdminDashboardClient({
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <div className="p-4 bg-slate-950 rounded-xl border border-slate-800 flex items-center justify-between">
+        <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
+          <Link href="/admin/disputes" className="p-4 bg-slate-950 rounded-xl border border-slate-800 hover:border-cyan-500/40 flex items-center justify-between transition-colors">
             <div>
               <span className="text-xs text-slate-400 font-medium">Support Tickets</span>
               <p className="text-xl font-black text-white font-mono">{metrics.supportTickets}</p>
@@ -386,9 +405,9 @@ export function AdminDashboardClient({
             <div className="p-2.5 rounded-xl bg-blue-500/10 text-blue-400">
               <LifeBuoy className="w-5 h-5" />
             </div>
-          </div>
+          </Link>
 
-          <div className="p-4 bg-slate-950 rounded-xl border border-slate-800 flex items-center justify-between">
+          <Link href="/admin/disputes" className="p-4 bg-slate-950 rounded-xl border border-slate-800 hover:border-amber-500/40 flex items-center justify-between transition-colors">
             <div>
               <span className="text-xs text-slate-400 font-medium">Open Access Disputes</span>
               <p className="text-xl font-black text-amber-400 font-mono">{metrics.openDisputes}</p>
@@ -396,9 +415,19 @@ export function AdminDashboardClient({
             <div className="p-2.5 rounded-xl bg-amber-500/10 text-amber-400">
               <AlertCircle className="w-5 h-5" />
             </div>
-          </div>
+          </Link>
 
-          <div className="p-4 bg-slate-950 rounded-xl border border-slate-800 flex items-center justify-between">
+          <Link href="/admin/bookings" className="p-4 bg-slate-950 rounded-xl border border-slate-800 hover:border-purple-500/40 flex items-center justify-between transition-colors">
+            <div>
+              <span className="text-xs text-slate-400 font-medium">Overdue / Overstays</span>
+              <p className="text-xl font-black text-purple-300 font-mono">{metrics.overdueBookingsCount || 0}</p>
+            </div>
+            <div className="p-2.5 rounded-xl bg-purple-500/10 text-purple-400">
+              <Clock className="w-5 h-5" />
+            </div>
+          </Link>
+
+          <Link href="/admin/cancellations" className="p-4 bg-slate-950 rounded-xl border border-slate-800 hover:border-rose-500/40 flex items-center justify-between transition-colors">
             <div>
               <span className="text-xs text-slate-400 font-medium">Refund Claims</span>
               <p className="text-xl font-black text-rose-400 font-mono">{metrics.refundRequests}</p>
@@ -406,7 +435,7 @@ export function AdminDashboardClient({
             <div className="p-2.5 rounded-xl bg-rose-500/10 text-rose-400">
               <IndianRupee className="w-5 h-5" />
             </div>
-          </div>
+          </Link>
         </div>
       </div>
     </div>

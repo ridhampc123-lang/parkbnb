@@ -1,6 +1,8 @@
 'use client';
 
 import { useState } from 'react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { Profile, CustomerVehicle, Booking, UserRole } from '@/types/database';
 import {
   toggleUserStatusAction,
@@ -376,7 +378,7 @@ export function CustomerManagementClient({
                   <th className="p-3.5">User Public ID</th>
                   <th className="p-3.5">Full Name</th>
                   <th className="p-3.5">Role</th>
-                  <th className="p-3.5">Contact (Masked)</th>
+                  <th className="p-3.5">Contact (Full Unmasked)</th>
                   <th className="p-3.5">Vehicles</th>
                   <th className="p-3.5">Reservations</th>
                   <th className="p-3.5">Spend</th>
@@ -391,12 +393,16 @@ export function CustomerManagementClient({
                     <tr key={customer.id} className="hover:bg-slate-800/40 transition-colors">
                       {/* Customer Public ID */}
                       <td className="p-3.5 font-mono font-bold text-cyan-400 text-[11px]">
-                        {customer.customer_public_id || 'PBN-C-PENDING'}
+                        <Link href={`/admin/users/${customer.id}`} className="hover:underline">
+                          {customer.customer_public_id || 'PBN-C-PENDING'}
+                        </Link>
                       </td>
 
                       {/* Name */}
                       <td className="p-3.5 font-semibold text-white">
-                        {customer.full_name}
+                        <Link href={`/admin/users/${customer.id}`} className="hover:text-cyan-300 transition-colors">
+                          {customer.full_name}
+                        </Link>
                       </td>
 
                       {/* Role Badge with Change Trigger */}
@@ -415,18 +421,16 @@ export function CustomerManagementClient({
                         </button>
                       </td>
 
-                      {/* Contact (Masked by default) */}
-                      <td className="p-3.5 space-y-0.5 text-slate-400 font-mono text-[11px]">
+                      {/* Contact (Full Unmasked for Admin Operations) */}
+                      <td className="p-3.5 space-y-0.5 text-slate-300 font-mono text-[11px]">
                         <div className="flex items-center gap-1">
-                          <Mail className="w-3 h-3 text-slate-500" />
-                          <span>
-                            {customer.email ? `${customer.email.slice(0, 3)}***@${customer.email.split('@')[1] || ''}` : 'No email'}
-                          </span>
+                          <Mail className="w-3 h-3 text-slate-500 shrink-0" />
+                          <span>{customer.email || 'No email'}</span>
                         </div>
                         {customer.phone && (
                           <div className="flex items-center gap-1">
-                            <Phone className="w-3 h-3 text-slate-500" />
-                            <span>{customer.phone.slice(0, 2)}****{customer.phone.slice(-4)}</span>
+                            <Phone className="w-3 h-3 text-slate-500 shrink-0" />
+                            <span>{customer.phone}</span>
                           </div>
                         )}
                       </td>
@@ -485,11 +489,18 @@ export function CustomerManagementClient({
                           Change Role
                         </button>
 
+                        <Link
+                          href={`/admin/users/${customer.id}`}
+                          className="px-2.5 py-1 bg-cyan-600/20 hover:bg-cyan-600/30 text-cyan-300 border border-cyan-500/30 rounded-lg text-[11px] font-semibold transition-colors inline-block"
+                        >
+                          Full File
+                        </Link>
+
                         <button
                           onClick={() => setSelectedCustomer(customer)}
                           className="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg text-[11px] font-semibold transition-colors"
                         >
-                          Details
+                          Quick View
                         </button>
 
                         <button
@@ -543,18 +554,18 @@ export function CustomerManagementClient({
 
                     {/* Name and Contact */}
                     <div>
-                      <h4 className="text-sm font-bold text-white">{customer.full_name}</h4>
-                      <div className="text-xs text-slate-400 font-mono space-y-0.5 mt-1">
+                      <Link href={`/admin/users/${customer.id}`} className="text-sm font-bold text-white hover:text-cyan-300">
+                        {customer.full_name}
+                      </Link>
+                      <div className="text-xs text-slate-300 font-mono space-y-0.5 mt-1">
                         <div className="flex items-center gap-1.5">
                           <Mail className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-                          <span>
-                            {customer.email ? `${customer.email.slice(0, 3)}***@${customer.email.split('@')[1] || ''}` : 'No email'}
-                          </span>
+                          <span>{customer.email || 'No email'}</span>
                         </div>
                         {customer.phone && (
                           <div className="flex items-center gap-1.5">
                             <Phone className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-                            <span>{customer.phone.slice(0, 2)}****{customer.phone.slice(-4)}</span>
+                            <span>{customer.phone}</span>
                           </div>
                         )}
                       </div>
@@ -593,12 +604,19 @@ export function CustomerManagementClient({
                         <span>Change Role</span>
                       </button>
 
+                      <Link
+                        href={`/admin/users/${customer.id}`}
+                        className="py-2 px-3 bg-cyan-600/20 hover:bg-cyan-600/30 text-cyan-300 border border-cyan-500/30 rounded-xl text-xs font-semibold transition-colors min-h-[44px] flex items-center justify-center"
+                      >
+                        Full File
+                      </Link>
+
                       <button
                         type="button"
                         onClick={() => setSelectedCustomer(customer)}
                         className="py-2 px-3 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl text-xs font-semibold transition-colors min-h-[44px] flex items-center justify-center"
                       >
-                        Details
+                        Quick View
                       </button>
 
                       <button
@@ -757,6 +775,14 @@ export function CustomerManagementClient({
                   <span className="font-semibold text-white">{selectedCustomer.full_name}</span>
                 </div>
                 <div>
+                  <span className="text-[10px] text-slate-500 block">Full Email:</span>
+                  <span className="font-mono text-slate-200 break-all">{selectedCustomer.email || 'Not provided'}</span>
+                </div>
+                <div>
+                  <span className="text-[10px] text-slate-500 block">Full Mobile Number:</span>
+                  <span className="font-mono text-slate-200">{selectedCustomer.phone || 'Not provided'}</span>
+                </div>
+                <div>
                   <span className="text-[10px] text-slate-500 block">Account Status:</span>
                   <span className={`font-bold uppercase ${selectedCustomer.status === 'suspended' ? 'text-rose-400' : 'text-emerald-400'}`}>
                     {selectedCustomer.status || 'active'}
@@ -800,21 +826,29 @@ export function CustomerManagementClient({
               </div>
 
               {/* Action Buttons in Modal */}
-              <div className="flex items-center justify-between pt-3 border-t border-slate-800">
-                <button
-                  type="button"
-                  onClick={() => {
-                    const c = selectedCustomer;
-                    setSelectedCustomer(null);
-                    setRoleModalCustomer(c);
-                    setTargetRole(c.role);
-                    setRoleReason('');
-                  }}
-                  className="px-3 py-2 bg-purple-600 hover:bg-purple-500 text-white font-bold rounded-xl transition-colors flex items-center gap-1.5"
-                >
-                  <UserCog className="w-4 h-4" />
-                  <span>Change Role</span>
-                </button>
+              <div className="flex items-center justify-between gap-2 pt-3 border-t border-slate-800">
+                <div className="flex items-center gap-2">
+                  <Link
+                    href={`/admin/users/${selectedCustomer.id}`}
+                    className="px-3 py-2 bg-cyan-600 hover:bg-cyan-500 text-white font-bold rounded-xl transition-colors"
+                  >
+                    Open Complete File →
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const c = selectedCustomer;
+                      setSelectedCustomer(null);
+                      setRoleModalCustomer(c);
+                      setTargetRole(c.role);
+                      setRoleReason('');
+                    }}
+                    className="px-3 py-2 bg-purple-600 hover:bg-purple-500 text-white font-bold rounded-xl transition-colors flex items-center gap-1.5"
+                  >
+                    <UserCog className="w-4 h-4" />
+                    <span>Change Role</span>
+                  </button>
+                </div>
 
                 <button
                   type="button"

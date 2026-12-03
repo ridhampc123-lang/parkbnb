@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   RotateCcw,
@@ -83,6 +83,16 @@ export function CancellationsClient({
   const [requests, setRequests] = useState<EnrichedRequest[]>(initialRequests);
   const [refunds, setRefunds] = useState<RefundEntity[]>(initialRefunds);
   const [policies, setPolicies] = useState<CancellationPolicy[]>(initialPolicies);
+
+  useEffect(() => {
+    setRequests(initialRequests);
+  }, [initialRequests]);
+  useEffect(() => {
+    setRefunds(initialRefunds);
+  }, [initialRefunds]);
+  useEffect(() => {
+    setPolicies(initialPolicies);
+  }, [initialPolicies]);
 
   // Filters
   const [search, setSearch] = useState('');

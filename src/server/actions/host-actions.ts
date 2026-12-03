@@ -7,6 +7,8 @@ import { repository } from '@/lib/db/supabase-repository';
 import { locationRepo } from '@/lib/location/location-repository';
 import { availabilityRepo } from '@/lib/availability/availability-repository';
 import { overstayRepo } from '@/lib/overstay/overstay-repository';
+import { notificationService } from '@/lib/notifications/notification-service';
+import { realtimeBus } from '@/lib/realtime/event-bus';
 
 /**
  * Host Gate Check-In: Confirms arrival of driver's vehicle at the gate, marks booking active
@@ -18,37 +20,79 @@ export async function hostCheckInAction(bookingId: string) {
   }
 
   const store = getLocalStore();
-  const result = store.hostCheckInBooking(bookingId, session.user.id);
+  // Always hydrate authoritative booking from Supabase DB before mutating local store
+  const prevBooking = (await repository.getBookingById(bookingId)) || store.getBookingById(bookingId);
+  if (!prevBooking) {
+    return { error: 'Booking reservation not found.' };
+  }
+  if (prevBooking.provider_id !== session.user.id) {
+    return { error: 'Unauthorized to manage clearance for this booking.' };
+  }
+
+  // Idempotency guard: if customer or host already checked in, snap UI smoothly without error
+  if (prevBooking.status === 'active' || prevBooking.checkout_status === 'CHECKED_IN') {
+    realtimeBus.emit({
+      domain: 'booking',
+      action: 'CHECKED_IN',
+      entityId: prevBooking.id,
+      bookingId: prevBooking.id,
+      spaceId: prevBooking.space_id,
+      customerId: prevBooking.customer_id,
+      providerId: prevBooking.provider_id,
+    });
+    return { success: true, alreadyCheckedIn: true, booking: prevBooking };
+  }
+
+  if (prevBooking.status !== 'confirmed') {
+    return { error: `Only confirmed reservations can be checked in (current status: ${prevBooking.status}).` };
+  }
+
+  const snapshot = { ...prevBooking };
+  store.createBooking(prevBooking, false);
+  const result = store.hostCheckInBooking(prevBooking.id, session.user.id);
 
   if (!result.success) {
     return { error: result.error || 'Failed to check in driver.' };
   }
 
-  await overstayRepo.updateBookingOverstayState(
-    bookingId,
-    {
-      status: 'active',
-      checkout_status: 'CHECKED_IN',
-      occupancy_status: 'occupied',
-      gate_status: 'checked_in',
-      check_in_at: new Date().toISOString(),
-    },
-    result.booking
-      ? {
-          previousBooking: result.booking,
-          actorId: session.user.id,
-          actorRole: 'provider',
-          reason: 'Host granted gate entry clearance',
-        }
-      : undefined
-  );
+  const nowIso = new Date().toISOString();
+  const updated =
+    (await overstayRepo.updateBookingOverstayState(
+      prevBooking.id,
+      {
+        status: 'active',
+        checkout_status: 'CHECKED_IN',
+        occupancy_status: 'occupied',
+        gate_status: 'checked_in',
+        check_in_at: nowIso,
+      },
+      {
+        previousBooking: snapshot,
+        actorId: session.user.id,
+        actorRole: 'provider',
+        reason: 'Host granted gate entry clearance',
+      }
+    )) || result.booking;
+
+  // Notify customer immediately via In-App + FCM Push
+  await notificationService.sendNotification({
+    userId: prevBooking.customer_id,
+    recipientRole: 'customer',
+    eventType: 'GATE_CHECK_IN',
+    title: 'Gate Entry Cleared — Checked In',
+    message: `The parking host confirmed your arrival for ${prevBooking.booking_reference} (Slot ${prevBooking.space?.identifier || 'Assigned'}). Your parking session is now active.`,
+    bookingId: prevBooking.id,
+    link: `/account/bookings/${prevBooking.id}`,
+    idempotencyKey: `gate_checkin_cust:${prevBooking.id}`,
+  });
 
   revalidatePath('/host/bookings');
   revalidatePath('/host');
   revalidatePath('/admin/bookings');
-  revalidatePath(`/account/bookings/${bookingId}`);
+  revalidatePath('/account/bookings');
+  revalidatePath(`/account/bookings/${prevBooking.id}`);
 
-  return { success: true, booking: result.booking };
+  return { success: true, booking: (await repository.getBookingById(prevBooking.id)) || updated };
 }
 
 /**

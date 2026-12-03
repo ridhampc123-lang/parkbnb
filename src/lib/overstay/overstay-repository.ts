@@ -30,6 +30,7 @@ import {
 } from './overstay-engine';
 import { notificationService } from '@/lib/notifications/notification-service';
 import { FcmTransportFn } from '@/lib/notifications/fcm-v1';
+import { realtimeBus } from '@/lib/realtime/event-bus';
 
 export type NotificationDispatchResult = {
   created: boolean;
@@ -170,6 +171,23 @@ class OverstayRepository {
         metadata: history.metadata || null,
       });
     }
+
+    const latest = updated || history?.previousBooking;
+    repository.invalidateMetricsCache();
+    realtimeBus.emit({
+      domain: 'booking',
+      action: String(updates.checkout_status || updates.status || 'booking_updated'),
+      entityId: bookingId,
+      bookingId,
+      spaceId: latest?.space_id,
+      customerId: latest?.customer_id || null,
+      providerId: latest?.provider_id || null,
+      isPublic: Boolean(updates.status === 'completed' || updates.occupancy_status === 'vacant_confirmed' || String(updates.status || '').includes('cancelled')),
+      patch: {
+        ...updates,
+        id: bookingId,
+      },
+    });
 
     return updated;
   }
@@ -1119,6 +1137,20 @@ class OverstayRepository {
         description: `Parking extension (+${ext!.additional_minutes}m) payment for ${booking.booking_reference}`,
         reference_id: params.paymentId,
       });
+
+      const extCommission = Math.round((ext!.platform_fee + ext!.tax_amount) * 100) / 100;
+      if (extCommission > 0) {
+        await repository.recordLedgerEntry({
+          booking_id: booking.id,
+          entry_type: 'PLATFORM_COMMISSION',
+          debit_account: 'PLATFORM_UNEARNED',
+          credit_account: 'PLATFORM_REVENUE',
+          amount: extCommission,
+          currency: 'INR',
+          description: `Admin platform commission (+tax) for extension on ${booking.booking_reference}`,
+          reference_id: approvedExt.id,
+        });
+      }
 
       await repository.recordLedgerEntry({
         booking_id: booking.id,

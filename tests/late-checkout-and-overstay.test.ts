@@ -412,7 +412,7 @@ describe('ParkBnB Late Checkout, Overstay Management & Automated Availability Pr
     assert.equal(new Date(finalBooking!.end_time).getTime(), endMs + 30 * 60_000);
 
     const ledgerCountAfter = f.store.getLedgerEntries().filter((l) => l.booking_id === bk.id).length;
-    assert.equal(ledgerCountAfter - ledgerCountBefore, 2); // Exactly 1 customer payment + 1 provider payable
+    assert.equal(ledgerCountAfter - ledgerCountBefore, 3); // Exactly 1 customer payment + 1 platform commission + 1 provider payable
   });
 
   it('17. External FCM push provider failure is logged honestly as failed and retried cleanly', async () => {

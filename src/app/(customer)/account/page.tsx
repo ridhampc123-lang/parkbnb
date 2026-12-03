@@ -19,8 +19,10 @@ export default async function CustomerDashboardPage() {
     session.profile?.preferred_city ||
     null;
 
-  const customerBookings = await repository.getBookingsByCustomer(session.user.id);
-  const customerVehicles = await repository.getVehiclesByCustomer(session.user.id);
+  const [customerBookings, customerVehicles] = await Promise.all([
+    repository.getBookingsByCustomer(session.user.id),
+    repository.getVehiclesByCustomer(session.user.id),
+  ]);
   const profile = session.profile;
 
   const nextBooking = customerBookings.find(b => b.status === 'confirmed' || b.status === 'active');

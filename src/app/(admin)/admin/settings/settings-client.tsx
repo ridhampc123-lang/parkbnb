@@ -177,7 +177,7 @@ export function SettingsClient({ initialSettings }: { initialSettings: PlatformS
         </span>
         <h1 className="text-2xl font-black text-white mt-1">Platform Operations & Settings</h1>
         <p className="text-xs text-slate-400 mt-1">
-          Configure financial commission percentages, atomic hold timers, emergency circuit breakers, and Ahmedabad operations.
+          Configure platform-wide commission percentages credited to Admin account, GST, hold timers, and maintenance circuit breakers.
         </p>
       </div>
 

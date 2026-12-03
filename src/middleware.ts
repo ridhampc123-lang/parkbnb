@@ -2,6 +2,18 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { createServerClient } from '@supabase/ssr';
 
 export async function middleware(request: NextRequest) {
+  const { pathname } = request.nextUrl;
+
+  // Fast-path: never block API endpoints, background prefetches, or service workers with middleware Auth roundtrips
+  if (
+    pathname.startsWith('/api/') ||
+    pathname === '/sw.js' ||
+    pathname === '/firebase-messaging-sw.js' ||
+    pathname === '/manifest.json'
+  ) {
+    return NextResponse.next({ request });
+  }
+
   let supabaseResponse = NextResponse.next({
     request,
   });
@@ -12,9 +24,19 @@ export async function middleware(request: NextRequest) {
     process.env.SUPABASE_PUBLISHABLE_KEY ||
     process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
 
+  const authToken = request.cookies.get('parkbnb_auth_token')?.value;
+  const hasLocalAuth = Boolean(authToken && authToken.length > 10);
+  const hasSupabaseSessionCookie = request.cookies
+    .getAll()
+    .some((c) => c.name.startsWith('sb-') && c.name.includes('auth-token') && c.value.length > 0);
+  const isPrefetch =
+    request.headers.get('next-router-prefetch') === '1' ||
+    request.headers.get('purpose') === 'prefetch';
+
   let supabaseUser = null;
 
-  if (url && anonKey) {
+  // Only invoke remote supabase.auth.getUser() when an actual Supabase session cookie exists and this isn't a link prefetch
+  if (url && anonKey && hasSupabaseSessionCookie && !isPrefetch) {
     try {
       const supabase = createServerClient(url, anonKey, {
         cookies: {
@@ -41,10 +63,7 @@ export async function middleware(request: NextRequest) {
     }
   }
 
-  const { pathname } = request.nextUrl;
-  const authToken = request.cookies.get('parkbnb_auth_token')?.value;
-  const hasLocalAuth = Boolean(authToken && authToken.length > 10);
-  const isAuthenticated = Boolean(supabaseUser || hasLocalAuth);
+  const isAuthenticated = Boolean(supabaseUser || hasLocalAuth || (isPrefetch && hasSupabaseSessionCookie));
 
   // 1. Protect Customer Portal routes (/account/*)
   if (pathname.startsWith('/account')) {

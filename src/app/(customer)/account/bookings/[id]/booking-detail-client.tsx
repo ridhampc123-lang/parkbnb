@@ -44,6 +44,7 @@ import {
 } from '@/server/actions/overstay-actions';
 import { generateGoogleMapsDirectionUrl } from '@/lib/location/pincode-directory';
 import { submitReviewAction } from '@/server/actions/review-actions';
+import { subscribePortalRealtimeEvents } from '@/lib/realtime/use-portal-sync';
 import {
   Booking,
   BookingExtension,
@@ -81,10 +82,51 @@ export function BookingDetailClient({
 
   const [currentBooking, setCurrentBooking] = useState<Booking>(booking);
   const [extensions, setExtensions] = useState<BookingExtension[]>(initialExtensions);
-  const [history] = useState<BookingStatusHistoryEntry[]>(initialHistory);
-  const [notifications] = useState<NotificationEvent[]>(initialNotifications);
+  const [history, setHistory] = useState<BookingStatusHistoryEntry[]>(initialHistory);
+  const [notifications, setNotifications] = useState<NotificationEvent[]>(initialNotifications);
   const [cancellationRequests, setCancellationRequests] = useState<CancellationRequest[]>(initialCancellationRequests);
-  const [refunds] = useState<RefundEntity[]>(initialRefunds);
+  const [refunds, setRefunds] = useState<RefundEntity[]>(initialRefunds);
+
+  // Keep client state synchronized whenever Next.js server props refresh
+  useEffect(() => {
+    setCurrentBooking(booking);
+  }, [booking]);
+  useEffect(() => {
+    setExtensions(initialExtensions);
+  }, [initialExtensions]);
+  useEffect(() => {
+    setHistory(initialHistory);
+  }, [initialHistory]);
+  useEffect(() => {
+    setNotifications(initialNotifications);
+  }, [initialNotifications]);
+  useEffect(() => {
+    setCancellationRequests(initialCancellationRequests);
+  }, [initialCancellationRequests]);
+  useEffect(() => {
+    setRefunds(initialRefunds);
+  }, [initialRefunds]);
+
+  // Real-time cross-panel sync for THIS booking (updates instantly if Host/Admin acts!)
+  useEffect(() => {
+    return subscribePortalRealtimeEvents(
+      (evt) => {
+        if (evt.bookingId && evt.bookingId !== currentBooking.id) return;
+        if (evt.patch && evt.bookingId === currentBooking.id) {
+          setCurrentBooking((prev) => ({ ...prev, ...evt.patch } as Booking));
+        }
+        fetch(`/api/realtime/booking/${currentBooking.id}`, { cache: 'no-store' })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((data) => {
+            if (data?.success && data.booking) {
+              setCurrentBooking(data.booking);
+            }
+          })
+          .catch(() => {});
+      },
+      ['booking', 'cancellation']
+    );
+  }, [currentBooking.id]);
   const [showCancelRequestModal, setShowCancelRequestModal] = useState(false);
   const [cancelReasonOption, setCancelReasonOption] = useState('Medical or travel emergency');
   const [cancelDescription, setCancelDescription] = useState('');

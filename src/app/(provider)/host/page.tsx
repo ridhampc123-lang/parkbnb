@@ -12,9 +12,11 @@ export default async function HostDashboardPage() {
     redirect('/login');
   }
 
-  const provider = await repository.getProviderProfile(session.user.id);
-  const hostSpaces = await repository.getSpacesByProvider(session.user.id);
-  const hostBookings = await repository.getBookingsByProvider(session.user.id);
+  const [provider, hostSpaces, hostBookings] = await Promise.all([
+    repository.getProviderProfile(session.user.id),
+    repository.getSpacesByProvider(session.user.id),
+    repository.getBookingsByProvider(session.user.id),
+  ]);
 
   const eligibleBookings = hostBookings.filter(b => b.status === 'confirmed' || b.status === 'completed' || b.status === 'active');
   const totalGrossRevenue = eligibleBookings.reduce((sum, b) => sum + b.total_amount, 0);

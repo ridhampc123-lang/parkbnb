@@ -1,6 +1,8 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
+import Link from 'next/link';
+import { subscribePortalRealtimeEvents } from '@/lib/realtime/use-portal-sync';
 import {
   Booking,
   BookingExtension,
@@ -32,26 +34,62 @@ import {
   Check
 } from 'lucide-react';
 
+interface AdminEnrichedBooking extends Booking {
+  ownerName?: string | null;
+  ownerEmail?: string | null;
+  ownerPhone?: string | null;
+}
+
 export function BookingsClient({
   initialBookings,
   initialExtensions = [],
   initialFailedNotifications = [],
 }: {
-  initialBookings: Booking[];
+  initialBookings: AdminEnrichedBooking[];
   initialExtensions?: BookingExtension[];
   initialFailedNotifications?: NotificationEvent[];
 }) {
-  const [bookings, setBookings] = useState<Booking[]>(initialBookings);
+  const [bookings, setBookings] = useState<AdminEnrichedBooking[]>(initialBookings);
+
+  useEffect(() => {
+    setBookings(initialBookings);
+  }, [initialBookings]);
+
+  useEffect(() => {
+    return subscribePortalRealtimeEvents((evt) => {
+      if (evt.domain !== 'booking' && evt.domain !== 'cancellation') return;
+      if (evt.bookingId && evt.patch) {
+        setBookings((prev) =>
+          prev.map((b) => (b.id === evt.bookingId ? ({ ...b, ...evt.patch } as Booking) : b))
+        );
+      }
+      if (evt.bookingId) {
+        fetch(`/api/realtime/booking/${evt.bookingId}`, { cache: 'no-store' })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((data) => {
+            if (data?.success && data.booking) {
+              setBookings((prev) => {
+                const exists = prev.some((b) => b.id === data.booking.id);
+                return exists
+                  ? prev.map((b) => (b.id === data.booking.id ? data.booking : b))
+                  : [data.booking, ...prev];
+              });
+            }
+          })
+          .catch(() => {});
+      }
+    }, ['booking', 'cancellation']);
+  }, []);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
-  const [selectedBooking, setSelectedBooking] = useState<Booking | null>(null);
+  const [selectedBooking, setSelectedBooking] = useState<AdminEnrichedBooking | null>(null);
   const [actionLoadingId, setActionLoadingId] = useState<string | null>(null);
-  const [cancelModalBooking, setCancelModalBooking] = useState<Booking | null>(null);
+  const [cancelModalBooking, setCancelModalBooking] = useState<AdminEnrichedBooking | null>(null);
   const [cancelReason, setCancelReason] = useState('Administrative operational cancellation and full refund');
   const [feedback, setFeedback] = useState<string | null>(null);
 
   // Admin Overstay Timeline & Resolution Inspector
-  const [timelineBooking, setTimelineBooking] = useState<Booking | null>(null);
+  const [timelineBooking, setTimelineBooking] = useState<AdminEnrichedBooking | null>(null);
   const [timelineLoading, setTimelineLoading] = useState(false);
   const [timelineData, setTimelineData] = useState<{
     extensions: BookingExtension[];
@@ -214,9 +252,9 @@ export function BookingsClient({
           <span className="text-[11px] font-mono text-purple-400 uppercase tracking-wider font-semibold">
             Operational Manifest
           </span>
-          <h1 className="text-2xl font-black text-white mt-1">Driver Manifest & Reservations</h1>
+          <h1 className="text-2xl font-black text-white mt-1">Driver Manifest &amp; Reservations</h1>
           <p className="text-xs text-slate-400 mt-1">
-            Real-time telemetry of all driver bookings across Ahmedabad with verified clearance license plates.
+            Real-time telemetry of all driver bookings, full unmasked customer &amp; owner contacts, overstay checks, and commission splits.
           </p>
         </div>
 
@@ -326,18 +364,40 @@ export function BookingsClient({
                         {b.booking_reference}
                       </td>
 
-                      {/* Customer & Vehicle */}
+                      {/* Customer & Vehicle (Unmasked for Admin) */}
                       <td className="py-3.5 px-4">
-                        <p className="font-semibold text-white">{b.customer?.full_name || 'Driver'}</p>
-                        <p className="font-mono text-indigo-400 font-bold flex items-center gap-1 text-[11px]">
+                        <Link
+                          href={`/admin/users/${b.customer_id}`}
+                          className="font-semibold text-white hover:text-cyan-300 transition-colors"
+                        >
+                          {b.customer?.full_name || 'Driver'}
+                        </Link>
+                        {(b.customer?.email || b.customer?.phone) && (
+                          <div className="text-[10px] font-mono text-slate-300 mt-0.5">
+                            {[b.customer?.email, b.customer?.phone].filter(Boolean).join(' • ')}
+                          </div>
+                        )}
+                        <p className="font-mono text-indigo-400 font-bold flex items-center gap-1 text-[11px] mt-0.5">
                           <Car className="w-3 h-3" />
-                          <span>{b.vehicle?.registration_number || 'GJ-01-XX-0000'}</span>
+                          <span>{b.vehicle?.registration_number || 'N/A'}</span>
                         </p>
                       </td>
 
-                      {/* Parking Spot */}
+                      {/* Parking Spot & Owner */}
                       <td className="py-3.5 px-4">
-                        <p className="font-semibold text-slate-200">{b.space?.identifier || 'Reserved Slot'}</p>
+                        <Link
+                          href={`/admin/listings/${b.space_id}`}
+                          className="font-semibold text-slate-200 hover:text-purple-300 transition-colors"
+                        >
+                          {b.space?.title || b.space?.identifier || 'Reserved Slot'}
+                        </Link>
+                        <div className="text-[10px] text-slate-400 mt-0.5">
+                          Owner:{' '}
+                          <Link href={`/admin/hosts/${b.provider_id}`} className="text-emerald-300 hover:underline">
+                            {b.ownerName || b.owner_public_id || b.provider_id}
+                          </Link>
+                          {b.ownerPhone ? ` • ${b.ownerPhone}` : ''}
+                        </div>
                         <p className="text-[11px] text-slate-400 flex items-center gap-1">
                           <MapPin className="w-2.5 h-2.5 text-slate-500" />
                           <span>{b.space?.property?.area || 'Ahmedabad'}</span>
@@ -431,8 +491,8 @@ export function BookingsClient({
                 <h3 className="text-base font-bold text-white">
                   Booking Timeline & Overstay Intervention: {timelineBooking.booking_reference}
                 </h3>
-                <p className="text-slate-400 text-[11px] mt-0.5 font-mono">
-                  Driver ID: {timelineBooking.customer_public_id || 'N/A'} • Owner ID: {timelineBooking.owner_public_id || 'N/A'} • Checkout: {timelineBooking.checkout_status || timelineBooking.status} ({timelineBooking.occupancy_status || 'reserved'})
+                <p className="text-slate-300 text-[11px] mt-0.5 font-mono">
+                  Driver: {timelineBooking.customer?.full_name || timelineBooking.customer_public_id || 'Driver'} ({timelineBooking.customer?.email || 'No email'} • {timelineBooking.customer?.phone || 'No phone'}) | Owner: {timelineBooking.ownerName || timelineBooking.owner_public_id || 'Owner'} ({timelineBooking.ownerPhone || timelineBooking.ownerEmail || 'No contact'}) | Checkout: {timelineBooking.checkout_status || timelineBooking.status} ({timelineBooking.occupancy_status || 'reserved'})
                 </p>
               </div>
               <button onClick={() => setTimelineBooking(null)} className="text-slate-400 hover:text-white">

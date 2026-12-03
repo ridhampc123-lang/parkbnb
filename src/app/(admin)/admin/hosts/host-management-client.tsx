@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import Link from 'next/link';
 import { Profile, ProviderProfile, ParkingSpace } from '@/types/database';
 import {
   updateHostKYCAction,
@@ -393,12 +394,20 @@ export function HostManagementClient({
                             {host.profile.full_name.charAt(0)}
                           </div>
                           <div>
-                            <p className="font-semibold text-white">
+                            <Link
+                              href={`/admin/hosts/${host.provider.id}`}
+                              className="font-semibold text-white hover:text-emerald-300 transition-colors"
+                            >
                               {host.provider.business_name || host.profile.full_name}
+                            </Link>
+                            <p className="text-[10px] text-slate-300 font-mono">
+                              {host.profile.full_name} • {host.profile.email || 'No email'} • {host.profile.phone || 'No phone'}
                             </p>
-                            <p className="text-[10px] text-slate-400">
-                              Contact: {host.profile.full_name} • {host.profile.phone || host.profile.email}
-                            </p>
+                            {host.provider.owner_public_id && (
+                              <span className="text-[10px] font-mono text-emerald-400">
+                                {host.provider.owner_public_id}
+                              </span>
+                            )}
                           </div>
                         </div>
                       </td>
@@ -484,6 +493,14 @@ export function HostManagementClient({
                           >
                             <Send className="w-3.5 h-3.5" />
                           </button>
+
+                          {/* Full File Link */}
+                          <Link
+                            href={`/admin/hosts/${host.provider.id}`}
+                            className="px-2.5 py-1 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/30 text-[11px] font-semibold transition-colors"
+                          >
+                            Full File
+                          </Link>
 
                           {/* Inspect Spaces */}
                           <button
@@ -575,8 +592,8 @@ export function HostManagementClient({
                     <span className="font-semibold">{selectedHost.provider.bank_account_holder || 'Not provided'}</span>
                   </div>
                   <div>
-                    <span className="text-slate-500 block text-[10px]">Bank Account No.</span>
-                    <span className="font-mono">{selectedHost.provider.bank_account_number ? `••••${selectedHost.provider.bank_account_number.slice(-4)}` : 'Not provided'}</span>
+                    <span className="text-slate-500 block text-[10px]">Bank Account No. (Full)</span>
+                    <span className="font-mono text-white">{selectedHost.provider.bank_account_number || 'Not provided'}</span>
                   </div>
                   <div>
                     <span className="text-slate-500 block text-[10px]">IFSC Code</span>
@@ -606,7 +623,12 @@ export function HostManagementClient({
                       >
                         <div className="space-y-1">
                           <div className="flex items-center gap-2">
-                            <span className="font-bold text-white text-xs">{s.title}</span>
+                            <Link
+                              href={`/admin/listings/${s.id}`}
+                              className="font-bold text-white text-xs hover:text-emerald-300 transition-colors"
+                            >
+                              {s.title} →
+                            </Link>
                             <span className={`text-[9px] uppercase font-bold px-2 py-0.5 rounded-full ${
                               s.is_active ? 'bg-emerald-500/20 text-emerald-300' : 'bg-slate-800 text-slate-400'
                             }`}>

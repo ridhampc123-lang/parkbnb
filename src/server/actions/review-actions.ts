@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { getServerSession } from '@/lib/auth/session';
 import { repository } from '@/lib/db/supabase-repository';
 import { getLocalStore } from '@/lib/store/marketplace-store';
+import { realtimeBus } from '@/lib/realtime/event-bus';
 
 export async function submitReviewAction(params: {
   bookingId: string;
@@ -57,6 +58,17 @@ export async function submitReviewAction(params: {
     revalidatePath(`/parking/${booking.space_id}`);
     revalidatePath('/account/bookings');
     revalidatePath(`/account/bookings/${booking.id}`);
+
+    realtimeBus.emit({
+      domain: 'review',
+      action: 'review_created',
+      entityId: review.id,
+      bookingId: booking.id,
+      spaceId: booking.space_id,
+      customerId: booking.customer_id,
+      providerId: booking.provider_id,
+      isPublic: true,
+    });
 
     return { success: true, review };
   } catch (err: any) {

@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { Bell, CheckCheck, ExternalLink, Sparkles, X } from 'lucide-react';
 import { getSupabaseBrowserClient } from '@/lib/supabase/client';
 import { subscribeForegroundPush } from '@/lib/firebase/messaging';
+import { subscribePortalRealtimeEvents } from '@/lib/realtime/use-portal-sync';
 import { NotificationRecord } from '@/types/database';
 
 interface NotificationBellProps {
@@ -115,6 +116,13 @@ export function NotificationBell({
       if (unsub) unsub();
     };
   }, [centerHref, loadNotifications]);
+
+  // Instant SSE / cookie-auth realtime notification sync
+  useEffect(() => {
+    return subscribePortalRealtimeEvents(() => {
+      void loadNotifications();
+    }, ['notification']);
+  }, [loadNotifications]);
 
   async function handleMarkRead(id: string) {
     setNotifications((prev) =>

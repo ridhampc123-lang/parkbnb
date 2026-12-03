@@ -8,6 +8,7 @@ import { repository } from '@/lib/db/supabase-repository';
 import { cancellationRepo } from '@/lib/cancellation/cancellation-repository';
 import { createRazorpayOrder, getRazorpayServerCredentials } from '@/lib/cancellation/razorpay-gateway';
 import { calculateRefundEligibility } from '@/lib/cancellation/state-machine';
+import { realtimeBus } from '@/lib/realtime/event-bus';
 import {
   CancellationRequestType,
   CancellationStatus,
@@ -179,6 +180,16 @@ export async function submitCustomerCancellationRequestAction(params: {
   revalidatePath('/admin/cancellations');
   revalidatePath('/admin/bookings');
 
+  const bk = await repository.getBookingById(params.bookingId);
+  realtimeBus.emit({
+    domain: 'cancellation',
+    action: 'submitted',
+    entityId: res.request?.id,
+    bookingId: params.bookingId,
+    customerId: session.user.id,
+    providerId: bk?.provider_id || null,
+  });
+
   return { success: true, request: res.request };
 }
 
@@ -232,6 +243,16 @@ export async function submitOwnerUnavailableRequestAction(params: {
   revalidatePath(`/account/bookings/${params.bookingId}`);
   revalidatePath('/admin/cancellations');
   revalidatePath('/admin/bookings');
+
+  const bk = await repository.getBookingById(params.bookingId);
+  realtimeBus.emit({
+    domain: 'cancellation',
+    action: 'owner_unavailable_submitted',
+    entityId: res.request?.id,
+    bookingId: params.bookingId,
+    customerId: bk?.customer_id || null,
+    providerId: session.user.id,
+  });
 
   return { success: true, request: res.request };
 }
@@ -370,6 +391,16 @@ export async function adminMarkRequestUnderReviewAction(params: {
   revalidatePath('/admin/cancellations');
   revalidatePath('/account/bookings');
   revalidatePath('/host/bookings');
+  const bkId = res.request?.booking_id;
+  const bk = bkId ? await repository.getBookingById(bkId) : null;
+  realtimeBus.emit({
+    domain: 'cancellation',
+    action: 'under_review',
+    entityId: params.requestId,
+    bookingId: bkId,
+    customerId: bk?.customer_id || null,
+    providerId: bk?.provider_id || null,
+  });
   return { success: true, request: res.request };
 }
 
@@ -419,6 +450,16 @@ export async function adminRejectCancellationAction(params: {
   revalidatePath('/admin/bookings');
   revalidatePath('/account/bookings');
   revalidatePath('/host/bookings');
+  const bkId = res.request?.booking_id;
+  const bk = bkId ? await repository.getBookingById(bkId) : null;
+  realtimeBus.emit({
+    domain: 'cancellation',
+    action: 'rejected',
+    entityId: params.requestId,
+    bookingId: bkId,
+    customerId: bk?.customer_id || null,
+    providerId: bk?.provider_id || null,
+  });
   return { success: true, request: res.request };
 }
 
@@ -454,6 +495,19 @@ export async function adminApproveCancellationAndRefundAction(params: {
   revalidatePath('/account/bookings');
   revalidatePath('/account/payments');
   revalidatePath('/host/bookings');
+  repository.invalidateAdminMetricsCache();
+  const bkId = res.request?.booking_id || params.bookingId;
+  const bk = bkId ? await repository.getBookingById(bkId) : null;
+  realtimeBus.emit({
+    domain: 'cancellation',
+    action: 'approved_and_refunded',
+    entityId: res.request?.id || params.requestId || params.bookingId,
+    bookingId: bkId,
+    spaceId: bk?.space_id,
+    customerId: bk?.customer_id || null,
+    providerId: bk?.provider_id || null,
+    isPublic: true,
+  });
   return { success: true, request: res.request, refund: res.refund };
 }
 

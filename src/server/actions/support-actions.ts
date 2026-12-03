@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { getServerSession } from '@/lib/auth/session';
 import { repository } from '@/lib/db/supabase-repository';
 import { SupportTicket } from '@/types/database';
+import { realtimeBus } from '@/lib/realtime/event-bus';
 
 export async function createSupportTicketAction(formData: FormData) {
   const session = await getServerSession();
@@ -39,6 +40,15 @@ export async function createSupportTicketAction(formData: FormData) {
 
   revalidatePath('/account/support');
   revalidatePath('/admin/support');
+  revalidatePath('/admin/disputes');
+
+  realtimeBus.emit({
+    domain: 'dispute',
+    action: 'ticket_created',
+    entityId: created.id,
+    bookingId: created.booking_id || undefined,
+    userId: session.user.id,
+  });
 
   return { success: true, ticket: created };
 }

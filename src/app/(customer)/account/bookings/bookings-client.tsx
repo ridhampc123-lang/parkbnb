@@ -1,7 +1,8 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import Link from 'next/link';
+import { subscribePortalRealtimeEvents } from '@/lib/realtime/use-portal-sync';
 import {
   Calendar,
   MapPin,
@@ -19,13 +20,44 @@ import { Booking } from '@/types/database';
 type FilterTab = 'all' | 'upcoming' | 'active' | 'completed' | 'cancelled';
 
 export function BookingsClient({ initialBookings }: { initialBookings: Booking[] }) {
+  const [bookings, setBookings] = useState<Booking[]>(initialBookings);
   const [activeTab, setActiveTab] = useState<FilterTab>('all');
   const [searchQuery, setSearchQuery] = useState('');
+
+  useEffect(() => {
+    setBookings(initialBookings);
+  }, [initialBookings]);
+
+  useEffect(() => {
+    return subscribePortalRealtimeEvents((evt) => {
+      if (evt.domain !== 'booking' && evt.domain !== 'cancellation') return;
+      if (evt.bookingId && evt.patch) {
+        setBookings((prev) =>
+          prev.map((b) => (b.id === evt.bookingId ? ({ ...b, ...evt.patch } as Booking) : b))
+        );
+      }
+      if (evt.bookingId) {
+        fetch(`/api/realtime/booking/${evt.bookingId}`, { cache: 'no-store' })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((data) => {
+            if (data?.success && data.booking) {
+              setBookings((prev) => {
+                const exists = prev.some((b) => b.id === data.booking.id);
+                return exists
+                  ? prev.map((b) => (b.id === data.booking.id ? data.booking : b))
+                  : [data.booking, ...prev];
+              });
+            }
+          })
+          .catch(() => {});
+      }
+    }, ['booking', 'cancellation']);
+  }, []);
 
   const now = Date.now();
 
   // Categorize bookings
-  const categorized = initialBookings.map((b) => {
+  const categorized = bookings.map((b) => {
     const startMs = new Date(b.start_time).getTime();
     const endMs = new Date(b.end_time).getTime();
     let category: 'upcoming' | 'active' | 'completed' | 'cancelled' = 'upcoming';
@@ -105,7 +137,7 @@ export function BookingsClient({ initialBookings }: { initialBookings: Booking[]
                 activeTab === 'all' ? 'bg-white/20 text-white' : 'bg-surface-muted text-muted-foreground'
               }`}
             >
-              {initialBookings.length}
+              {bookings.length}
             </span>
           </button>
 

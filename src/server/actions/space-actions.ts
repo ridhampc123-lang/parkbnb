@@ -10,6 +10,7 @@ import { ParkingSpace, Property, VehicleType, ParkingSpacePhoto } from '@/types/
 import { parseGoogleMapsUrl, generateGoogleMapsDirectionUrl } from '@/lib/location/pincode-directory';
 import { locationRepo } from '@/lib/location/location-repository';
 import { generateSpacePublicId, generateOwnerPublicId } from '@/lib/privacy/customer-privacy';
+import { realtimeBus } from '@/lib/realtime/event-bus';
 
 export async function createSpaceAction(formData: FormData) {
   const session = await getServerSession();
@@ -291,6 +292,15 @@ export async function createSpaceAction(formData: FormData) {
   revalidatePath('/', 'page');
   revalidatePath('/', 'layout');
 
+  repository.invalidateMetricsCache();
+  realtimeBus.emit({
+    domain: 'space',
+    action: 'space_submitted',
+    entityId: spaceId,
+    spaceId,
+    providerId: session.user.id,
+  });
+
   return { success: true, spaceId, space: savedSpace };
 }
 
@@ -402,6 +412,16 @@ export async function hostToggleSpaceStatusAction(spaceId: string, isActive: boo
   revalidatePath('/(marketplace)/search', 'page');
   revalidatePath('/', 'page');
   revalidatePath('/', 'layout');
+
+  repository.invalidateMetricsCache();
+  realtimeBus.emit({
+    domain: 'space',
+    action: isActive ? 'host_space_opened' : 'host_space_paused',
+    entityId: spaceId,
+    spaceId,
+    providerId: space.provider_id,
+    isPublic: true,
+  });
 
   return { success: true, space: updated };
 }

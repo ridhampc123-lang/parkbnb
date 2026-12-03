@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { logoutAction } from '@/server/actions/auth-actions';
 import { NotificationBell } from '@/components/notifications/notification-bell';
+import { PortalLiveSync } from '@/components/realtime/portal-live-sync';
 
 interface HostNavbarProps {
   user: {
@@ -54,6 +55,7 @@ export function HostNavbar({ user }: HostNavbarProps) {
 
   return (
     <header className="sticky top-0 z-50 bg-white/95 backdrop-blur-md border-b border-border shadow-xs transition-colors">
+      <PortalLiveSync role="provider" userId={user.id} />
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex items-center justify-between h-16">
           {/* Brand Logo */}

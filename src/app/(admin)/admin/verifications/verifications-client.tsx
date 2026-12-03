@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { verifySpaceAction } from '@/server/actions/admin-actions';
@@ -21,6 +21,9 @@ import { ParkingSpace } from '@/types/database';
 export function VerificationsClient({ initialSpaces }: { initialSpaces: ParkingSpace[] }) {
   const router = useRouter();
   const [spaces, setSpaces] = useState<ParkingSpace[]>(initialSpaces);
+  useEffect(() => {
+    setSpaces(initialSpaces);
+  }, [initialSpaces]);
   const [processingId, setProcessingId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 

@@ -27,9 +27,11 @@ import {
   RotateCcw
 } from 'lucide-react';
 import { logoutAction } from '@/server/actions/auth-actions';
+import { PortalLiveSync } from '@/components/realtime/portal-live-sync';
 
 interface AdminSidebarProps {
   operator: {
+    id?: string;
     fullName: string;
     email: string;
     role: string;
@@ -119,6 +121,7 @@ export function AdminSidebar({
 
   return (
     <>
+      <PortalLiveSync role="admin" userId={operator.id || operator.email} />
       {/* Mobile Top Header Bar (Shown on < md screens) */}
       <div className="md:hidden sticky top-0 z-40 bg-slate-900 border-b border-slate-800 px-4 py-3 flex items-center justify-between">
         <div className="flex items-center gap-2">
@@ -142,7 +145,7 @@ export function AdminSidebar({
 
         <div className="flex items-center gap-2">
           <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-          <span className="text-[10px] font-mono text-slate-300">AHMEDABAD</span>
+          <span className="text-[10px] font-mono text-slate-300">ADMIN OPS</span>
           <form action={logoutAction}>
             <button
               type="submit"

@@ -1,3 +1,4 @@
+import { cache } from 'react';
 import { cookies } from 'next/headers';
 import { getSupabaseServerClient } from '../supabase/server';
 import { Profile, UserRole } from '@/types/database';
@@ -34,7 +35,7 @@ export function getPortalHomePath(role?: string | null): '/admin' | '/host' | '/
   return '/account';
 }
 
-export async function getServerSession(): Promise<UserSession> {
+const getServerSessionImpl = async (): Promise<UserSession> => {
   let cookieStore;
   try {
     cookieStore = await cookies();
@@ -58,12 +59,16 @@ export async function getServerSession(): Promise<UserSession> {
   }
 
   const localAuthCookie = cookieStore.get('parkbnb_auth_token')?.value;
-  const supabase = await getSupabaseServerClient();
+  const hasSupabaseSessionCookie = allCookies.some(
+    (c) => c.name.startsWith('sb-') && c.name.includes('auth-token') && c.value.length > 0
+  );
 
-  // 1. Primary: Try Supabase Auth session
-  if (supabase) {
-    try {
-      const { data: { user } } = await supabase.auth.getUser();
+  // 1. Primary: Try Supabase Auth session ONLY when a Supabase session cookie exists
+  if (hasSupabaseSessionCookie) {
+    const supabase = await getSupabaseServerClient();
+    if (supabase) {
+      try {
+        const { data: { user } } = await supabase.auth.getUser();
       if (user) {
         // Query authoritative profile from Supabase PostgreSQL
         let profile = await repository.getProfileById(user.id);
@@ -119,6 +124,7 @@ export async function getServerSession(): Promise<UserSession> {
       }
     } catch {
       // Continue to signed cryptographic session check
+    }
     }
   }
 
@@ -185,4 +191,7 @@ export async function getServerSession(): Promise<UserSession> {
     role: 'customer',
     isAuthenticated: false,
   };
-}
+};
+
+// Per-request React deduplication so layouts + nested pages never double-query Auth & Profile
+export const getServerSession = cache(getServerSessionImpl);

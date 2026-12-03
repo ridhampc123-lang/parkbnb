@@ -40,6 +40,7 @@ import {
   NotificationPreferencesRecord,
   NotificationJob,
   NotificationDelivery,
+  AdminCommissionSummary,
 } from '@/types/database';
 import { evaluateSpaceAvailability } from '@/lib/availability/availability-engine';
 import {
@@ -172,6 +173,8 @@ class MarketplaceStore {
   private localities: Map<string, Locality> = new Map();
   private guides: Map<string, HowItWorksGuide> = new Map();
   private guidesInitialized = false;
+  private saveTimer: ReturnType<typeof setTimeout> | null = null;
+  private diskWriteInFlight = false;
   private settings: PlatformSettings = {
     platformCommissionRate: 0.15,
     gstRate: 0.18,
@@ -213,60 +216,81 @@ class MarketplaceStore {
   // -------------------------------------------------------------
   // DURABLE DISK PERSISTENCE & CLOUD DATABASE SYNC
   // -------------------------------------------------------------
-  public saveToDisk(): void {
+  public saveToDisk(immediate = false): void {
     if (typeof window !== 'undefined') return;
     if ((process.env.NODE_ENV === 'test' || process.argv.some(a => a.includes('test'))) && !process.env.PARKBNB_STORE_FILE) {
       return;
     }
+
+    // Tests referencing PARKBNB_STORE_FILE expect synchronous deterministic persistence
+    if (immediate || process.env.PARKBNB_STORE_FILE || process.env.NODE_ENV === 'test') {
+      this.writeDiskSync();
+      return;
+    }
+
+    // Production / dev runtime: debounce async disk flush so SSR reads & actions never stall the event loop
+    if (this.saveTimer) {
+      clearTimeout(this.saveTimer);
+    }
+    this.saveTimer = setTimeout(() => {
+      this.saveTimer = null;
+      void this.writeDiskAsync();
+    }, 450);
+  }
+
+  private buildDiskPayloadString(): string {
+    const payload = {
+      version: 1,
+      saved_at: new Date().toISOString(),
+      profiles: Array.from(this.profiles.entries()),
+      providerProfiles: Array.from(this.providerProfiles.entries()),
+      properties: Array.from(this.properties.entries()),
+      spaces: Array.from(this.spaces.entries()),
+      vehicles: Array.from(this.vehicles.entries()),
+      holds: Array.from(this.holds.entries()),
+      bookings: Array.from(this.bookings.entries()),
+      credentials: Array.from(this.credentials.entries()),
+      otps: Array.from(this.otps.entries()),
+      notifications: Array.from(this.notifications.entries()),
+      availabilityBlocks: Array.from(this.availabilityBlocks.entries()),
+      weeklyScheduleRules: Array.from(this.weeklyScheduleRules.entries()),
+      availabilityAuditLogs: this.availabilityAuditLogs,
+      bookingExtensions: Array.from(this.bookingExtensions.entries()),
+      bookingCheckoutEvents: this.bookingCheckoutEvents,
+      bookingStatusHistory: this.bookingStatusHistory,
+      notificationEvents: Array.from(this.notificationEvents.entries()),
+      notificationRecords: Array.from(this.notificationRecords.entries()),
+      notificationDevices: Array.from(this.notificationDevices.entries()),
+      notificationPreferencesMap: Array.from(this.notificationPreferencesMap.entries()),
+      notificationJobs: Array.from(this.notificationJobs.entries()),
+      notificationDeliveries: this.notificationDeliveries,
+      occupancyConfirmations: this.occupancyConfirmations,
+      refundRecords: Array.from(this.refundRecords.entries()),
+      deletionRequests: Array.from(this.deletionRequests.entries()),
+      countries: Array.from(this.countries.entries()),
+      states: Array.from(this.states.entries()),
+      cities: Array.from(this.cities.entries()),
+      localities: Array.from(this.localities.entries()),
+      guides: Array.from(this.guides.entries()),
+      guidesInitialized: this.guidesInitialized,
+      ledger: this.ledger,
+      reviews: this.reviews,
+      tickets: this.tickets,
+      auditLogs: this.auditLogs,
+      customerDataAccessLogs: this.customerDataAccessLogs,
+      settings: this.settings,
+    };
+    return JSON.stringify(payload);
+  }
+
+  private writeDiskSync(): void {
     try {
       const dataDir = path.resolve(process.cwd(), 'data');
       if (!fs.existsSync(dataDir)) {
         fs.mkdirSync(dataDir, { recursive: true });
       }
       const storeFile = process.env.PARKBNB_STORE_FILE || path.join(dataDir, 'parkbnb-store.json');
-
-      const payload = {
-        version: 1,
-        saved_at: new Date().toISOString(),
-        profiles: Array.from(this.profiles.entries()),
-        providerProfiles: Array.from(this.providerProfiles.entries()),
-        properties: Array.from(this.properties.entries()),
-        spaces: Array.from(this.spaces.entries()),
-        vehicles: Array.from(this.vehicles.entries()),
-        holds: Array.from(this.holds.entries()),
-        bookings: Array.from(this.bookings.entries()),
-        credentials: Array.from(this.credentials.entries()),
-        otps: Array.from(this.otps.entries()),
-        notifications: Array.from(this.notifications.entries()),
-        availabilityBlocks: Array.from(this.availabilityBlocks.entries()),
-        weeklyScheduleRules: Array.from(this.weeklyScheduleRules.entries()),
-        availabilityAuditLogs: this.availabilityAuditLogs,
-        bookingExtensions: Array.from(this.bookingExtensions.entries()),
-        bookingCheckoutEvents: this.bookingCheckoutEvents,
-        bookingStatusHistory: this.bookingStatusHistory,
-        notificationEvents: Array.from(this.notificationEvents.entries()),
-        notificationRecords: Array.from(this.notificationRecords.entries()),
-        notificationDevices: Array.from(this.notificationDevices.entries()),
-        notificationPreferencesMap: Array.from(this.notificationPreferencesMap.entries()),
-        notificationJobs: Array.from(this.notificationJobs.entries()),
-        notificationDeliveries: this.notificationDeliveries,
-        occupancyConfirmations: this.occupancyConfirmations,
-        refundRecords: Array.from(this.refundRecords.entries()),
-        deletionRequests: Array.from(this.deletionRequests.entries()),
-        countries: Array.from(this.countries.entries()),
-        states: Array.from(this.states.entries()),
-        cities: Array.from(this.cities.entries()),
-        localities: Array.from(this.localities.entries()),
-        guides: Array.from(this.guides.entries()),
-        guidesInitialized: this.guidesInitialized,
-        ledger: this.ledger,
-        reviews: this.reviews,
-        tickets: this.tickets,
-        auditLogs: this.auditLogs,
-        customerDataAccessLogs: this.customerDataAccessLogs,
-        settings: this.settings,
-      };
-      const serialized = JSON.stringify(payload, null, 2);
+      const serialized = this.buildDiskPayloadString();
       try {
         const tmpFile = `${storeFile}.tmp.${process.pid}.${Date.now()}`;
         fs.writeFileSync(tmpFile, serialized, 'utf8');
@@ -281,6 +305,29 @@ class MarketplaceStore {
       }
     } catch {
       // Non-blocking in read-only environments
+    }
+  }
+
+  private async writeDiskAsync(): Promise<void> {
+    if (this.diskWriteInFlight) return;
+    this.diskWriteInFlight = true;
+    try {
+      const dataDir = path.resolve(process.cwd(), 'data');
+      await fs.promises.mkdir(dataDir, { recursive: true });
+      const storeFile = process.env.PARKBNB_STORE_FILE || path.join(dataDir, 'parkbnb-store.json');
+      const serialized = this.buildDiskPayloadString();
+      const tmpFile = `${storeFile}.tmp.${process.pid}.${Date.now()}`;
+      await fs.promises.writeFile(tmpFile, serialized, 'utf8');
+      try {
+        await fs.promises.rename(tmpFile, storeFile);
+      } catch {
+        await fs.promises.copyFile(tmpFile, storeFile);
+        await fs.promises.unlink(tmpFile).catch(() => {});
+      }
+    } catch {
+      // Non-blocking in read-only environments
+    } finally {
+      this.diskWriteInFlight = false;
     }
   }
 
@@ -1405,7 +1452,7 @@ class MarketplaceStore {
     });
   }
 
-  public createProfile(profile: Profile): Profile {
+  public createProfile(profile: Profile, persist = true): Profile {
     const publicId = profile.customer_public_id || generateCustomerPublicId();
     const cleanProfile: Profile = {
       ...profile,
@@ -1413,7 +1460,7 @@ class MarketplaceStore {
       status: profile.status || 'active',
     };
     this.profiles.set(profile.id, cleanProfile);
-    this.saveToDisk();
+    if (persist) this.saveToDisk();
     return cleanProfile;
   }
 
@@ -1935,13 +1982,13 @@ class MarketplaceStore {
     );
   }
 
-  public saveProviderProfile(provider: ProviderProfile): ProviderProfile {
+  public saveProviderProfile(provider: ProviderProfile, persist = true): ProviderProfile {
     const cleanProvider: ProviderProfile = {
       ...provider,
       owner_public_id: provider.owner_public_id || generateOwnerPublicId(),
     };
     this.providerProfiles.set(cleanProvider.id, cleanProvider);
-    this.saveToDisk();
+    if (persist) this.saveToDisk();
     return cleanProvider;
   }
 
@@ -2282,7 +2329,7 @@ class MarketplaceStore {
     return s ? this.hydrateSpaceRelations(s) : undefined;
   }
 
-  public createSpace(space: ParkingSpace): ParkingSpace {
+  public createSpace(space: ParkingSpace, persist = true): ParkingSpace {
     const provider = this.providerProfiles.get(space.provider_id);
     const cleanSpace: ParkingSpace = {
       ...space,
@@ -2293,7 +2340,7 @@ class MarketplaceStore {
       this.properties.set(space.property.id, space.property);
     }
     this.spaces.set(space.id, cleanSpace);
-    this.saveToDisk();
+    if (persist) this.saveToDisk();
     return cleanSpace;
   }
 
@@ -2366,7 +2413,7 @@ class MarketplaceStore {
     return this.vehicles.get(id);
   }
 
-  public createVehicle(vehicle: CustomerVehicle): CustomerVehicle {
+  public createVehicle(vehicle: CustomerVehicle, persist = true): CustomerVehicle {
     if (vehicle.is_default) {
       for (const [k, v] of this.vehicles.entries()) {
         if (v.customer_id === vehicle.customer_id) {
@@ -2375,7 +2422,7 @@ class MarketplaceStore {
       }
     }
     this.vehicles.set(vehicle.id, vehicle);
-    this.saveToDisk();
+    if (persist) this.saveToDisk();
     return vehicle;
   }
 
@@ -2679,7 +2726,12 @@ class MarketplaceStore {
   // =============================================================
   // PRICING ENGINE
   // =============================================================
-  public calculatePricing(space: ParkingSpace, startTime: string, endTime: string) {
+  public calculatePricing(
+    space: ParkingSpace,
+    startTime: string,
+    endTime: string,
+    customCommissionRate?: number | null
+  ) {
     const startMs = new Date(startTime).getTime();
     const endMs = new Date(endTime).getTime();
     const diffHours = Math.max(1, Math.ceil((endMs - startMs) / (1000 * 60 * 60)));
@@ -2693,9 +2745,16 @@ class MarketplaceStore {
       baseAmount = diffHours * space.hourly_rate;
     }
 
-    const platformRate = this.settings.platformCommissionRate || 0.15;
-    const platformFee = Math.round(baseAmount * platformRate * 100) / 100;
-    const gstRate = this.settings.gstRate || 0.18;
+    const hostCustomRate = this.providerProfiles.get(space.provider_id)?.commission_rate;
+    const resolvedRate =
+      typeof customCommissionRate === 'number' && !isNaN(customCommissionRate) && customCommissionRate >= 0
+        ? customCommissionRate
+        : typeof hostCustomRate === 'number' && !isNaN(hostCustomRate) && hostCustomRate >= 0
+          ? hostCustomRate
+          : this.settings.platformCommissionRate ?? 0.15;
+
+    const platformFee = Math.round(baseAmount * resolvedRate * 100) / 100;
+    const gstRate = this.settings.gstRate ?? 0.18;
     const taxAmount = Math.round(platformFee * gstRate * 100) / 100;
     const totalAmount = Math.round((baseAmount + platformFee + taxAmount) * 100) / 100;
     const providerPayoutAmount = baseAmount;
@@ -2707,13 +2766,15 @@ class MarketplaceStore {
       taxAmount,
       totalAmount,
       providerPayoutAmount,
+      commissionRateApplied: resolvedRate,
+      gstRateApplied: gstRate,
     };
   }
 
   // =============================================================
   // BOOKINGS MANAGEMENT
   // =============================================================
-  public createBooking(booking: Booking): Booking {
+  public createBooking(booking: Booking, persist = true): Booking {
     const customer = this.profiles.get(booking.customer_id);
     const space = this.spaces.get(booking.space_id);
     const provider =
@@ -2728,7 +2789,7 @@ class MarketplaceStore {
       owner_public_id: booking.owner_public_id || space?.owner_public_id || provider?.owner_public_id,
     };
     this.bookings.set(booking.id, bookingWithPrivacy);
-    this.saveToDisk();
+    if (persist) this.saveToDisk();
     return bookingWithPrivacy;
   }
 
@@ -3023,6 +3084,155 @@ class MarketplaceStore {
     return this.ledger
       .filter(e => e.debit_account === accountTag || e.credit_account === accountTag)
       .reverse();
+  }
+
+  public getAdminCommissionSummary(
+    ledgerOverride?: FinancialLedgerEntry[],
+    bookingsOverride?: Booking[],
+    defaultRateOverride?: number,
+    gstRateOverride?: number
+  ): AdminCommissionSummary {
+    const entries = ledgerOverride || this.ledger;
+    const bookingsList = bookingsOverride || Array.from(this.bookings.values());
+    const round2 = (n: number) => Math.round(n * 100) / 100;
+
+    const grossCollections = round2(
+      entries
+        .filter((e) => e.entry_type === 'CUSTOMER_PAYMENT')
+        .reduce((s, e) => s + Number(e.amount || 0), 0)
+    );
+
+    const eligibleBookings = bookingsList.filter(
+      (b) => b.status === 'confirmed' || b.status === 'active' || b.status === 'completed'
+    );
+    const commissionFeeOnly = round2(
+      eligibleBookings.reduce((s, b) => s + Number(b.platform_fee || 0), 0)
+    );
+    const taxCollectedOnly = round2(
+      eligibleBookings.reduce((s, b) => s + Number(b.tax_amount || 0), 0)
+    );
+
+    const commissionCredits = round2(
+      entries
+        .filter((e) => e.entry_type === 'PLATFORM_COMMISSION' || e.credit_account === 'PLATFORM_REVENUE')
+        .reduce((s, e) => s + Number(e.amount || 0), 0)
+    );
+    const commissionReversed = round2(
+      entries
+        .filter((e) => e.entry_type === 'COMMISSION_REVERSAL')
+        .reduce((s, e) => s + Number(e.amount || 0), 0)
+    );
+
+    // Fallback to booking sums if ledger entries haven't been backfilled for seed/historical bookings
+    const grossCommissionAndTaxEarned =
+      commissionCredits > 0 ? commissionCredits : round2(commissionFeeOnly + taxCollectedOnly);
+    const netCommissionEarned = round2(Math.max(0, grossCommissionAndTaxEarned - commissionReversed));
+
+    const adminAccountSettled = round2(
+      entries
+        .filter(
+          (e) =>
+            e.debit_account === 'PLATFORM_REVENUE' &&
+            (e.credit_account.startsWith('ADMIN_BANK_SETTLEMENT') || e.entry_type === 'ADJUSTMENT')
+        )
+        .reduce((s, e) => s + Number(e.amount || 0), 0)
+    );
+
+    const adminAccountBalance = round2(Math.max(0, netCommissionEarned - adminAccountSettled));
+
+    const providerEscrowPayable = round2(
+      entries
+        .filter((e) => e.entry_type === 'PROVIDER_PAYABLE')
+        .reduce((s, e) => s + Number(e.amount || 0), 0)
+    );
+    const providerPayoutsDisbursed = round2(
+      entries
+        .filter((e) => e.entry_type === 'PROVIDER_PAYOUT')
+        .reduce((s, e) => s + Number(e.amount || 0), 0)
+    );
+    const totalRefundsDisbursed = round2(
+      entries
+        .filter((e) => e.entry_type === 'REFUND_CUSTOMER')
+        .reduce((s, e) => s + Number(e.amount || 0), 0)
+    );
+
+    const pendingHostPayouts = round2(
+      Math.max(0, providerEscrowPayable - providerPayoutsDisbursed)
+    );
+
+    return {
+      defaultCommissionRate: defaultRateOverride ?? this.settings.platformCommissionRate ?? 0.15,
+      gstRate: gstRateOverride ?? this.settings.gstRate ?? 0.18,
+      grossCollections: grossCollections > 0 ? grossCollections : round2(eligibleBookings.reduce((s, b) => s + Number(b.total_amount || 0), 0)),
+      grossCommissionAndTaxEarned,
+      commissionFeeOnly,
+      taxCollectedOnly,
+      commissionReversed,
+      netCommissionEarned,
+      adminAccountSettled,
+      adminAccountBalance,
+      providerEscrowPayable,
+      providerPayoutsDisbursed,
+      pendingHostPayouts,
+      totalRefundsDisbursed,
+    };
+  }
+
+  public settleAdminCommission(params: {
+    amount: number;
+    method: 'NEFT' | 'IMPS' | 'UPI' | 'TREASURY';
+    destinationAccount: string;
+    operatorEmail: string;
+    notes?: string;
+  }): { entry: FinancialLedgerEntry; reference: string } {
+    const summary = this.getAdminCommissionSummary();
+    const cleanAmount = Math.round(Number(params.amount || 0) * 100) / 100;
+    if (!Number.isFinite(cleanAmount) || cleanAmount <= 0) {
+      throw new Error('Settlement amount must be greater than ₹0.');
+    }
+    if (cleanAmount > summary.adminAccountBalance + 0.01) {
+      throw new Error(
+        `Insufficient available Admin Commission balance (Available: ₹${summary.adminAccountBalance.toFixed(2)}).`
+      );
+    }
+
+    const reference = `ADM-${params.method}-${Math.random().toString(36).substring(2, 9).toUpperCase()}`;
+    const entry = this.recordLedgerEntry({
+      entry_type: 'ADJUSTMENT',
+      debit_account: 'PLATFORM_REVENUE',
+      credit_account: `ADMIN_BANK_SETTLEMENT:${params.method}`,
+      amount: cleanAmount,
+      currency: 'INR',
+      description: `Admin commission settled to ${params.destinationAccount} (${params.method})${params.notes ? ` — ${params.notes}` : ''}`,
+      reference_id: reference,
+    });
+
+    this.recordAuditLog({
+      operator_email: params.operatorEmail,
+      action: 'ADMIN_COMMISSION_SETTLED',
+      category: 'financial',
+      target_id: reference,
+      target_name: params.destinationAccount,
+      details: `Transferred ₹${cleanAmount.toFixed(2)} of earned platform commission to Admin settlement account (${params.method}: ${params.destinationAccount}).`,
+    });
+
+    return { entry, reference };
+  }
+
+  public updateSupportTicket(
+    ticketId: string,
+    updates: Partial<SupportTicket>
+  ): SupportTicket | null {
+    const idx = this.tickets.findIndex((t) => t.id === ticketId);
+    if (idx === -1) return null;
+    const updated: SupportTicket = {
+      ...this.tickets[idx],
+      ...updates,
+      updated_at: new Date().toISOString(),
+    };
+    this.tickets[idx] = updated;
+    this.saveToDisk();
+    return updated;
   }
 
   // =============================================================
@@ -3627,9 +3837,19 @@ class MarketplaceStore {
 
     const eligibleRevenueBookings = filteredBookings.filter(b => b.status === 'completed' || b.status === 'confirmed' || b.status === 'active');
     const paymentTotals = eligibleRevenueBookings.reduce((sum, b) => sum + b.total_amount, 0);
-    const platformRevenue = eligibleRevenueBookings.reduce((sum, b) => sum + (b.platform_fee + b.tax_amount), 0);
+    const adminCommissionFee = eligibleRevenueBookings.reduce((sum, b) => sum + (b.platform_fee || 0), 0);
+    const adminTaxCollected = eligibleRevenueBookings.reduce((sum, b) => sum + (b.tax_amount || 0), 0);
+    const platformRevenue = adminCommissionFee + adminTaxCollected;
     const ownerPayableBalance = eligibleRevenueBookings.reduce((sum, b) => sum + b.provider_payout_amount, 0);
 
+    const overdueBookingsCount = filteredBookings.filter(
+      (b) =>
+        b.checkout_status === 'OVERDUE_UNCONFIRMED' ||
+        b.checkout_status === 'OVERSTAY_CONFIRMED' ||
+        b.occupancy_status === 'overstay_confirmed'
+    ).length;
+
+    const commissionSummary = this.getAdminCommissionSummary();
     const openDisputes = this.tickets.filter(t => t.status === 'open' || t.status === 'in_progress').length;
     const refundRequests = filteredBookings.filter(b => b.status === 'disputed' || b.status === 'cancelled_by_admin').length;
 
@@ -3662,9 +3882,20 @@ class MarketplaceStore {
       completedBookings,
       cancelledBookings,
       confirmedBookings: upcomingBookings + completedBookings,
+      disputedBookings: filteredBookings.filter(b => b.status === 'disputed').length,
+      overdueBookingsCount,
       gmv: Math.round(paymentTotals * 100) / 100,
       paymentTotals: Math.round(paymentTotals * 100) / 100,
+      grossTransactionVolume: Math.round(paymentTotals * 100) / 100,
       platformRevenue: Math.round(platformRevenue * 100) / 100,
+      adminCommissionFee: Math.round(adminCommissionFee * 100) / 100,
+      adminTaxCollected: Math.round(adminTaxCollected * 100) / 100,
+      adminCommissionReversed: commissionSummary.commissionReversed,
+      adminAccountSettled: commissionSummary.adminAccountSettled,
+      adminAccountBalance: commissionSummary.adminAccountBalance,
+      totalRefunded: commissionSummary.totalRefundsDisbursed,
+      platformCommissionRate: this.settings.platformCommissionRate ?? 0.15,
+      gstRate: this.settings.gstRate ?? 0.18,
       ownerPayableBalance: Math.round(ownerPayableBalance * 100) / 100,
       pendingPayouts: Math.round(pendingHostPayouts * 100) / 100,
       pendingHostPayouts: Math.round(pendingHostPayouts * 100) / 100,

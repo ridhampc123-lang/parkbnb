@@ -31,6 +31,7 @@ export default async function AdminLayout({
       {/* Responsive Admin Sidebar (Desktop sidebar + Mobile drawer) */}
       <AdminSidebar
         operator={{
+          id: session.user?.id || '',
           fullName: session.profile?.full_name || 'ParkBnB Administrator',
           email: session.profile?.email || 'admin@parkbnb.in',
           role: session.role,

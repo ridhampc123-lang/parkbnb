@@ -13,6 +13,7 @@ import {
   NotificationRecord,
 } from '@/types/database';
 import { FcmTransportFn, sendFcmV1PushMessage } from './fcm-v1';
+import { realtimeBus } from '@/lib/realtime/event-bus';
 
 export interface SendNotificationInput {
   userId: string;
@@ -515,6 +516,16 @@ class NotificationService {
           });
         }
       }
+    }
+
+    if (wasCreated && savedRecord) {
+      realtimeBus.emit({
+        domain: 'notification',
+        action: 'notification_created',
+        entityId: savedRecord.id,
+        bookingId: savedRecord.booking_id || undefined,
+        userId: savedRecord.user_id,
+      });
     }
 
     return {

@@ -1,4 +1,5 @@
 import crypto from 'crypto';
+import { cache } from 'react';
 import { getSupabaseServerClient } from '@/lib/supabase/server';
 import { getSupabaseServiceRoleClient } from '@/lib/supabase/service-role';
 import { getSupabaseConfigStatus } from '@/lib/supabase/config';
@@ -19,6 +20,7 @@ import {
   DashboardMetrics,
   Review,
   HowItWorksGuide,
+  AdminCommissionSummary,
 } from '@/types/database';
 import {
   generateCustomerPublicId,
@@ -49,6 +51,11 @@ export function ensureValidUuid(id?: string | null): string {
  */
 export class SupabaseRepository {
   private static instance: SupabaseRepository | null = null;
+  private adminMetricsCache: { value: DashboardMetrics; expiresAt: number } | null = null;
+
+  public invalidateMetricsCache(): void {
+    this.adminMetricsCache = null;
+  }
 
   public static getInstance(): SupabaseRepository {
     if (!SupabaseRepository.instance) {
@@ -82,7 +89,7 @@ export class SupabaseRepository {
 
         if (!error && data) {
           const profile = data as Profile;
-          getLocalStore().createProfile(profile);
+          getLocalStore().createProfile(profile, false);
           return profile;
         }
 
@@ -116,7 +123,7 @@ export class SupabaseRepository {
 
         if (!error && data) {
           const profile = data as Profile;
-          getLocalStore().createProfile(profile);
+          getLocalStore().createProfile(profile, false);
           return profile;
         }
 
@@ -185,7 +192,7 @@ export class SupabaseRepository {
 
         if (!error && data) {
           const profiles = data as Profile[];
-          profiles.forEach(p => getLocalStore().createProfile(p));
+          profiles.forEach(p => getLocalStore().createProfile(p, false));
           return profiles;
         }
       } catch (e) {
@@ -396,7 +403,7 @@ export class SupabaseRepository {
 
         if (!error && data) {
           const provider = data as ProviderProfile;
-          getLocalStore().saveProviderProfile(provider);
+          getLocalStore().saveProviderProfile(provider, false);
           return provider;
         }
 
@@ -494,7 +501,21 @@ export class SupabaseRepository {
     return store.getAllHosts().filter(h => h.profile && h.profile.role === 'provider');
   }
 
-  async getAdminMetrics(): Promise<DashboardMetrics> {
+  invalidateAdminMetricsCache() {
+    this.adminMetricsCache = null;
+  }
+
+  async getAdminMetrics(options?: { startDate?: string; endDate?: string }): Promise<DashboardMetrics> {
+    const hasWindow = Boolean(options?.startDate || options?.endDate);
+    if (
+      !hasWindow &&
+      process.env.NODE_ENV !== 'test' &&
+      this.adminMetricsCache &&
+      Date.now() < this.adminMetricsCache.expiresAt
+    ) {
+      return this.adminMetricsCache.value;
+    }
+    const localMetrics = getLocalStore().getAdminMetrics(options);
     const supabase = await this.getClient();
     if (supabase) {
       try {
@@ -503,21 +524,39 @@ export class SupabaseRepository {
           { data: providers },
           { data: spaces },
           { data: bookings },
+          { data: ledgerRows },
+          { data: activeRule },
           { count: openCancelCount },
           { count: ticketCount },
+          { count: totalTicketsCount },
         ] = await Promise.all([
           supabase.from('profiles').select('id, role, status'),
-          supabase.from('provider_profiles').select('id, verification_status'),
+          supabase.from('provider_profiles').select('id, verification_status, commission_rate'),
           supabase.from('parking_spaces').select('id, status, is_active'),
           supabase.from('bookings').select('id, status, total_amount, provider_payout_amount, platform_fee, tax_amount, created_at'),
+          supabase.from('financial_ledger_entries').select('id, entry_type, debit_account, credit_account, amount, created_at'),
+          supabase.from('commission_rules').select('rate_percentage, tax_rate_percentage').eq('is_active', true).order('created_at', { ascending: false }).limit(1).maybeSingle(),
           supabase.from('cancellation_requests').select('id', { count: 'exact', head: true }).in('status', ['submitted', 'under_review']),
           supabase.from('support_tickets').select('id', { count: 'exact', head: true }).in('status', ['open', 'in_progress']),
+          supabase.from('support_tickets').select('id', { count: 'exact', head: true }),
         ]);
 
         const allProf = (profiles || []) as Profile[];
         const allProv = (providers || []) as ProviderProfile[];
         const allSpc = (spaces || []) as ParkingSpace[];
-        const allBk = (bookings || []) as Booking[];
+        let allBk = (bookings || []) as Booking[];
+        let allLedger = (ledgerRows || []) as FinancialLedgerEntry[];
+
+        if (options?.startDate) {
+          const sMs = new Date(options.startDate).getTime();
+          allBk = allBk.filter((b) => new Date(b.created_at).getTime() >= sMs);
+          allLedger = allLedger.filter((e) => new Date(e.created_at).getTime() >= sMs);
+        }
+        if (options?.endDate) {
+          const eMs = new Date(options.endDate).getTime();
+          allBk = allBk.filter((b) => new Date(b.created_at).getTime() <= eMs);
+          allLedger = allLedger.filter((e) => new Date(e.created_at).getTime() <= eMs);
+        }
 
         const totalCustomers = allProf.filter(p => p.role === 'customer').length;
         const activeCustomers = allProf.filter(p => p.role === 'customer' && p.status === 'active').length;
@@ -537,13 +576,37 @@ export class SupabaseRepository {
         const activeBookings = allBk.filter(b => b.status === 'active').length;
         const completedBookings = allBk.filter(b => b.status === 'completed').length;
         const cancelledBookings = allBk.filter(b => typeof b.status === 'string' && b.status.includes('cancelled')).length;
+        const storeBookings = getLocalStore().getAllBookings();
+        const overdueBookingsCount = storeBookings.filter(
+          (b) =>
+            b.checkout_status === 'OVERDUE_UNCONFIRMED' ||
+            b.checkout_status === 'OVERSTAY_CONFIRMED' ||
+            b.occupancy_status === 'overstay_confirmed'
+        ).length;
 
+        const round2 = (n: number) => Math.round(n * 100) / 100;
         const eligible = allBk.filter(b => b.status === 'completed' || b.status === 'confirmed' || b.status === 'active');
-        const paymentTotals = eligible.reduce((sum, b) => sum + (Number(b.total_amount) || 0), 0);
-        const platformRevenue = eligible.reduce((sum, b) => sum + ((Number(b.platform_fee) || 0) + (Number(b.tax_amount) || 0)), 0);
-        const ownerPayableBalance = eligible.reduce((sum, b) => sum + (Number(b.provider_payout_amount) || 0), 0);
+        const paymentTotals = round2(eligible.reduce((sum, b) => sum + (Number(b.total_amount) || 0), 0));
+        const adminCommissionFee = round2(eligible.reduce((sum, b) => sum + (Number(b.platform_fee) || 0), 0));
+        const adminTaxCollected = round2(eligible.reduce((sum, b) => sum + (Number(b.tax_amount) || 0), 0));
+        const platformRevenue = round2(adminCommissionFee + adminTaxCollected);
+        const ownerPayableBalance = round2(eligible.reduce((sum, b) => sum + (Number(b.provider_payout_amount) || 0), 0));
 
-        return {
+        const defaultRate = activeRule?.rate_percentage
+          ? Number(activeRule.rate_percentage) / 100
+          : getLocalStore().getPlatformSettings().platformCommissionRate;
+        const gstRate = activeRule?.tax_rate_percentage
+          ? Number(activeRule.tax_rate_percentage) / 100
+          : getLocalStore().getPlatformSettings().gstRate;
+
+        const commissionSummary = getLocalStore().getAdminCommissionSummary(
+          allLedger.length > 0 ? allLedger : undefined,
+          allBk,
+          defaultRate,
+          gstRate
+        );
+
+        const computed: DashboardMetrics = {
           totalCustomers,
           activeCustomers,
           suspendedCustomers,
@@ -564,53 +627,35 @@ export class SupabaseRepository {
           completedBookings,
           cancelledBookings,
           disputedBookings: allBk.filter(b => b.status === 'disputed').length,
+          overdueBookingsCount,
           paymentTotals,
           grossTransactionVolume: paymentTotals,
           platformRevenue,
+          adminCommissionFee,
+          adminTaxCollected,
+          adminCommissionReversed: commissionSummary.commissionReversed,
+          adminAccountSettled: commissionSummary.adminAccountSettled,
+          adminAccountBalance: commissionSummary.adminAccountBalance,
+          totalRefunded: commissionSummary.totalRefundsDisbursed,
+          platformCommissionRate: defaultRate,
+          gstRate,
           ownerPayableBalance,
-          pendingPayouts: 0,
-          pendingHostPayouts: 0,
-          openDisputes: Number(ticketCount || 0),
-          refundRequests: Number(openCancelCount || 0),
-          supportTickets: Number(ticketCount || 0),
-          maintenanceMode: false,
+          pendingPayouts: commissionSummary.pendingHostPayouts,
+          pendingHostPayouts: commissionSummary.pendingHostPayouts,
+          openDisputes: Number(ticketCount || 0) || localMetrics.openDisputes,
+          refundRequests: Number(openCancelCount || 0) || localMetrics.refundRequests,
+          supportTickets: Number(totalTicketsCount || 0) || localMetrics.supportTickets,
+          maintenanceMode: getLocalStore().getPlatformSettings().emergencyMaintenanceMode,
         };
+        if (!hasWindow && process.env.NODE_ENV !== 'test') {
+          this.adminMetricsCache = { value: computed, expiresAt: Date.now() + 4000 };
+        }
+        return computed;
       } catch (err) {
         console.warn('[Repository] getAdminMetrics error:', err);
       }
     }
-    return {
-      totalCustomers: 0,
-      activeCustomers: 0,
-      suspendedCustomers: 0,
-      totalProviders: 0,
-      totalParkingOwners: 0,
-      verifiedOwners: 0,
-      pendingOwnerVerification: 0,
-      pendingVerifications: 0,
-      rejectedOwners: 0,
-      totalListings: 0,
-      activeListings: 0,
-      pendingListings: 0,
-      rejectedListings: 0,
-      availableParkingSpaces: 0,
-      totalBookings: 0,
-      upcomingBookings: 0,
-      activeBookings: 0,
-      completedBookings: 0,
-      cancelledBookings: 0,
-      disputedBookings: 0,
-      paymentTotals: 0,
-      grossTransactionVolume: 0,
-      platformRevenue: 0,
-      ownerPayableBalance: 0,
-      pendingPayouts: 0,
-      pendingHostPayouts: 0,
-      openDisputes: 0,
-      refundRequests: 0,
-      supportTickets: 0,
-      maintenanceMode: false,
-    };
+    return localMetrics;
   }
 
   // -------------------------------------------------------------
@@ -628,19 +673,6 @@ export class SupabaseRepository {
 
     if (supabase && !isTest) {
       try {
-        // Check active cities in Supabase so inactive city listings are never returned
-        const { data: activeCitiesData } = await supabase
-          .from('cities')
-          .select('id, name, is_active')
-          .eq('is_active', true);
-
-        const activeCityNames = new Set(
-          (activeCitiesData || []).map((c: any) => String(c.name || '').trim().toLowerCase())
-        );
-        const activeCityIds = new Set(
-          (activeCitiesData || []).map((c: any) => String(c.id))
-        );
-
         let query = supabase
           .from('parking_spaces')
           .select(`
@@ -656,10 +688,22 @@ export class SupabaseRepository {
           query = query.ilike('properties.city', filters.city.trim());
         }
 
-        const { data, error } = await query;
+        // Run active cities lookup and spaces query in parallel
+        const [{ data: activeCitiesData }, { data, error }] = await Promise.all([
+          supabase.from('cities').select('id, name, is_active').eq('is_active', true),
+          query,
+        ]);
+
+        const activeCityNames = new Set(
+          (activeCitiesData || []).map((c: any) => String(c.name || '').trim().toLowerCase())
+        );
+        const activeCityIds = new Set(
+          (activeCitiesData || []).map((c: any) => String(c.id))
+        );
+
         if (!error && data) {
           let spaces = data as unknown as ParkingSpace[];
-          spaces.forEach(s => getLocalStore().createSpace(s));
+          spaces.forEach(s => getLocalStore().createSpace(s, false));
 
           // Enforce active city boundary isolation
           if (activeCityNames.size > 0) {
@@ -748,7 +792,7 @@ export class SupabaseRepository {
 
         if (!error && data) {
           const spaces = data as unknown as ParkingSpace[];
-          spaces.forEach(s => getLocalStore().createSpace(s));
+          spaces.forEach(s => getLocalStore().createSpace(s, false));
           return spaces;
         }
       } catch (e) {
@@ -785,7 +829,7 @@ export class SupabaseRepository {
 
         if (!error && data) {
           const space = data as unknown as ParkingSpace;
-          getLocalStore().createSpace(space);
+          getLocalStore().createSpace(space, false);
           return space;
         }
       } catch (e) {
@@ -812,7 +856,7 @@ export class SupabaseRepository {
 
         if (!error && data) {
           const spaces = data as unknown as ParkingSpace[];
-          spaces.forEach(s => getLocalStore().createSpace(s));
+          spaces.forEach(s => getLocalStore().createSpace(s, false));
           return spaces;
         }
       } catch (e) {
@@ -1230,7 +1274,7 @@ export class SupabaseRepository {
 
         if (!error && data) {
           const vehicles = data as CustomerVehicle[];
-          vehicles.forEach(v => getLocalStore().createVehicle(v));
+          vehicles.forEach(v => getLocalStore().createVehicle(v, false));
           return vehicles;
         }
       } catch (e) {
@@ -1343,39 +1387,59 @@ export class SupabaseRepository {
     if (!bookings || bookings.length === 0) return bookings;
 
     const store = getLocalStore();
-    const customerIds = Array.from(new Set(bookings.map((b) => b.customer_id).filter(Boolean)));
-    const providerIds = Array.from(new Set(bookings.map((b) => b.provider_id).filter(Boolean)));
+    const missingCustomerIds = Array.from(
+      new Set(
+        bookings
+          .filter(
+            (b) =>
+              b.customer_id &&
+              (!b.customer_public_id || !b.customer_display_name) &&
+              !store.getProfileById(b.customer_id)?.customer_public_id
+          )
+          .map((b) => b.customer_id)
+      )
+    );
+    const missingProviderIds = Array.from(
+      new Set(
+        bookings
+          .filter(
+            (b) =>
+              b.provider_id &&
+              !b.owner_public_id &&
+              !store.getProviderProfile(b.provider_id)?.owner_public_id
+          )
+          .map((b) => b.provider_id)
+      )
+    );
 
     const profileMap = new Map<string, { customer_public_id?: string | null; full_name?: string | null }>();
     const providerMap = new Map<string, { owner_public_id?: string | null }>();
 
-    const supabase = await this.getClient();
-    if (supabase) {
-      try {
-        if (customerIds.length > 0) {
-          const { data: profRows } = await supabase
-            .from('profiles')
-            .select('id, customer_public_id, full_name')
-            .in('id', customerIds);
-          if (profRows) {
-            for (const row of profRows as any[]) {
+    if (missingCustomerIds.length > 0 || missingProviderIds.length > 0) {
+      const supabase = await this.getClient();
+      if (supabase) {
+        try {
+          const [profRes, provRes] = await Promise.all([
+            missingCustomerIds.length > 0
+              ? supabase.from('profiles').select('id, customer_public_id, full_name').in('id', missingCustomerIds)
+              : Promise.resolve({ data: null }),
+            missingProviderIds.length > 0
+              ? supabase.from('provider_profiles').select('id, owner_public_id').in('id', missingProviderIds)
+              : Promise.resolve({ data: null }),
+          ]);
+          if (profRes.data) {
+            for (const row of profRes.data as any[]) {
               profileMap.set(row.id, row);
             }
           }
-        }
-        if (providerIds.length > 0) {
-          const { data: provRows } = await supabase
-            .from('provider_profiles')
-            .select('id, owner_public_id')
-            .in('id', providerIds);
-          if (provRows) {
-            for (const row of provRows as any[]) {
+          if (provRes.data) {
+            for (const row of provRes.data as any[]) {
               providerMap.set(row.id, row);
             }
           }
+        } catch (e) {
+          console.warn('[Repository] enrichBookingsWithPublicIds lookup notice:', e);
         }
-      } catch (e) {
-        console.warn('[Repository] enrichBookingsWithPublicIds lookup notice:', e);
       }
     }
 
@@ -1447,7 +1511,7 @@ export class SupabaseRepository {
 
         if (!error && data) {
           const bookings = await this.enrichBookingsWithPublicIds(data as unknown as Booking[]);
-          bookings.forEach(b => getLocalStore().createBooking(b));
+          bookings.forEach(b => getLocalStore().createBooking(b, false));
           return bookings;
         }
       } catch (e) {
@@ -1474,7 +1538,7 @@ export class SupabaseRepository {
 
         if (!error && data) {
           const bookings = await this.enrichBookingsWithPublicIds(data as unknown as Booking[]);
-          bookings.forEach(b => getLocalStore().createBooking(b));
+          bookings.forEach(b => getLocalStore().createBooking(b, false));
           return bookings;
         }
       } catch (e) {
@@ -1501,6 +1565,7 @@ export class SupabaseRepository {
 
         if (!error && data) {
           const [enriched] = await this.enrichBookingsWithPublicIds([data as unknown as Booking]);
+          if (enriched) getLocalStore().createBooking(enriched, false);
           return enriched;
         }
       } catch (e) {
@@ -1653,6 +1718,107 @@ export class SupabaseRepository {
   // 5. FINANCIAL LEDGER
   // -------------------------------------------------------------
 
+  async getAllLedgerEntries(limit = 500): Promise<FinancialLedgerEntry[]> {
+    const supabase = await this.getClient();
+    const localEntries = getLocalStore().getLedgerEntries();
+    if (supabase) {
+      try {
+        const { data, error } = await supabase
+          .from('financial_ledger_entries')
+          .select('*')
+          .order('created_at', { ascending: false })
+          .limit(limit);
+
+        if (!error && data && data.length > 0) {
+          const map = new Map<string, FinancialLedgerEntry>();
+          for (const row of data as FinancialLedgerEntry[]) map.set(row.id, row);
+          for (const row of localEntries) {
+            if (!map.has(row.id)) map.set(row.id, row);
+          }
+          return Array.from(map.values()).sort(
+            (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+          );
+        }
+      } catch (e) {
+        console.warn('[Repository] getAllLedgerEntries error:', e);
+      }
+    }
+    return localEntries;
+  }
+
+  async getActiveCommissionRule(): Promise<{
+    commissionRate: number;
+    gstRate: number;
+    ruleName: string;
+  }> {
+    const localSettings = getLocalStore().getPlatformSettings();
+    const supabase = await this.getClient();
+    if (supabase) {
+      try {
+        const { data } = await supabase
+          .from('commission_rules')
+          .select('name, rate_percentage, tax_rate_percentage')
+          .eq('is_active', true)
+          .order('created_at', { ascending: false })
+          .limit(1)
+          .maybeSingle();
+
+        if (data && data.rate_percentage !== undefined) {
+          const rate = Number(data.rate_percentage) / 100;
+          const tax = Number(data.tax_rate_percentage ?? 18) / 100;
+          getLocalStore().updatePlatformSettings({
+            platformCommissionRate: rate,
+            gstRate: tax,
+          }, 'system-sync');
+          return {
+            commissionRate: rate,
+            gstRate: tax,
+            ruleName: data.name || 'Standard Marketplace Commission',
+          };
+        }
+      } catch {}
+    }
+    return {
+      commissionRate: localSettings.platformCommissionRate ?? 0.15,
+      gstRate: localSettings.gstRate ?? 0.18,
+      ruleName: 'Platform Commission Rate',
+    };
+  }
+
+  async saveActiveCommissionRule(params: {
+    commissionRate: number;
+    gstRate: number;
+    ruleName?: string;
+  }): Promise<void> {
+    const supabase = await this.getClient();
+    if (!supabase) return;
+    try {
+      await supabase.from('commission_rules').update({ is_active: false }).eq('is_active', true);
+      await supabase.from('commission_rules').insert({
+        name: params.ruleName || 'Admin Configured Commission Rule',
+        rate_percentage: Math.round(params.commissionRate * 10000) / 100,
+        tax_rate_percentage: Math.round(params.gstRate * 10000) / 100,
+        is_active: true,
+      });
+    } catch (e) {
+      console.warn('[Repository] saveActiveCommissionRule error:', e);
+    }
+  }
+
+  async getAdminCommissionSummary(): Promise<AdminCommissionSummary> {
+    const [ledger, bookings, rule] = await Promise.all([
+      this.getAllLedgerEntries(1000),
+      this.getAllBookings(1000),
+      this.getActiveCommissionRule(),
+    ]);
+    return getLocalStore().getAdminCommissionSummary(
+      ledger,
+      bookings,
+      rule.commissionRate,
+      rule.gstRate
+    );
+  }
+
   async getLedgerEntriesByProvider(providerId: string): Promise<FinancialLedgerEntry[]> {
     const validProviderId = ensureValidUuid(providerId);
     const supabase = await this.getClient();
@@ -1790,6 +1956,38 @@ export class SupabaseRepository {
     return getLocalStore().getAllTickets();
   }
 
+  async updateSupportTicket(
+    ticketId: string,
+    updates: Partial<SupportTicket>
+  ): Promise<SupportTicket | null> {
+    const localUpdated = getLocalStore().updateSupportTicket(ticketId, updates);
+    const supabase = await this.getClient();
+    if (supabase) {
+      try {
+        const dbUpdates: Record<string, unknown> = {
+          updated_at: new Date().toISOString(),
+        };
+        if (updates.status !== undefined) dbUpdates.status = updates.status;
+        if (updates.internal_notes !== undefined) dbUpdates.internal_notes = updates.internal_notes;
+        if (updates.assigned_to !== undefined) dbUpdates.assigned_to = updates.assigned_to;
+        if (updates.messages !== undefined) dbUpdates.messages = updates.messages;
+        if (updates.priority !== undefined) dbUpdates.priority = updates.priority;
+
+        const { data } = await supabase
+          .from('support_tickets')
+          .update(dbUpdates)
+          .eq('id', ensureValidUuid(ticketId))
+          .select()
+          .maybeSingle();
+
+        if (data) return data as SupportTicket;
+      } catch (e) {
+        console.warn('[Repository] updateSupportTicket error:', e);
+      }
+    }
+    return localUpdated;
+  }
+
   // -------------------------------------------------------------
   // 7. BOOKING INVENTORY HOLDS & CONCURRENCY
   // -------------------------------------------------------------
@@ -1918,8 +2116,20 @@ export class SupabaseRepository {
     return evaluation.available;
   }
 
-  calculatePricing(space: ParkingSpace, startTime: string, endTime: string) {
-    return getLocalStore().calculatePricing(space, startTime, endTime);
+  calculatePricing(space: ParkingSpace, startTime: string, endTime: string, customCommissionRate?: number | null) {
+    return getLocalStore().calculatePricing(space, startTime, endTime, customCommissionRate);
+  }
+
+  async calculatePricingWithPolicy(space: ParkingSpace, startTime: string, endTime: string) {
+    const [provider, rule] = await Promise.all([
+      this.getProviderProfile(space.provider_id),
+      this.getActiveCommissionRule(),
+    ]);
+    const effectiveRate =
+      typeof provider?.commission_rate === 'number' && !isNaN(provider.commission_rate) && provider.commission_rate >= 0
+        ? provider.commission_rate
+        : rule.commissionRate;
+    return getLocalStore().calculatePricing(space, startTime, endTime, effectiveRate);
   }
 
   async getAllBookings(limit = 200): Promise<Booking[]> {

@@ -114,6 +114,28 @@ export function LocationProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     let cancelled = false;
 
+    // Instant localStorage hydration before network completes (prevents city chip delay on slow connections)
+    if (typeof window !== 'undefined') {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed?.id && parsed?.name) {
+            setSelectedCity((prev) => prev || ({ id: parsed.id, name: parsed.name, stateName: parsed.stateName } as CityWithStats));
+          }
+        }
+      } catch {
+        // Ignore malformed localStorage
+      }
+    }
+
+    // Do not block Host, Admin, or Auth portals with eager public city-stats API fetches
+    if (!isCustomerDiscoveryRoute) {
+      setLoadingCities(false);
+      setHasInitialized(true);
+      return;
+    }
+
     async function init() {
       setLoadingCities(true);
       try {
@@ -243,7 +265,10 @@ export function LocationProvider({ children }: { children: React.ReactNode }) {
     setModalReason(reason || null);
     setLocationError(null);
     setIsModalOpen(true);
-  }, []);
+    if (activeCities.length === 0) {
+      void refreshCities();
+    }
+  }, [activeCities.length, refreshCities]);
 
   const closeModal = useCallback(() => {
     setIsModalOpen(false);

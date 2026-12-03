@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { toggleSpaceActiveAction, updateSpacePricingAction } from '@/server/actions/admin-actions';
@@ -36,9 +36,27 @@ import {
 } from '@/types/database';
 import { matchesSpaceSearch } from '@/lib/search/search-normalizer';
 
-export function ListingsClient({ initialSpaces }: { initialSpaces: ParkingSpace[] }) {
+export function ListingsClient({
+  initialSpaces,
+  ownerMeta = {},
+}: {
+  initialSpaces: ParkingSpace[];
+  ownerMeta?: Record<
+    string,
+    {
+      name: string;
+      email: string;
+      phone: string;
+      ownerPublicId: string;
+      commissionRate: number;
+    }
+  >;
+}) {
   const router = useRouter();
   const [spaces, setSpaces] = useState<ParkingSpace[]>(initialSpaces);
+  useEffect(() => {
+    setSpaces(initialSpaces);
+  }, [initialSpaces]);
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [editPriceSpace, setEditPriceSpace] = useState<ParkingSpace | null>(null);
@@ -173,15 +191,15 @@ export function ListingsClient({ initialSpaces }: { initialSpaces: ParkingSpace[
           <span className="text-[11px] font-mono text-purple-400 uppercase tracking-wider font-semibold">
             Live Inventory Management
           </span>
-          <h1 className="text-2xl font-black text-white mt-1">All Parking Spaces in Ahmedabad</h1>
+          <h1 className="text-2xl font-black text-white mt-1">All Parking Spaces &amp; Detail Console</h1>
           <p className="text-xs text-slate-400 mt-1">
-            Monitor public bookability, adjust pricing rates dynamically, and suspend non-compliant spaces.
+            Click any parking space box to inspect full driver/owner bookings, availability schedules, pricing, and commission breakdowns.
           </p>
         </div>
 
         <div className="flex items-center gap-2">
           <span className="text-xs font-mono text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-3 py-1 rounded-full font-semibold">
-            {spaces.filter(s => s.is_active && s.status === 'approved').length} Active in Ahmedabad
+            {spaces.filter(s => s.is_active && s.status === 'approved').length} Active Listings Live
           </span>
         </div>
       </div>
@@ -248,12 +266,14 @@ export function ListingsClient({ initialSpaces }: { initialSpaces: ParkingSpace[
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         {filtered.map((space) => {
           const isSuspended = !space.is_active;
+          const owner = ownerMeta[space.provider_id];
 
           return (
             <div
               key={space.id}
-              className={`bg-slate-900 border rounded-2xl p-5 space-y-4 transition-all flex flex-col justify-between ${
-                isSuspended ? 'border-rose-950/60 bg-slate-900/40 opacity-75' : 'border-slate-800'
+              onClick={() => router.push(`/admin/listings/${space.id}`)}
+              className={`cursor-pointer bg-slate-900 border rounded-2xl p-5 space-y-4 transition-all flex flex-col justify-between hover:border-purple-500/60 hover:shadow-lg ${
+                isSuspended ? 'border-rose-950/60 bg-slate-900/40 opacity-85' : 'border-slate-800'
               }`}
             >
               <div className="space-y-3">
@@ -286,13 +306,21 @@ export function ListingsClient({ initialSpaces }: { initialSpaces: ParkingSpace[
                   </div>
                 </div>
 
-                {/* Title */}
+                {/* Title & Location */}
                 <div>
                   <h3 className="text-sm font-bold text-white line-clamp-1">{space.title}</h3>
                   <div className="flex items-center gap-1 text-slate-400 text-xs mt-1">
                     <MapPin className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-                    <span className="truncate">{space.property?.area || 'Ahmedabad'}</span>
+                    <span className="truncate">
+                      {[space.property?.area, space.property?.city].filter(Boolean).join(', ') || 'Location verified'}
+                    </span>
                   </div>
+                  {owner && (
+                    <div className="text-[11px] text-slate-400 mt-1.5 font-mono truncate">
+                      Owner: <span className="text-slate-200 font-sans font-semibold">{owner.name}</span>
+                      {owner.phone ? ` • ${owner.phone}` : ''} • Comm: {(owner.commissionRate * 100).toFixed(0)}%
+                    </div>
+                  )}
                 </div>
 
                 {/* Pricing & EV details */}
@@ -315,7 +343,8 @@ export function ListingsClient({ initialSpaces }: { initialSpaces: ParkingSpace[
                       </span>
                     )}
                     <button
-                      onClick={() => {
+                      onClick={(e) => {
+                        e.stopPropagation();
                         setEditPriceSpace(space);
                         setHourlyRateInput(space.hourly_rate);
                         setDailyRateInput(space.daily_rate || 300);
@@ -352,15 +381,14 @@ export function ListingsClient({ initialSpaces }: { initialSpaces: ParkingSpace[
                   </span>
                 </div>
 
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center justify-between gap-2" onClick={(e) => e.stopPropagation()}>
                   <div className="flex items-center gap-2">
                     <Link
-                      href={`/parking/${space.id}`}
-                      target="_blank"
-                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-400 hover:text-white transition-colors"
+                      href={`/admin/listings/${space.id}`}
+                      className="inline-flex items-center gap-1 text-[11px] font-bold text-cyan-400 hover:text-cyan-300 transition-colors"
                     >
+                      <span>Open Box</span>
                       <ExternalLink className="w-3 h-3" />
-                      <span>Public</span>
                     </Link>
 
                     <button

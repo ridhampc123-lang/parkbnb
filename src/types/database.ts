@@ -283,6 +283,9 @@ export interface Booking {
   space?: ParkingSpace;
   vehicle?: CustomerVehicle;
   customer?: Profile;
+  ownerName?: string | null;
+  ownerPhone?: string | null;
+  ownerEmail?: string | null;
 }
 
 export interface FinancialLedgerEntry {
@@ -585,6 +588,15 @@ export interface DashboardMetrics {
   grossTransactionVolume?: number;
   gmv?: number;
   platformRevenue: number;
+  adminCommissionFee?: number;
+  adminTaxCollected?: number;
+  adminCommissionReversed?: number;
+  adminAccountSettled?: number;
+  adminAccountBalance?: number;
+  totalRefunded?: number;
+  platformCommissionRate?: number;
+  gstRate?: number;
+  overdueBookingsCount?: number;
   ownerPayableBalance: number;
   pendingPayouts: number;
   pendingHostPayouts?: number;
@@ -592,6 +604,23 @@ export interface DashboardMetrics {
   supportTickets: number;
   openDisputes: number;
   maintenanceMode: boolean;
+}
+
+export interface AdminCommissionSummary {
+  defaultCommissionRate: number;
+  gstRate: number;
+  grossCollections: number;
+  grossCommissionAndTaxEarned: number;
+  commissionFeeOnly: number;
+  taxCollectedOnly: number;
+  commissionReversed: number;
+  netCommissionEarned: number;
+  adminAccountSettled: number;
+  adminAccountBalance: number;
+  providerEscrowPayable: number;
+  providerPayoutsDisbursed: number;
+  pendingHostPayouts: number;
+  totalRefundsDisbursed: number;
 }
 
 export interface Country {

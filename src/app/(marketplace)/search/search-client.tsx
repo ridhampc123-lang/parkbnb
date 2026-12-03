@@ -30,6 +30,7 @@ import { checkBatchAvailabilityAction } from '@/server/actions/booking-actions';
 import { matchesSpaceSearch } from '@/lib/search/search-normalizer';
 import { useLocationContext } from '@/components/location/location-provider';
 import { DEFAULT_PARKING_TIMEZONE, localDateTimeToUtcIso } from '@/lib/availability/timezone';
+import { subscribePortalRealtimeEvents, usePortalRealtimeSync } from '@/lib/realtime/use-portal-sync';
 
 interface ParkingSpaceWithDistance extends ParkingSpace {
   distanceKm?: number;
@@ -49,6 +50,7 @@ export function SearchClient({
 }) {
   const router = useRouter();
   const searchParams = useSearchParams();
+  usePortalRealtimeSync({ role: 'public', autoRefreshRouter: false });
   const {
     activeCities,
     selectedCity,
@@ -237,6 +239,13 @@ export function SearchClient({
     window.addEventListener('focus', handleFocus);
     document.addEventListener('visibilitychange', handleVisibility);
 
+    const unsubscribeRealtime = subscribePortalRealtimeEvents(
+      () => {
+        refreshLiveSpaces();
+      },
+      ['space', 'booking']
+    );
+
     const interval = setInterval(() => {
       if (document.visibilityState === 'visible') {
         refreshLiveSpaces();
@@ -246,6 +255,7 @@ export function SearchClient({
     return () => {
       window.removeEventListener('focus', handleFocus);
       document.removeEventListener('visibilitychange', handleVisibility);
+      unsubscribeRealtime();
       clearInterval(interval);
     };
   }, [refreshLiveSpaces]);

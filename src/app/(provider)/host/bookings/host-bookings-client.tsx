@@ -1,7 +1,8 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
+import { subscribePortalRealtimeEvents } from '@/lib/realtime/use-portal-sync';
 import { Booking, BookingExtension, CancellationRequest, OwnerRestrictionStatus } from '@/types/database';
 import {
   hostCheckInAction,
@@ -37,7 +38,7 @@ import {
 } from 'lucide-react';
 
 export function HostBookingsClient({
-  bookings,
+  bookings: initialBookings,
   initialExtensions = [],
   initialCancellationRequests = [],
   ownerStats,
@@ -55,6 +56,37 @@ export function HostBookingsClient({
   };
 }) {
   const router = useRouter();
+  const [bookings, setBookings] = useState<Booking[]>(initialBookings);
+
+  useEffect(() => {
+    setBookings(initialBookings);
+  }, [initialBookings]);
+
+  useEffect(() => {
+    return subscribePortalRealtimeEvents((evt) => {
+      if (evt.domain !== 'booking' && evt.domain !== 'cancellation') return;
+      if (evt.bookingId && evt.patch) {
+        setBookings((prev) =>
+          prev.map((b) => (b.id === evt.bookingId ? ({ ...b, ...evt.patch } as Booking) : b))
+        );
+      }
+      if (evt.bookingId) {
+        fetch(`/api/realtime/booking/${evt.bookingId}`, { cache: 'no-store' })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((data) => {
+            if (data?.success && data.booking) {
+              setBookings((prev) => {
+                const exists = prev.some((b) => b.id === data.booking.id);
+                return exists
+                  ? prev.map((b) => (b.id === data.booking.id ? data.booking : b))
+                  : [data.booking, ...prev];
+              });
+            }
+          })
+          .catch(() => {});
+      }
+    }, ['booking', 'cancellation']);
+  }, []);
 
   // Search & Filter State
   const [searchQuery, setSearchQuery] = useState('');
@@ -145,6 +177,9 @@ export function HostBookingsClient({
     if (res.error) {
       alert(res.error);
     } else {
+      if (res.booking) {
+        setBookings((prev) => prev.map((b) => (b.id === bookingId ? { ...b, ...res.booking! } : b)));
+      }
       setActionSuccess(
         action === 'vehicle_left'
           ? 'Space confirmed physically vacant and availability restored.'
@@ -183,7 +218,14 @@ export function HostBookingsClient({
     if (result.error) {
       alert(result.error);
     } else {
-      setActionSuccess('Driver checked in successfully! Gate entry cleared.');
+      if (result.booking) {
+        setBookings((prev) => prev.map((b) => (b.id === bookingId ? { ...b, ...result.booking! } : b)));
+      }
+      setActionSuccess(
+        (result as any).alreadyCheckedIn
+          ? 'Session was already checked in — synchronized live state.'
+          : 'Driver checked in successfully! Gate entry cleared.'
+      );
       setTimeout(() => setActionSuccess(null), 3000);
       router.refresh();
     }
@@ -200,6 +242,9 @@ export function HostBookingsClient({
     if (result.error) {
       alert(result.error);
     } else {
+      if (result.booking) {
+        setBookings((prev) => prev.map((b) => (b.id === bookingId ? { ...b, ...result.booking! } : b)));
+      }
       setActionSuccess('Vehicle departed and parking slot released.');
       setTimeout(() => setActionSuccess(null), 3000);
       router.refresh();

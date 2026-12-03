@@ -11,6 +11,8 @@ import { getSupabaseServiceRoleClient } from '@/lib/supabase/service-role';
 import { VerificationStatus, PlatformSettings, UserRole } from '@/types/database';
 import { hasPermission, isStaffRole } from '@/lib/auth/rbac';
 import { signSessionToken, verifyPassword, hashPassword } from '@/lib/auth/session-token';
+import { realtimeBus } from '@/lib/realtime/event-bus';
+import { notificationService } from '@/lib/notifications/notification-service';
 
 // -------------------------------------------------------------
 // DEDICATED ADMIN / STAFF AUTHENTICATION ACTION
@@ -380,20 +382,54 @@ export async function overrideHostCommissionAction(params: {
     return { error: 'Forbidden: Finance Manager authorization required.' };
   }
 
+  const rate = Number(params.customRate);
+  if (!Number.isFinite(rate) || rate < 0 || rate > 0.5) {
+    return { error: 'Commission rate must be between 0% and 50%.' };
+  }
+
   const store = getLocalStore();
-  const updated = store.overrideHostCommission(
+  let updated = store.overrideHostCommission(
     params.hostId,
-    params.customRate,
+    rate,
     session.profile?.email || 'finance@parkbnb.in'
   );
+
+  // Persist to Supabase provider_profiles cleanly
+  const adminClient = getSupabaseServiceRoleClient();
+  if (adminClient) {
+    try {
+      const { data } = await adminClient
+        .from('provider_profiles')
+        .update({ commission_rate: rate, updated_at: new Date().toISOString() })
+        .eq('id', params.hostId)
+        .select()
+        .maybeSingle();
+      if (data) {
+        updated = data as any;
+      }
+    } catch (e) {
+      console.warn('[Admin] overrideHostCommission DB sync notice:', e);
+    }
+  }
 
   if (!updated) {
     return { error: 'Host provider record not found.' };
   }
 
+  await repository.recordAuditLog({
+    operator_email: session.profile?.email || 'finance@parkbnb.in',
+    action: 'HOST_COMMISSION_UPDATED',
+    category: 'financial',
+    target_id: params.hostId,
+    details: `Admin set host custom commission rate to ${(rate * 100).toFixed(1)}%.`,
+  });
+  repository.invalidateAdminMetricsCache();
+
   revalidatePath('/admin/hosts');
+  revalidatePath(`/admin/hosts/${params.hostId}`);
+  revalidatePath('/admin/payments');
   revalidatePath('/admin');
-  return { success: true };
+  return { success: true, commissionRate: rate };
 }
 
 export async function disburseHostPayoutAction(params: {
@@ -406,23 +442,116 @@ export async function disburseHostPayoutAction(params: {
     return { error: 'Forbidden: Finance disbursement authorization required.' };
   }
 
+  const cleanAmount = Math.round(Number(params.amount || 0) * 100) / 100;
+  if (!Number.isFinite(cleanAmount) || cleanAmount <= 0) {
+    return { error: 'Disbursement amount must be greater than ₹0.' };
+  }
+
   const store = getLocalStore();
+  const provider =
+    (await repository.getProviderProfile(params.hostId)) || store.getProviderProfile(params.hostId);
+  if (!provider) {
+    return { error: 'Provider profile not found.' };
+  }
+
   try {
-    const res = store.disburseHostPayout({
-      hostId: params.hostId,
-      amount: params.amount,
-      paymentMethod: params.paymentMethod,
-      operatorEmail: session.profile?.email || 'finance@parkbnb.in',
+    const reference = `${params.paymentMethod}-IND-${Math.random().toString(36).substring(2, 9).toUpperCase()}`;
+    const accountTag = `PROVIDER_ESCROW:${params.hostId}`;
+
+    await repository.recordLedgerEntry({
+      entry_type: 'PROVIDER_PAYOUT',
+      debit_account: accountTag,
+      credit_account: `BANK_SETTLEMENT:${params.paymentMethod}`,
+      amount: cleanAmount,
+      currency: 'INR',
+      description: `Disbursement to ${provider.business_name || provider.bank_account_holder || 'Provider'} via ${params.paymentMethod} (Ref: ${reference})`,
+      reference_id: reference,
+    });
+
+    await repository.recordAuditLog({
+      operator_email: session.profile?.email || 'finance@parkbnb.in',
+      action: 'HOST_PAYOUT_DISBURSED',
+      category: 'payout',
+      target_id: params.hostId,
+      target_name: provider.business_name || params.hostId,
+      details: `Processed ₹${cleanAmount.toFixed(2)} payout via ${params.paymentMethod} (Ref: ${reference}).`,
+    });
+    repository.invalidateAdminMetricsCache();
+
+    await notificationService.sendNotification({
+      userId: params.hostId,
+      recipientRole: 'provider',
+      eventType: 'HOST_PAYOUT_DISBURSED',
+      title: `Payout Disbursed: ₹${cleanAmount.toFixed(2)}`,
+      message: `Your escrow settlement of ₹${cleanAmount.toFixed(2)} via ${params.paymentMethod} (Ref: ${reference}) has been processed.`,
+      link: '/host/earnings',
+      idempotencyKey: `host_payout:${reference}`,
     });
 
     revalidatePath('/admin/hosts');
+    revalidatePath(`/admin/hosts/${params.hostId}`);
     revalidatePath('/admin/payments');
+    revalidatePath('/host/earnings');
     revalidatePath('/admin');
 
-    return { success: true, reference: res.reference };
+    return { success: true, reference, amount: cleanAmount };
   } catch (err: unknown) {
     return { error: err instanceof Error ? err.message : 'Payout disbursement failed.' };
   }
+}
+
+export async function disburseAdminCommissionAction(params: {
+  amount: number;
+  paymentMethod: 'NEFT' | 'IMPS' | 'UPI' | 'TREASURY';
+  destinationAccount: string;
+  notes?: string;
+}) {
+  const session = await getServerSession();
+  if (!session.isAuthenticated || !hasPermission(session, 'finance:manage_ledger')) {
+    return { error: 'Forbidden: Finance Manager authorization required to settle Admin commission.' };
+  }
+
+  const dest = params.destinationAccount?.trim();
+  if (!dest || dest.length < 3) {
+    return { error: 'Please specify the Admin Bank Account / UPI destination.' };
+  }
+
+  const summary = await repository.getAdminCommissionSummary();
+  const cleanAmount = Math.round(Number(params.amount || 0) * 100) / 100;
+  if (!Number.isFinite(cleanAmount) || cleanAmount <= 0) {
+    return { error: 'Settlement amount must be greater than ₹0.' };
+  }
+  if (cleanAmount > summary.adminAccountBalance + 0.01) {
+    return {
+      error: `Insufficient available Admin Commission balance (Available: ₹${summary.adminAccountBalance.toFixed(2)}).`,
+    };
+  }
+
+  const reference = `ADM-${params.paymentMethod}-${Math.random().toString(36).substring(2, 9).toUpperCase()}`;
+  const entry = await repository.recordLedgerEntry({
+    entry_type: 'ADJUSTMENT',
+    debit_account: 'PLATFORM_REVENUE',
+    credit_account: `ADMIN_BANK_SETTLEMENT:${params.paymentMethod}`,
+    amount: cleanAmount,
+    currency: 'INR',
+    description: `Admin commission settled to ${dest} (${params.paymentMethod})${params.notes?.trim() ? ` — ${params.notes.trim()}` : ''}`,
+    reference_id: reference,
+  });
+
+  await repository.recordAuditLog({
+    operator_email: session.profile?.email || 'finance@parkbnb.in',
+    action: 'ADMIN_COMMISSION_SETTLED',
+    category: 'financial',
+    target_id: reference,
+    target_name: dest,
+    details: `Settled ₹${cleanAmount.toFixed(2)} earned commission into Admin account (${params.paymentMethod}: ${dest}).`,
+  });
+  repository.invalidateAdminMetricsCache();
+
+  revalidatePath('/admin/payments');
+  revalidatePath('/admin');
+
+  return { success: true, reference, entry, amount: cleanAmount };
 }
 // -------------------------------------------------------------
 // PARKING SPACES & PRICING ACTIONS
@@ -480,6 +609,16 @@ export async function verifySpaceAction(params: {
   revalidatePath(`/parking/${space.id}`);
   revalidatePath(`/host/spaces/${space.id}`);
 
+  repository.invalidateAdminMetricsCache();
+  realtimeBus.emit({
+    domain: 'space',
+    action: `space_${params.status}`,
+    entityId: space.id,
+    spaceId: space.id,
+    providerId: space.provider_id,
+    isPublic: params.status === 'approved',
+  });
+
   return { success: true, status: params.status, is_active: params.status === 'approved' };
 }
 
@@ -535,6 +674,16 @@ export async function toggleSpaceActiveAction(spaceId: string) {
   revalidatePath('/', 'layout');
   revalidatePath(`/parking/${space.id}`);
   revalidatePath(`/host/spaces/${space.id}`);
+
+  repository.invalidateAdminMetricsCache();
+  realtimeBus.emit({
+    domain: 'space',
+    action: newActive ? 'space_activated' : 'space_paused',
+    entityId: space.id,
+    spaceId: space.id,
+    providerId: space.provider_id,
+    isPublic: true,
+  });
 
   return { success: true, is_active: newActive, status: newStatus };
 }
@@ -599,18 +748,39 @@ export async function forceCompleteBookingAction(params: {
     return { error: 'Forbidden: Operations clearance authorization required.' };
   }
 
+  const booking = await repository.getBookingById(params.bookingId);
+  if (!booking) {
+    return { error: 'Booking not found.' };
+  }
+
   const store = getLocalStore();
-  const updated = store.forceCompleteBooking(
+  store.forceCompleteBooking(
     params.bookingId,
     params.reason,
     session.profile?.email || 'admin@parkbnb.in'
   );
-
-  if (!updated) {
-    return { error: 'Booking not found.' };
-  }
+  await repository.updateBookingStatus(
+    params.bookingId,
+    'completed',
+    params.reason || 'Administrative force completion'
+  );
+  await notificationService.cancelPendingJobsForBooking(params.bookingId, 'Admin force-completed booking');
+  repository.invalidateAdminMetricsCache();
+  realtimeBus.emit({
+    domain: 'booking',
+    action: 'admin_force_completed',
+    entityId: booking.id,
+    bookingId: booking.id,
+    spaceId: booking.space_id,
+    customerId: booking.customer_id,
+    providerId: booking.provider_id,
+    isPublic: true,
+  });
 
   revalidatePath('/admin/bookings');
+  revalidatePath(`/admin/listings/${booking.space_id}`);
+  revalidatePath(`/admin/users/${booking.customer_id}`);
+  revalidatePath(`/admin/hosts/${booking.provider_id}`);
   revalidatePath('/admin');
   revalidatePath('/account/bookings');
   revalidatePath('/host/bookings');
@@ -642,6 +812,7 @@ export async function adminCancelBookingAction(params: {
     return { error: res.error || 'Booking could not be cancelled.' };
   }
 
+  const cancelledBooking = await repository.getBookingById(params.bookingId);
   revalidatePath('/admin/bookings');
   revalidatePath('/admin/cancellations');
   revalidatePath('/admin/payments');
@@ -649,6 +820,18 @@ export async function adminCancelBookingAction(params: {
   revalidatePath('/account/bookings');
   revalidatePath('/account/payments');
   revalidatePath('/host/bookings');
+
+  repository.invalidateAdminMetricsCache();
+  realtimeBus.emit({
+    domain: 'booking',
+    action: 'admin_cancelled',
+    entityId: params.bookingId,
+    bookingId: params.bookingId,
+    spaceId: cancelledBooking?.space_id,
+    customerId: cancelledBooking?.customer_id || null,
+    providerId: cancelledBooking?.provider_id || null,
+    isPublic: true,
+  });
 
   return { success: true, refund: res.refund };
 }
@@ -674,9 +857,11 @@ export async function resolveDisputeAction(params: {
     return { error: 'Ticket not found.' };
   }
 
-  ticket.status = 'resolved';
-  ticket.internal_notes = params.resolutionNotes;
-  ticket.updated_at = new Date().toISOString();
+  await repository.updateSupportTicket(ticket.id, {
+    status: 'resolved',
+    internal_notes: params.resolutionNotes,
+    assigned_to: session.user.id,
+  });
 
   if (params.resolution === 'refund_full' && ticket.booking_id) {
     const cancelRes = await cancellationRepo.approveCancellationAndRefund({
@@ -709,6 +894,15 @@ export async function resolveDisputeAction(params: {
   revalidatePath('/account/support');
   revalidatePath('/account/bookings');
 
+  repository.invalidateAdminMetricsCache();
+  realtimeBus.emit({
+    domain: 'dispute',
+    action: 'dispute_resolved',
+    entityId: ticket.id,
+    bookingId: ticket.booking_id || undefined,
+    userId: ticket.user_id,
+  });
+
   return { success: true };
 }
 
@@ -727,9 +921,167 @@ export async function updatePlatformSettingsAction(newSettings: Partial<Platform
     session.profile?.email || 'admin@parkbnb.in'
   );
 
+  if (
+    newSettings.platformCommissionRate !== undefined ||
+    newSettings.gstRate !== undefined
+  ) {
+    await repository.saveActiveCommissionRule({
+      commissionRate: updated.platformCommissionRate,
+      gstRate: updated.gstRate,
+      ruleName: `Admin Rule (${(updated.platformCommissionRate * 100).toFixed(1)}% + ${(updated.gstRate * 100).toFixed(1)}% GST)`,
+    });
+  }
+  repository.invalidateAdminMetricsCache();
+
   revalidatePath('/admin/settings');
+  revalidatePath('/admin/payments');
   revalidatePath('/admin');
   return { success: true, settings: updated };
+}
+
+export async function adminRespondToIssueAction(params: {
+  ticketId: string;
+  message?: string;
+  nextStatus?: 'open' | 'in_progress' | 'resolved' | 'closed';
+  internalNotes?: string;
+}) {
+  const session = await getServerSession();
+  if (!session.isAuthenticated || !session.user || !hasPermission(session, 'support:view_tickets')) {
+    return { error: 'Forbidden: Support & Issue resolution authorization required.' };
+  }
+
+  const tickets = await repository.getAllTickets();
+  const ticket = tickets.find((t) => t.id === params.ticketId) || getLocalStore().getAllTickets().find((t) => t.id === params.ticketId);
+  if (!ticket) {
+    return { error: 'Support ticket not found.' };
+  }
+
+  const existingMessages = Array.isArray(ticket.messages) ? [...ticket.messages] : [];
+  if (params.message && params.message.trim().length > 0) {
+    existingMessages.push({
+      id: `msg-${Date.now()}`,
+      sender_id: session.user.id,
+      sender_role: session.role,
+      sender_name: session.profile?.full_name || 'ParkBnB Operations',
+      body: params.message.trim(),
+      created_at: new Date().toISOString(),
+    });
+  }
+
+  const updated = await repository.updateSupportTicket(ticket.id, {
+    status: params.nextStatus || (params.message ? 'in_progress' : ticket.status),
+    internal_notes: params.internalNotes !== undefined ? params.internalNotes : ticket.internal_notes,
+    messages: existingMessages,
+    assigned_to: session.user.id,
+  });
+
+  await repository.recordAuditLog({
+    operator_email: session.profile?.email || 'admin@parkbnb.in',
+    action: 'SUPPORT_ISSUE_UPDATED',
+    category: 'support',
+    target_id: ticket.id,
+    target_name: ticket.ticket_number,
+    details: `Status=${params.nextStatus || ticket.status}${params.message ? ` | Reply sent (${params.message.trim().slice(0, 80)})` : ''}`,
+  });
+
+  await notificationService.sendNotification({
+    userId: ticket.user_id,
+    recipientRole: 'customer',
+    eventType: 'ISSUE_TICKET_UPDATED',
+    title: `Update on Issue ${ticket.ticket_number}`,
+    message: params.message?.trim()
+      ? `Admin response: ${params.message.trim()}`
+      : `Your issue status is now ${params.nextStatus || ticket.status}.`,
+    bookingId: ticket.booking_id || null,
+    link: '/account/support',
+    idempotencyKey: `issue_upd:${ticket.id}:${Date.now()}`,
+  });
+
+  revalidatePath('/admin/disputes');
+  revalidatePath(`/admin/users/${ticket.user_id}`);
+  revalidatePath('/admin');
+  revalidatePath('/account/support');
+  return { success: true, ticket: updated };
+}
+
+export async function adminUpdateProfileDetailsAction(params: {
+  userId: string;
+  fullName?: string;
+  phone?: string | null;
+  email?: string | null;
+  phoneVerified?: boolean;
+  riskScore?: number;
+}) {
+  const session = await getServerSession();
+  if (!session.isAuthenticated || !isStaffRole(session.role)) {
+    return { error: 'Forbidden: Staff authorization required.' };
+  }
+
+  const profile = await repository.getProfileById(params.userId);
+  if (!profile) {
+    return { error: 'User profile not found.' };
+  }
+
+  const updates: Partial<any> = {};
+  if (params.fullName && params.fullName.trim().length >= 2) updates.full_name = params.fullName.trim();
+  if (params.phone !== undefined) updates.phone = params.phone?.trim() || null;
+  if (params.email !== undefined) updates.email = params.email?.trim().toLowerCase() || null;
+  if (typeof params.phoneVerified === 'boolean') updates.phone_verified = params.phoneVerified;
+  if (typeof params.riskScore === 'number' && !isNaN(params.riskScore)) {
+    updates.risk_score = Math.min(100, Math.max(0, Math.round(params.riskScore)));
+  }
+
+  const updated = await repository.updateProfile(params.userId, updates);
+  await repository.recordAuditLog({
+    operator_email: session.profile?.email || 'admin@parkbnb.in',
+    action: 'ADMIN_PROFILE_UPDATED',
+    category: 'user',
+    target_id: params.userId,
+    target_name: updates.full_name || profile.full_name,
+    details: `Admin updated user profile fields: ${Object.keys(updates).join(', ')}.`,
+  });
+
+  revalidatePath('/admin/users');
+  revalidatePath(`/admin/users/${params.userId}`);
+  revalidatePath('/admin/hosts');
+  revalidatePath(`/admin/hosts/${params.userId}`);
+  return { success: true, profile: updated };
+}
+
+export async function adminSendDirectNotificationAction(params: {
+  userId: string;
+  recipientRole: 'customer' | 'provider';
+  title: string;
+  message: string;
+  link?: string;
+}) {
+  const session = await getServerSession();
+  if (!session.isAuthenticated || !isStaffRole(session.role)) {
+    return { error: 'Forbidden: Staff authorization required.' };
+  }
+  if (!params.title?.trim() || !params.message?.trim()) {
+    return { error: 'Notification title and message are required.' };
+  }
+
+  const res = await notificationService.sendNotification({
+    userId: params.userId,
+    recipientRole: params.recipientRole,
+    eventType: 'ADMIN_DIRECT_NOTICE',
+    title: params.title.trim(),
+    message: params.message.trim(),
+    link: params.link || (params.recipientRole === 'provider' ? '/host/notifications' : '/account/notifications'),
+    idempotencyKey: `admin_direct:${params.userId}:${Date.now()}`,
+  });
+
+  await repository.recordAuditLog({
+    operator_email: session.profile?.email || 'admin@parkbnb.in',
+    action: 'ADMIN_DIRECT_ALERT_SENT',
+    category: 'user',
+    target_id: params.userId,
+    details: `Sent direct notification "${params.title.trim()}" (${params.recipientRole}).`,
+  });
+
+  return { success: true, result: res };
 }
 
 // -------------------------------------------------------------
@@ -745,28 +1097,28 @@ export async function exportAdminReportAction(reportType: 'customers' | 'hosts' 
   let csvContent = '';
 
   if (reportType === 'customers') {
-    const customers = store.getAllCustomers();
-    csvContent = 'Customer_Public_ID,Status,Total_Bookings,Spend_INR,Joined\n';
-    for (const c of customers) {
-      csvContent += `"${c.customer_public_id || c.id}","${c.status}","${c.totalBookings}","${c.lifetimeSpend}","${c.created_at}"\n`;
+    const profiles = (await repository.getAllProfiles()).filter((p) => p.role === 'customer');
+    csvContent = 'Customer_Public_ID,Full_Name,Email,Phone,Status,Joined\n';
+    for (const c of profiles) {
+      csvContent += `"${c.customer_public_id || c.id}","${c.full_name}","${c.email || ''}","${c.phone || ''}","${c.status || 'active'}","${c.created_at}"\n`;
     }
   } else if (reportType === 'hosts') {
-    const hosts = store.getAllHosts();
-    csvContent = 'Host_ID,Business_Name,Status,Spaces_Count,Earnings_INR,Unpaid_Balance\n';
+    const hosts = await repository.getAllHosts();
+    csvContent = 'Host_ID,Owner_Name,Email,Phone,Business_Name,Commission_Pct,Status,Spaces_Count,Earnings_INR,Unpaid_Balance\n';
     for (const h of hosts) {
-      csvContent += `"${h.provider.id}","${h.provider.business_name || 'Individual'}","${h.provider.verification_status}","${h.spacesCount}","${h.totalEarnings}","${h.unpaidBalance}"\n`;
+      csvContent += `"${h.provider.owner_public_id || h.provider.id}","${h.profile.full_name}","${h.profile.email || ''}","${h.profile.phone || ''}","${h.provider.business_name || 'Individual'}","${((h.provider.commission_rate ?? 0.15) * 100).toFixed(1)}%","${h.provider.verification_status}","${h.spacesCount}","${h.totalEarnings}","${h.unpaidBalance}"\n`;
     }
   } else if (reportType === 'bookings') {
-    const bookings = store.getAllBookings();
-    csvContent = 'Booking_Ref,Privacy_Ref,Masked_Name,Status,Hours,Total_Amount,Start_Time\n';
+    const bookings = await repository.getAllBookings();
+    csvContent = 'Booking_Ref,Customer_ID,Owner_ID,Status,Hours,Base_INR,Commission_INR,Tax_INR,Total_Amount,Start_Time\n';
     for (const b of bookings) {
-      csvContent += `"${b.booking_reference}","${b.booking_customer_reference}","${b.customer_display_name}","${b.status}","${b.total_hours}","${b.total_amount}","${b.start_time}"\n`;
+      csvContent += `"${b.booking_reference}","${b.customer_public_id || b.customer_id}","${b.owner_public_id || b.provider_id}","${b.status}","${b.total_hours}","${b.base_amount}","${b.platform_fee}","${b.tax_amount}","${b.total_amount}","${b.start_time}"\n`;
     }
   } else if (reportType === 'ledger') {
     if (!hasPermission(session, 'finance:manage_ledger')) {
       return { error: 'Forbidden: Finance permission required for ledger export.' };
     }
-    const entries = store.getLedgerEntries();
+    const entries = await repository.getAllLedgerEntries();
     csvContent = 'ID,Type,Debit_Account,Credit_Account,Amount_INR,Reference,Timestamp\n';
     for (const e of entries) {
       csvContent += `"${e.id}","${e.entry_type}","${e.debit_account}","${e.credit_account}","${e.amount}","${e.reference_id || ''}","${e.created_at}"\n`;
