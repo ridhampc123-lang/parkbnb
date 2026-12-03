@@ -60,7 +60,7 @@ export function BookingsClient({
       if (evt.domain !== 'booking' && evt.domain !== 'cancellation') return;
       if (evt.bookingId && evt.patch) {
         setBookings((prev) =>
-          prev.map((b) => (b.id === evt.bookingId ? ({ ...b, ...evt.patch } as Booking) : b))
+          prev.map((b) => (b.id === evt.bookingId ? ({ ...b, ...evt.patch } as AdminEnrichedBooking) : b))
         );
       }
       if (evt.bookingId) {
@@ -117,7 +117,7 @@ export function BookingsClient({
   const isOverstayConfirmed = (b: Booking) =>
     b.checkout_status === 'OVERSTAY_CONFIRMED' || b.occupancy_status === 'overstay_confirmed';
 
-  async function openTimelineModal(b: Booking) {
+  async function openTimelineModal(b: AdminEnrichedBooking) {
     setTimelineBooking(b);
     setTimelineLoading(true);
     setTimelineData(null);
@@ -158,10 +158,11 @@ export function BookingsClient({
     }
 
     if (res.booking) {
+      const mergedBooking: AdminEnrichedBooking = { ...timelineBooking, ...res.booking };
       setBookings((prev) => prev.map((b) => (b.id === timelineBooking.id ? { ...b, ...res.booking! } : b)));
-      setTimelineBooking(res.booking);
+      setTimelineBooking(mergedBooking);
       setFeedback(`Audited resolution applied to ${res.booking.booking_reference}: ${resolveCheckoutStatus}.`);
-      await openTimelineModal(res.booking);
+      await openTimelineModal(mergedBooking);
     }
   }
 

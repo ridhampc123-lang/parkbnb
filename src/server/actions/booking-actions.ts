@@ -12,7 +12,6 @@ import { getLocalStore } from '@/lib/store/marketplace-store';
 import { generateCustomerPublicId, generateOwnerPublicId } from '@/lib/privacy/customer-privacy';
 import { Booking, CustomerVehicle, VehicleType } from '@/types/database';
 import { cancellationRepo } from '@/lib/cancellation/cancellation-repository';
-import { realtimeBus } from '@/lib/realtime/event-bus';
 import {
   getRazorpayServerCredentials,
   verifyRazorpayPaymentSignature,
@@ -458,18 +457,6 @@ export async function confirmBookingPaymentAction(params: {
     idempotencyKey: `owner_new_booking:${confirmedBooking.id}`,
   });
 
-  repository.invalidateAdminMetricsCache();
-  realtimeBus.emit({
-    domain: 'booking',
-    action: 'confirmed',
-    entityId: confirmedBooking.id,
-    bookingId: confirmedBooking.id,
-    spaceId: confirmedBooking.space_id,
-    customerId: confirmedBooking.customer_id,
-    providerId: confirmedBooking.provider_id,
-    isPublic: true,
-  });
-
   return { success: true, booking: confirmedBooking };
 }
 
@@ -510,15 +497,6 @@ export async function cancelBookingAction(bookingId: string, reason: string) {
     revalidatePath('/host/bookings');
     revalidatePath('/admin/cancellations');
 
-    realtimeBus.emit({
-      domain: 'cancellation',
-      action: 'submitted',
-      entityId: reqRes.request?.id,
-      bookingId: booking.id,
-      customerId: booking.customer_id,
-      providerId: booking.provider_id,
-    });
-
     return {
       success: true,
       requestSubmitted: true,
@@ -545,18 +523,6 @@ export async function cancelBookingAction(bookingId: string, reason: string) {
   revalidatePath('/host/bookings');
   revalidatePath('/admin/bookings');
   revalidatePath('/admin/cancellations');
-
-  repository.invalidateAdminMetricsCache();
-  realtimeBus.emit({
-    domain: 'booking',
-    action: 'admin_cancelled',
-    entityId: booking.id,
-    bookingId: booking.id,
-    spaceId: booking.space_id,
-    customerId: booking.customer_id,
-    providerId: booking.provider_id,
-    isPublic: true,
-  });
 
   return { success: true, request: adminRes.request, refund: adminRes.refund };
 }
@@ -596,85 +562,47 @@ export async function customerCheckInAction(bookingId: string) {
   }
 
   const store = getLocalStore();
-  const prevBooking = (await repository.getBookingById(bookingId)) || store.getBookingById(bookingId);
-  if (!prevBooking) {
-    return { error: 'Booking reservation not found.' };
-  }
-  if (prevBooking.customer_id !== session.user.id) {
-    return { error: 'Unauthorized to check in this reservation.' };
-  }
-
-  // Idempotency guard: if host or customer already checked in, keep state synchronized seamlessly
-  if (prevBooking.status === 'active' || prevBooking.checkout_status === 'CHECKED_IN') {
-    realtimeBus.emit({
-      domain: 'booking',
-      action: 'CHECKED_IN',
-      entityId: prevBooking.id,
-      bookingId: prevBooking.id,
-      spaceId: prevBooking.space_id,
-      customerId: prevBooking.customer_id,
-      providerId: prevBooking.provider_id,
-    });
-    return { success: true, alreadyCheckedIn: true, booking: prevBooking };
-  }
-
-  if (prevBooking.status !== 'confirmed') {
-    return { error: `Only confirmed reservations can be checked in (current status: ${prevBooking.status}).` };
-  }
-
-  const snapshot = { ...prevBooking };
-  store.createBooking(prevBooking, false);
-  const result = store.customerCheckInBooking(prevBooking.id, session.user.id);
+  const prevBooking = await repository.getBookingById(bookingId);
+  const result = store.customerCheckInBooking(bookingId, session.user.id);
 
   if (!result.success) {
     return { error: result.error || 'Failed to check in.' };
   }
 
-  const nowIso = new Date().toISOString();
   await overstayRepo.updateBookingOverstayState(
-    prevBooking.id,
+    bookingId,
     {
       status: 'active',
       checkout_status: 'CHECKED_IN',
       occupancy_status: 'occupied',
       gate_status: 'checked_in',
-      check_in_at: nowIso,
+      check_in_at: new Date().toISOString(),
     },
-    {
-      previousBooking: snapshot,
-      actorId: session.user.id,
-      actorRole: 'customer',
-      reason: 'Customer checked in to parking space',
-    }
+    prevBooking
+      ? {
+          previousBooking: prevBooking,
+          actorId: session.user.id,
+          actorRole: 'customer',
+          reason: 'Customer checked in to parking space',
+        }
+      : undefined
   );
-
-  await notificationService.sendNotification({
-    userId: prevBooking.provider_id,
-    recipientRole: 'provider',
-    eventType: 'GATE_CHECK_IN',
-    title: `Driver Checked In (${prevBooking.booking_customer_reference || prevBooking.booking_reference})`,
-    message: `The driver has arrived and checked in to Slot ${prevBooking.space?.identifier || 'Assigned'}. Gate occupancy is now active.`,
-    bookingId: prevBooking.id,
-    link: '/host/bookings',
-    idempotencyKey: `gate_checkin_owner:${prevBooking.id}`,
-  });
 
   await repository.recordAuditLog({
     operator_email: session.user.email || 'customer',
     action: 'GATE_CHECK_IN',
     category: 'booking',
-    target_id: prevBooking.id,
+    target_id: bookingId,
     details: 'Customer verified gate arrival and checked in.',
   });
 
   revalidatePath('/account/bookings');
-  revalidatePath(`/account/bookings/${prevBooking.id}`);
+  revalidatePath(`/account/bookings/${bookingId}`);
   revalidatePath('/host/bookings');
-  revalidatePath('/host');
   revalidatePath('/admin/bookings');
   revalidatePath('/search');
 
-  return { success: true, booking: (await repository.getBookingById(prevBooking.id)) || result.booking };
+  return { success: true, booking: (await repository.getBookingById(bookingId)) || result.booking };
 }
 
 export async function customerCheckOutAction(bookingId: string) {

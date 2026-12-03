@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { toggleSpaceActiveAction, updateSpacePricingAction } from '@/server/actions/admin-actions';
@@ -54,9 +54,6 @@ export function ListingsClient({
 }) {
   const router = useRouter();
   const [spaces, setSpaces] = useState<ParkingSpace[]>(initialSpaces);
-  useEffect(() => {
-    setSpaces(initialSpaces);
-  }, [initialSpaces]);
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [editPriceSpace, setEditPriceSpace] = useState<ParkingSpace | null>(null);

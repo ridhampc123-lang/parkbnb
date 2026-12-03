@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -42,9 +42,6 @@ export function DisputesClient({ initialTickets }: { initialTickets: EnrichedAdm
   const [filterStatus, setFilterStatus] = useState<'all' | 'open' | 'in_progress' | 'resolved'>('all');
   const [search, setSearch] = useState('');
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
-  useEffect(() => {
-    setTickets(initialTickets);
-  }, [initialTickets]);
   const [processingId, setProcessingId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 

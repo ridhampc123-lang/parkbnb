@@ -79,8 +79,9 @@ describe('ParkBnB Enterprise Admin Panel, Unmasked Operations & Commission Accou
       store.updatePlatformSettings({ platformCommissionRate: 0.2, gstRate: 0.18 }, 'admin@parkbnb.in');
       // Clear host override to test global 20%
       store.saveProviderProfile({ ...provider, commission_rate: null });
-      const start = new Date(Date.now() + 3600_000).toISOString();
-      const end = new Date(Date.now() + 2 * 3600_000).toISOString();
+      const nowMs = Date.now();
+      const start = new Date(nowMs + 3600_000).toISOString();
+      const end = new Date(nowMs + 2 * 3600_000).toISOString();
 
       const globalPricing = await repository.calculatePricingWithPolicy(space, start, end);
       assert.equal(globalPricing.baseAmount, 100);
@@ -142,8 +143,9 @@ describe('ParkBnB Enterprise Admin Panel, Unmasked Operations & Commission Accou
       updated_at: new Date().toISOString(),
     });
 
-    const startMs = Date.now() - 30 * 60_000;
-    const endMs = Date.now() + 30 * 60_000;
+    const baseNowMs = Date.now();
+    const startMs = baseNowMs - 30 * 60_000;
+    const endMs = baseNowMs + 30 * 60_000;
     const booking: Booking = {
       id: crypto.randomUUID(),
       booking_reference: `PKB-ADM-${crypto.randomBytes(2).toString('hex').toUpperCase()}`,

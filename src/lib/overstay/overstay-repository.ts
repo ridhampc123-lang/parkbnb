@@ -172,22 +172,22 @@ class OverstayRepository {
       });
     }
 
-    const latest = updated || history?.previousBooking;
-    repository.invalidateMetricsCache();
-    realtimeBus.emit({
-      domain: 'booking',
-      action: String(updates.checkout_status || updates.status || 'booking_updated'),
-      entityId: bookingId,
-      bookingId,
-      spaceId: latest?.space_id,
-      customerId: latest?.customer_id || null,
-      providerId: latest?.provider_id || null,
-      isPublic: Boolean(updates.status === 'completed' || updates.occupancy_status === 'vacant_confirmed' || String(updates.status || '').includes('cancelled')),
-      patch: {
-        ...updates,
-        id: bookingId,
-      },
-    });
+    const target = updated || history?.previousBooking;
+    if (target) {
+      const action =
+        updates.checkout_status ||
+        (updates.status ? updates.status.toUpperCase() : 'BOOKING_UPDATED');
+      realtimeBus.emit({
+        domain: 'booking',
+        action,
+        entityId: target.id,
+        bookingId: target.id,
+        spaceId: target.space_id,
+        customerId: target.customer_id,
+        providerId: target.provider_id,
+        patch: updates as Record<string, unknown>,
+      });
+    }
 
     return updated;
   }

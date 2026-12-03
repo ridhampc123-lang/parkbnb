@@ -283,9 +283,6 @@ export interface Booking {
   space?: ParkingSpace;
   vehicle?: CustomerVehicle;
   customer?: Profile;
-  ownerName?: string | null;
-  ownerPhone?: string | null;
-  ownerEmail?: string | null;
 }
 
 export interface FinancialLedgerEntry {

@@ -11,7 +11,6 @@ import { getSupabaseServiceRoleClient } from '@/lib/supabase/service-role';
 import { VerificationStatus, PlatformSettings, UserRole } from '@/types/database';
 import { hasPermission, isStaffRole } from '@/lib/auth/rbac';
 import { signSessionToken, verifyPassword, hashPassword } from '@/lib/auth/session-token';
-import { realtimeBus } from '@/lib/realtime/event-bus';
 import { notificationService } from '@/lib/notifications/notification-service';
 
 // -------------------------------------------------------------
@@ -609,16 +608,6 @@ export async function verifySpaceAction(params: {
   revalidatePath(`/parking/${space.id}`);
   revalidatePath(`/host/spaces/${space.id}`);
 
-  repository.invalidateAdminMetricsCache();
-  realtimeBus.emit({
-    domain: 'space',
-    action: `space_${params.status}`,
-    entityId: space.id,
-    spaceId: space.id,
-    providerId: space.provider_id,
-    isPublic: params.status === 'approved',
-  });
-
   return { success: true, status: params.status, is_active: params.status === 'approved' };
 }
 
@@ -674,16 +663,6 @@ export async function toggleSpaceActiveAction(spaceId: string) {
   revalidatePath('/', 'layout');
   revalidatePath(`/parking/${space.id}`);
   revalidatePath(`/host/spaces/${space.id}`);
-
-  repository.invalidateAdminMetricsCache();
-  realtimeBus.emit({
-    domain: 'space',
-    action: newActive ? 'space_activated' : 'space_paused',
-    entityId: space.id,
-    spaceId: space.id,
-    providerId: space.provider_id,
-    isPublic: true,
-  });
 
   return { success: true, is_active: newActive, status: newStatus };
 }
@@ -766,16 +745,6 @@ export async function forceCompleteBookingAction(params: {
   );
   await notificationService.cancelPendingJobsForBooking(params.bookingId, 'Admin force-completed booking');
   repository.invalidateAdminMetricsCache();
-  realtimeBus.emit({
-    domain: 'booking',
-    action: 'admin_force_completed',
-    entityId: booking.id,
-    bookingId: booking.id,
-    spaceId: booking.space_id,
-    customerId: booking.customer_id,
-    providerId: booking.provider_id,
-    isPublic: true,
-  });
 
   revalidatePath('/admin/bookings');
   revalidatePath(`/admin/listings/${booking.space_id}`);
@@ -812,7 +781,6 @@ export async function adminCancelBookingAction(params: {
     return { error: res.error || 'Booking could not be cancelled.' };
   }
 
-  const cancelledBooking = await repository.getBookingById(params.bookingId);
   revalidatePath('/admin/bookings');
   revalidatePath('/admin/cancellations');
   revalidatePath('/admin/payments');
@@ -820,18 +788,6 @@ export async function adminCancelBookingAction(params: {
   revalidatePath('/account/bookings');
   revalidatePath('/account/payments');
   revalidatePath('/host/bookings');
-
-  repository.invalidateAdminMetricsCache();
-  realtimeBus.emit({
-    domain: 'booking',
-    action: 'admin_cancelled',
-    entityId: params.bookingId,
-    bookingId: params.bookingId,
-    spaceId: cancelledBooking?.space_id,
-    customerId: cancelledBooking?.customer_id || null,
-    providerId: cancelledBooking?.provider_id || null,
-    isPublic: true,
-  });
 
   return { success: true, refund: res.refund };
 }
@@ -893,15 +849,6 @@ export async function resolveDisputeAction(params: {
   revalidatePath('/admin');
   revalidatePath('/account/support');
   revalidatePath('/account/bookings');
-
-  repository.invalidateAdminMetricsCache();
-  realtimeBus.emit({
-    domain: 'dispute',
-    action: 'dispute_resolved',
-    entityId: ticket.id,
-    bookingId: ticket.booking_id || undefined,
-    userId: ticket.user_id,
-  });
 
   return { success: true };
 }
