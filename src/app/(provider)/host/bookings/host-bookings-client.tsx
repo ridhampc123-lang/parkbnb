@@ -35,8 +35,11 @@ import {
   Calendar,
   IndianRupee,
   ShieldCheck,
-  Eye
+  Eye,
+  MessageSquare
 } from 'lucide-react';
+import Link from 'next/link';
+import { BookingChatPanel } from '@/components/messages/booking-chat-panel';
 
 export function HostBookingsClient({
   bookings: initialBookings,
@@ -101,6 +104,7 @@ export function HostBookingsClient({
   const [overstayNotes, setOverstayNotes] = useState('');
   const [emergencyBooking, setEmergencyBooking] = useState<Booking | null>(null);
   const [emergencyMessage, setEmergencyMessage] = useState('');
+  const [chatBooking, setChatBooking] = useState<Booking | null>(null);
   const [unavailableBooking, setUnavailableBooking] = useState<Booking | null>(null);
   const [unavailableReason, setUnavailableReason] = useState('Emergency bay maintenance / physical damage');
   const [unavailableDescription, setUnavailableDescription] = useState('');
@@ -649,6 +653,17 @@ export function HostBookingsClient({
                               </>
                             )}
 
+                          {['confirmed', 'active', 'completed', 'disputed'].includes(b.status) && (
+                            <button
+                              type="button"
+                              onClick={() => setChatBooking(b)}
+                              title="Direct Message Driver"
+                              className="p-1.5 text-primary hover:bg-primary-soft rounded-control"
+                            >
+                              <MessageSquare className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+
                           <button
                             type="button"
                             onClick={() => setEmergencyBooking(b)}
@@ -814,6 +829,17 @@ export function HostBookingsClient({
                           </button>
                         </>
                       )}
+
+                    {['confirmed', 'active', 'completed', 'disputed'].includes(b.status) && (
+                      <button
+                        type="button"
+                        onClick={() => setChatBooking(b)}
+                        className="p-2.5 text-primary bg-primary-soft border border-primary/20 rounded-control min-h-[44px] min-w-[44px] flex items-center justify-center"
+                        title="Direct Message Driver"
+                      >
+                        <MessageSquare className="w-4 h-4" />
+                      </button>
+                    )}
 
                     <button
                       type="button"
@@ -1010,6 +1036,46 @@ export function HostBookingsClient({
         </div>
       )}
 
+      {/* Modal 4: Direct Driver Conversation */}
+      {chatBooking && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <div className="bg-surface rounded-t-2xl sm:rounded-card border border-border shadow-2xl w-full max-w-lg p-4 space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-foreground uppercase tracking-wider flex items-center gap-1.5">
+                <MessageSquare className="w-4 h-4 text-primary" /> Direct Driver Chat
+              </span>
+              <div className="flex items-center gap-3">
+                <Link
+                  href={`/host/messages?bookingId=${chatBooking.id}`}
+                  className="text-[11px] font-semibold text-primary hover:underline"
+                >
+                  Open Messages Hub
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => setChatBooking(null)}
+                  className="p-1 text-muted-foreground hover:text-foreground rounded-full"
+                  aria-label="Close chat popup"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+            <BookingChatPanel
+              bookingId={chatBooking.id}
+              currentUserId={chatBooking.provider_id}
+              currentUserRole="provider"
+              counterpartName={chatBooking.customer_display_name || 'Verified Driver'}
+              counterpartPublicId={chatBooking.customer_public_id || 'PBN-C-VERIFIED'}
+              spaceTitle={chatBooking.space?.title}
+              spaceIdentifier={chatBooking.space?.identifier}
+              bookingReference={chatBooking.booking_customer_reference || chatBooking.booking_reference}
+              compact
+            />
+          </div>
+        </div>
+      )}
+
       {/* Modal 3: Emergency Notice Relay */}
       {emergencyBooking && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
@@ -1071,6 +1137,46 @@ export function HostBookingsClient({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal 4: Direct Driver Conversation */}
+      {chatBooking && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <div className="bg-surface rounded-t-2xl sm:rounded-card border border-border shadow-2xl w-full max-w-lg p-4 space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-foreground uppercase tracking-wider flex items-center gap-1.5">
+                <MessageSquare className="w-4 h-4 text-primary" /> Direct Driver Chat
+              </span>
+              <div className="flex items-center gap-3">
+                <Link
+                  href={`/host/messages?bookingId=${chatBooking.id}`}
+                  className="text-[11px] font-semibold text-primary hover:underline"
+                >
+                  Open Messages Hub
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => setChatBooking(null)}
+                  className="p-1 text-muted-foreground hover:text-foreground rounded-full"
+                  aria-label="Close chat popup"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+            <BookingChatPanel
+              bookingId={chatBooking.id}
+              currentUserId={chatBooking.provider_id}
+              currentUserRole="provider"
+              counterpartName={chatBooking.customer_display_name || 'Verified Driver'}
+              counterpartPublicId={chatBooking.customer_public_id || 'PBN-C-VERIFIED'}
+              spaceTitle={chatBooking.space?.title}
+              spaceIdentifier={chatBooking.space?.identifier}
+              bookingReference={chatBooking.booking_customer_reference || chatBooking.booking_reference}
+              compact
+            />
           </div>
         </div>
       )}
@@ -1184,6 +1290,46 @@ export function HostBookingsClient({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal 4: Direct Driver Conversation */}
+      {chatBooking && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <div className="bg-surface rounded-t-2xl sm:rounded-card border border-border shadow-2xl w-full max-w-lg p-4 space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-foreground uppercase tracking-wider flex items-center gap-1.5">
+                <MessageSquare className="w-4 h-4 text-primary" /> Direct Driver Chat
+              </span>
+              <div className="flex items-center gap-3">
+                <Link
+                  href={`/host/messages?bookingId=${chatBooking.id}`}
+                  className="text-[11px] font-semibold text-primary hover:underline"
+                >
+                  Open Messages Hub
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => setChatBooking(null)}
+                  className="p-1 text-muted-foreground hover:text-foreground rounded-full"
+                  aria-label="Close chat popup"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+            <BookingChatPanel
+              bookingId={chatBooking.id}
+              currentUserId={chatBooking.provider_id}
+              currentUserRole="provider"
+              counterpartName={chatBooking.customer_display_name || 'Verified Driver'}
+              counterpartPublicId={chatBooking.customer_public_id || 'PBN-C-VERIFIED'}
+              spaceTitle={chatBooking.space?.title}
+              spaceIdentifier={chatBooking.space?.identifier}
+              bookingReference={chatBooking.booking_customer_reference || chatBooking.booking_reference}
+              compact
+            />
           </div>
         </div>
       )}

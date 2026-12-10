@@ -191,6 +191,21 @@ export function usePortalRealtimeSync({
                 customerId: userId,
               });
             }
+          ).on(
+            'postgres_changes',
+            { event: 'INSERT', schema: 'public', table: 'booking_messages' },
+            (payload: any) => {
+              handleIncomingEvent({
+                revision: Date.now(),
+                timestamp: new Date().toISOString(),
+                domain: 'message',
+                action: 'NEW_MESSAGE',
+                entityId: payload?.new?.id,
+                bookingId: payload?.new?.booking_id,
+                customerId: userId,
+                patch: { message: payload?.new },
+              });
+            }
           );
         } else if (role === 'provider' && userId) {
           ch.on(
@@ -220,6 +235,21 @@ export function usePortalRealtimeSync({
                 entityId: payload?.new?.id,
                 spaceId: payload?.new?.id,
                 providerId: userId,
+              });
+            }
+          ).on(
+            'postgres_changes',
+            { event: 'INSERT', schema: 'public', table: 'booking_messages' },
+            (payload: any) => {
+              handleIncomingEvent({
+                revision: Date.now(),
+                timestamp: new Date().toISOString(),
+                domain: 'message',
+                action: 'NEW_MESSAGE',
+                entityId: payload?.new?.id,
+                bookingId: payload?.new?.booking_id,
+                providerId: userId,
+                patch: { message: payload?.new },
               });
             }
           );

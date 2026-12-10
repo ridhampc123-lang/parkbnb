@@ -27,7 +27,10 @@ import {
   Check,
   Sparkles,
   Zap,
+  MessageSquare,
+  X,
 } from 'lucide-react';
+import { BookingChatPanel } from '@/components/messages/booking-chat-panel';
 import {
   customerCheckInAction,
 } from '@/server/actions/booking-actions';
@@ -129,6 +132,7 @@ export function BookingDetailClient({
     );
   }, [currentBooking.id]);
   const [showCancelRequestModal, setShowCancelRequestModal] = useState(false);
+  const [showHostChatModal, setShowHostChatModal] = useState(false);
   const [cancelReasonOption, setCancelReasonOption] = useState('Medical or travel emergency');
   const [cancelDescription, setCancelDescription] = useState('');
   const [cancelling, setCancelling] = useState(false);
@@ -938,6 +942,24 @@ export function BookingDetailClient({
             <Lock className="w-3 h-3 text-muted-foreground shrink-0" />
             <span>If the gate attendant or host denies entry, quote Owner ID <strong className="font-mono text-purple-700">{currentBooking.owner_public_id || currentBooking.space?.owner_public_id || 'PBN-O-VERIFIED'}</strong> to ParkBnB 24/7 Operations for immediate resolution and 100% refund guarantee.</span>
           </div>
+          {['confirmed', 'active', 'completed', 'disputed'].includes(currentBooking.status) && (
+            <div className="pt-2 flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setShowHostChatModal(true)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-primary hover:bg-primary-hover text-white text-xs font-bold rounded-control shadow-xs"
+              >
+                <MessageSquare className="w-3.5 h-3.5" />
+                <span>Message Host Directly</span>
+              </button>
+              <Link
+                href={`/account/messages?bookingId=${currentBooking.id}`}
+                className="inline-flex items-center gap-1.5 px-3 py-2 bg-surface border border-border hover:bg-surface-muted text-foreground text-xs font-semibold rounded-control"
+              >
+                <span>Open Messages Inbox</span>
+              </Link>
+            </div>
+          )}
         </div>
 
         {/* Timings, Privacy Ref & Vehicle Clearance Grid */}
@@ -1486,6 +1508,38 @@ export function BookingDetailClient({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Direct Host Chat Modal */}
+      {showHostChatModal && ['confirmed', 'active', 'completed', 'disputed'].includes(currentBooking.status) && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <div className="bg-surface rounded-t-2xl sm:rounded-card border border-border shadow-2xl w-full max-w-lg p-4 space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-foreground uppercase tracking-wider flex items-center gap-1.5">
+                <MessageSquare className="w-4 h-4 text-primary" /> Direct Host Messaging
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowHostChatModal(false)}
+                className="p-1 text-muted-foreground hover:text-foreground rounded-full"
+                aria-label="Close chat dialog"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <BookingChatPanel
+              bookingId={currentBooking.id}
+              currentUserId={currentBooking.customer_id}
+              currentUserRole="customer"
+              counterpartName="Verified Parking Host"
+              counterpartPublicId={currentBooking.owner_public_id || currentBooking.space?.owner_public_id || 'PBN-O-VERIFIED'}
+              spaceTitle={currentBooking.space?.title}
+              spaceIdentifier={currentBooking.space?.identifier}
+              bookingReference={currentBooking.booking_customer_reference || currentBooking.booking_reference}
+              compact
+            />
           </div>
         </div>
       )}

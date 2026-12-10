@@ -990,3 +990,49 @@ export interface CancellationDashboardMetrics {
   failedRefunds: number;
   ownerCancellationRate: number;
 }
+
+export interface BookingConversation {
+  id: string;
+  booking_id: string;
+  space_id: string;
+  customer_id: string;
+  provider_id: string;
+  status: 'active' | 'closed' | 'archived';
+  last_message_at?: string | null;
+  last_message_preview?: string | null;
+  customer_unread_count: number;
+  provider_unread_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface BookingMessage {
+  id: string;
+  conversation_id: string;
+  booking_id: string;
+  sender_id: string;
+  sender_role: 'customer' | 'provider' | 'admin' | 'system';
+  body: string;
+  is_read: boolean;
+  read_at?: string | null;
+  created_at: string;
+}
+
+export interface MessagingConversationView {
+  conversation: BookingConversation;
+  booking_id: string;
+  booking_reference: string;
+  booking_customer_reference?: string | null;
+  booking_status: BookingStatus;
+  start_time: string;
+  end_time: string;
+  space_id: string;
+  space_title: string;
+  space_identifier: string;
+  space_public_id?: string | null;
+  counterpart_name: string;
+  counterpart_public_id?: string | null;
+  counterpart_role: 'customer' | 'provider';
+  unread_count: number;
+  can_send: boolean;
+}

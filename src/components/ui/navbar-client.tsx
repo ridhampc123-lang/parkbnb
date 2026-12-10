@@ -63,6 +63,11 @@ export function NavbarClient({ session }: NavbarClientProps) {
     return 'px-3 py-1.5 rounded-control text-foreground hover:text-primary hover:bg-surface-muted/80 font-medium transition-all duration-200 flex items-center gap-1.5';
   };
 
+  const authRedirectQuery =
+    pathname && (pathname === '/quick-book' || pathname.startsWith('/parking/') || pathname.startsWith('/search'))
+      ? `?redirect=${encodeURIComponent(pathname)}`
+      : '';
+
   return (
     <header className="sticky top-0 z-50 bg-white/90 backdrop-blur-md border-b border-border/90 shadow-[0_1px_10px_rgba(15,23,42,0.03)] transition-all duration-200">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -156,13 +161,13 @@ export function NavbarClient({ session }: NavbarClientProps) {
             ) : (
               <div className="flex items-center space-x-2">
                 <Link
-                  href="/login"
+                  href={`/login${authRedirectQuery}`}
                   className="text-xs font-semibold text-foreground hover:text-primary px-3 py-1.5 transition-colors"
                 >
                   Sign In
                 </Link>
                 <Link
-                  href="/register"
+                  href={`/register${authRedirectQuery}`}
                   className="inline-flex items-center justify-center px-4 py-2 text-xs font-bold rounded-control text-white bg-primary hover:bg-primary-hover shadow-xs transition-colors"
                 >
                   Get Started

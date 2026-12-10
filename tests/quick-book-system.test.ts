@@ -418,9 +418,9 @@ describe('Quick Book (Park Now) Full-Stack E2E System', () => {
     assert.equal(confirmed?.source, 'quick_book');
     assert.equal(confirmed?.booking_type, 'instant');
 
-    // Confirm checkout jobs were scheduled cleanly
+    // Confirm checkout jobs were scheduled cleanly (15m reminder + auto-checkout at end_time)
     const jobs = fx.store.getNotificationJobsByBooking(confirmed!.id);
-    assert.equal(jobs.filter((j) => j.status === 'pending').length, 3, 'Must schedule 10m reminder, checkout due, and overdue job');
+    assert.equal(jobs.filter((j) => j.status === 'pending').length, 2, 'Must schedule 15m reminder and auto-checkout job');
 
     // Confirm in-app notifications exist in Supabase store and ZERO push deliveries occurred for Quick Book
     const custNotifs = await notificationService.getUserNotifications(fx.customerAId, 20);
@@ -587,5 +587,114 @@ describe('Quick Book (Park Now) Full-Stack E2E System', () => {
     });
     assert.equal(elig.eligible, true);
     assert.ok(elig.pricing && elig.pricing.totalAmount > 0);
+  });
+
+  it('keeps 18-12-2026 completely open when Customer 1 books 14-12-2026 10:00 AM - 02:00 PM IST, and isolates busy intervals per date', async () => {
+    const fx = seedQuickBookFixture({ totalCapacity: 1 });
+    // Dec 14, 2026 10:00 AM IST -> 04:30 UTC; 02:00 PM IST -> 08:30 UTC
+    const dec14Start = '2026-12-14T04:30:00.000Z';
+    const dec14End = '2026-12-14T08:30:00.000Z';
+    const dec18Start = '2026-12-18T04:30:00.000Z';
+    const dec18End = '2026-12-18T08:30:00.000Z';
+
+    await repository.createBooking({
+      id: crypto.randomUUID(),
+      booking_reference: `PKB-DEC14-${crypto.randomUUID().slice(0, 4).toUpperCase()}`,
+      space_id: fx.space.id,
+      customer_id: fx.customerAId,
+      provider_id: fx.ownerId,
+      vehicle_id: fx.vehA.id,
+      start_time: dec14Start,
+      end_time: dec14End,
+      status: 'confirmed',
+      total_hours: 4,
+      base_amount: 400,
+      platform_fee: 40,
+      tax_amount: 7.2,
+      total_amount: 447.2,
+      provider_payout_amount: 400,
+      created_at: new Date().toISOString(),
+    });
+
+    // Overlapping window on Dec 14 must be blocked
+    const overlapDec14 = await availabilityRepo.evaluateSpace(fx.space.id, dec14Start, dec14End);
+    assert.equal(overlapDec14.available, false);
+    assert.equal(overlapDec14.reasonCode, 'BOOKED_CONFLICT');
+
+    // Non-overlapping window on Dec 18 MUST be available
+    const evalDec18 = await availabilityRepo.evaluateSpace(fx.space.id, dec18Start, dec18End);
+    assert.equal(evalDec18.available, true, 'Dec 18 slot must remain available when only Dec 14 is booked');
+
+    // Also test afternoon slot on Dec 14 after 02:00 PM IST (02:30 PM - 05:30 PM IST)
+    const dec14LaterEval = await availabilityRepo.evaluateSpace(
+      fx.space.id,
+      '2026-12-14T09:00:00.000Z',
+      '2026-12-14T12:00:00.000Z'
+    );
+    assert.equal(dec14LaterEval.available, true, 'Dec 14 after 2:00 PM must remain available');
+
+    const busyDec14 = await availabilityRepo.getPublicBusyIntervals(fx.space.id, '2026-12-14');
+    const busyDec18 = await availabilityRepo.getPublicBusyIntervals(fx.space.id, '2026-12-18');
+    assert.equal(busyDec14.length, 1);
+    assert.equal(busyDec18.length, 0, 'Dec 18 must show 0 occupied intervals');
+  });
+
+  it('sends reminder 15 minutes before end time and auto-checks out & frees space immediately after end time with no reply', async () => {
+    const fx = seedQuickBookFixture({ totalCapacity: 1 });
+    const now = Date.now();
+    const startIso = new Date(now - 110 * 60_000).toISOString();
+    const endMs = now + 10 * 60_000; // ends in 10 minutes (inside 15-min reminder window)
+    const endIso = new Date(endMs).toISOString();
+
+    const booking: Booking = {
+      id: crypto.randomUUID(),
+      booking_reference: `PKB-AUTO-${crypto.randomUUID().slice(0, 4).toUpperCase()}`,
+      space_id: fx.space.id,
+      customer_id: fx.customerAId,
+      provider_id: fx.ownerId,
+      vehicle_id: fx.vehA.id,
+      start_time: startIso,
+      end_time: endIso,
+      scheduled_start_at: startIso,
+      scheduled_end_at: endIso,
+      status: 'active',
+      booking_state: 'confirmed',
+      checkout_status: 'CHECKED_IN',
+      occupancy_status: 'occupied',
+      customer_response_status: 'none',
+      total_hours: 2,
+      base_amount: 200,
+      platform_fee: 20,
+      tax_amount: 3.6,
+      total_amount: 223.6,
+      provider_payout_amount: 200,
+      created_at: new Date().toISOString(),
+    };
+    await repository.createBooking(booking);
+
+    // 1. Inside 15-minute window before checkout -> dispatches 15m reminder offering extension
+    const remStats = await overstayRepo.runCheckoutAndOverstayReconciliation(now);
+    assert.ok(remStats.reminders10mSent >= 1);
+    const afterRem = await repository.getBookingById(booking.id);
+    assert.equal(afterRem?.checkout_status, 'CHECKOUT_REMINDER_SENT');
+
+    // 2. Customer gives NO reply & does NOT manually check out when time expires -> auto-checkout frees space
+    const afterEndMs = endMs + 5_000;
+    const autoStats = await overstayRepo.runCheckoutAndOverstayReconciliation(afterEndMs);
+    assert.ok(autoStats.checkoutDueSent >= 1);
+
+    const completed = await repository.getBookingById(booking.id);
+    assert.equal(completed?.status, 'completed');
+    assert.equal(completed?.checkout_status, 'CHECKOUT_COMPLETED');
+    assert.equal(completed?.occupancy_status, 'vacant_confirmed');
+
+    // 3. Another customer can immediately book after completed time
+    const nextEval = await availabilityRepo.evaluateSpace(
+      fx.space.id,
+      new Date(afterEndMs + 60_000).toISOString(),
+      new Date(afterEndMs + 3660_000).toISOString(),
+      { excludingCustomerId: fx.customerBId }
+    );
+    assert.equal(nextEval.available, true, 'Space must immediately be free for next customer after auto-checkout');
   });
 });

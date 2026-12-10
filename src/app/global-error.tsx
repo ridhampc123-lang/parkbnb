@@ -2,6 +2,7 @@
 
 import { useEffect } from 'react';
 import { AlertCircle, RotateCcw } from 'lucide-react';
+import { recoverFromStaleServerAction } from '@/lib/ui/stale-action-recovery';
 
 export default function GlobalError({
   error,
@@ -12,6 +13,7 @@ export default function GlobalError({
 }) {
   useEffect(() => {
     console.error('[GlobalError]', error);
+    recoverFromStaleServerAction(error);
   }, [error]);
 
   return (

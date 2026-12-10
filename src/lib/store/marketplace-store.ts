@@ -43,6 +43,8 @@ import {
   AdminCommissionSummary,
   QuickBookingSettings,
   BookingPriceQuote,
+  BookingConversation,
+  BookingMessage,
 } from '@/types/database';
 import { evaluateSpaceAvailability } from '@/lib/availability/availability-engine';
 import {
@@ -177,6 +179,8 @@ class MarketplaceStore {
   private guidesInitialized = false;
   private quickBookingSettings: Map<string, QuickBookingSettings> = new Map();
   private bookingPriceQuotes: Map<string, BookingPriceQuote> = new Map();
+  private bookingConversations: Map<string, BookingConversation> = new Map();
+  private bookingMessages: Map<string, BookingMessage[]> = new Map();
   private saveTimer: ReturnType<typeof setTimeout> | null = null;
   private diskWriteInFlight = false;
   private settings: PlatformSettings = {
@@ -285,6 +289,8 @@ class MarketplaceStore {
       guidesInitialized: this.guidesInitialized,
       quickBookingSettings: Array.from(this.quickBookingSettings.entries()),
       bookingPriceQuotes: Array.from(this.bookingPriceQuotes.entries()),
+      bookingConversations: Array.from(this.bookingConversations.entries()),
+      bookingMessages: Array.from(this.bookingMessages.entries()),
       ledger: this.ledger,
       reviews: this.reviews,
       tickets: this.tickets,
@@ -473,6 +479,16 @@ class MarketplaceStore {
       }
       if (Array.isArray(data.occupancyConfirmations)) {
         this.occupancyConfirmations = data.occupancyConfirmations;
+      }
+      if (Array.isArray(data.bookingConversations)) {
+        for (const [k, v] of data.bookingConversations) {
+          this.bookingConversations.set(k, v);
+        }
+      }
+      if (Array.isArray(data.bookingMessages)) {
+        for (const [k, v] of data.bookingMessages) {
+          if (Array.isArray(v)) this.bookingMessages.set(k, v);
+        }
       }
       if (Array.isArray(data.countries)) {
         for (const [k, v] of data.countries) {
@@ -4663,6 +4679,86 @@ class MarketplaceStore {
 
   public getAllNotificationDeliveries(): NotificationDelivery[] {
     return [...this.notificationDeliveries];
+  }
+
+  // -------------------------------------------------------------
+  // DIRECT CUSTOMER <-> OWNER MESSAGING STORE
+  // -------------------------------------------------------------
+  public getBookingConversationByBookingId(bookingId: string): BookingConversation | undefined {
+    return Array.from(this.bookingConversations.values()).find((c) => c.booking_id === bookingId);
+  }
+
+  public getBookingConversationById(id: string): BookingConversation | undefined {
+    return this.bookingConversations.get(id);
+  }
+
+  public saveBookingConversation(conv: BookingConversation, persist = true): BookingConversation {
+    this.bookingConversations.set(conv.id, conv);
+    if (persist) this.saveToDisk();
+    return conv;
+  }
+
+  public getUserBookingConversations(userId: string): BookingConversation[] {
+    return Array.from(this.bookingConversations.values())
+      .filter((c) => c.customer_id === userId || c.provider_id === userId)
+      .sort(
+        (a, b) =>
+          new Date(b.last_message_at || b.updated_at).getTime() -
+          new Date(a.last_message_at || a.updated_at).getTime()
+      );
+  }
+
+  public getMessagesByConversationId(conversationId: string): BookingMessage[] {
+    return [...(this.bookingMessages.get(conversationId) || [])].sort(
+      (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
+    );
+  }
+
+  public appendBookingMessage(msg: BookingMessage, persist = true): BookingMessage {
+    const existing = this.bookingMessages.get(msg.conversation_id) || [];
+    if (!existing.some((m) => m.id === msg.id)) {
+      this.bookingMessages.set(msg.conversation_id, [...existing, msg]);
+    }
+    if (persist) this.saveToDisk();
+    return msg;
+  }
+
+  public setConversationMessages(conversationId: string, messages: BookingMessage[], persist = false): void {
+    this.bookingMessages.set(conversationId, messages);
+    if (persist) this.saveToDisk();
+  }
+
+  public markConversationMessagesRead(conversationId: string, readerUserId: string, persist = true): number {
+    const existing = this.bookingMessages.get(conversationId) || [];
+    const nowIso = new Date().toISOString();
+    let changed = 0;
+    const updatedList = existing.map((m) => {
+      if (m.sender_id !== readerUserId && !m.is_read) {
+        changed++;
+        return { ...m, is_read: true, read_at: nowIso };
+      }
+      return m;
+    });
+    if (changed > 0) {
+      this.bookingMessages.set(conversationId, updatedList);
+    }
+    const conv = this.bookingConversations.get(conversationId);
+    if (conv) {
+      const nextConv = { ...conv, updated_at: nowIso };
+      if (conv.customer_id === readerUserId && conv.customer_unread_count > 0) {
+        nextConv.customer_unread_count = 0;
+        changed++;
+      }
+      if (conv.provider_id === readerUserId && conv.provider_unread_count > 0) {
+        nextConv.provider_unread_count = 0;
+        changed++;
+      }
+      if (changed > 0) {
+        this.bookingConversations.set(conversationId, nextConv);
+      }
+    }
+    if (changed > 0 && persist) this.saveToDisk();
+    return changed;
   }
 }
 

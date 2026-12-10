@@ -8,6 +8,7 @@ export type RealtimeDomain =
   | 'verification'
   | 'review'
   | 'notification'
+  | 'message'
   | 'metrics';
 
 export interface RealtimePortalEvent {

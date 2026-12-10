@@ -24,6 +24,7 @@ import {
   Calendar,
   Building2,
   CreditCard,
+  Smartphone,
 } from 'lucide-react';
 import {
   BookingHold,
@@ -41,6 +42,16 @@ import {
   createQuickBookPaymentOrderAction,
   initiateQuickBookHoldAction,
 } from '@/server/actions/quick-book-actions';
+import {
+  getCustomerMemoryAction,
+  sendOtpAction,
+  verifyOtpAction,
+} from '@/server/actions/otp-actions';
+import {
+  consumePendingQuickBookIntent,
+  savePendingQuickBookIntent,
+} from '@/lib/ui/pending-booking-intent';
+import { recoverFromStaleServerAction } from '@/lib/ui/stale-action-recovery';
 import { acceptCancellationPolicyAction } from '@/server/actions/cancellation-actions';
 import { subscribePortalRealtimeEvents, usePortalRealtimeSync } from '@/lib/realtime/use-portal-sync';
 import { generateGoogleMapsDirectionUrl } from '@/lib/location/pincode-directory';
@@ -138,7 +149,9 @@ export function QuickBookClient({
   const [viewMode, setViewMode] = useState<'list' | 'map'>('list');
   const [loading, setLoading] = useState(false);
 
-  // Checkout Drawer State
+  // Checkout Drawer & Inline Auth State
+  const [currentUser, setCurrentUser] = useState(user);
+  const [vehicles, setVehicles] = useState<CustomerVehicle[]>(initialVehicles);
   const [selectedCandidate, setSelectedCandidate] = useState<QuickBookCandidateResult | null>(null);
   const [selectedVehicleId, setSelectedVehicleId] = useState<string>(
     initialVehicles.find((v) => v.is_default)?.id || initialVehicles[0]?.id || ''
@@ -146,6 +159,14 @@ export function QuickBookClient({
   const [newVehiclePlate, setNewVehiclePlate] = useState('');
   const [newVehicleType, setNewVehicleType] = useState<VehicleType>('car_sedan');
   const [idempotencyKey, setIdempotencyKey] = useState<string>('');
+
+  // Inline 1-Step Mobile OTP Sign-In inside Quick Book Drawer
+  const [authPhone, setAuthPhone] = useState('');
+  const [authOtp, setAuthOtp] = useState('');
+  const [authOtpSent, setAuthOtpSent] = useState(false);
+  const [authCooldown, setAuthCooldown] = useState(0);
+  const [authDevOtp, setAuthDevOtp] = useState<string | null>(null);
+  const [authLoading, setAuthLoading] = useState(false);
 
   const [activeHold, setActiveHold] = useState<BookingHold | null>(null);
   const [holdBookingId, setHoldBookingId] = useState<string | null>(null);
@@ -288,6 +309,102 @@ export function QuickBookClient({
     );
   }
 
+  const lockHoldForCandidate = useCallback(
+    async (opts: {
+      candidate: QuickBookCandidateResult;
+      durationMins: number;
+      vehicleId?: string;
+      vehiclePlate?: string;
+      vehicleType?: VehicleType;
+      idemKey?: string;
+    }) => {
+      setDrawerLoading(true);
+      setDrawerError(null);
+      const startIso = new Date().toISOString();
+      const endIso = new Date(Date.now() + opts.durationMins * 60_000).toISOString();
+
+      try {
+        const res = await initiateQuickBookHoldAction({
+          spaceId: opts.candidate.space.id,
+          vehicleId: opts.vehicleId || undefined,
+          vehiclePlate: !opts.vehicleId && opts.vehiclePlate ? opts.vehiclePlate.trim().toUpperCase() : undefined,
+          vehicleType: !opts.vehicleId ? opts.vehicleType : undefined,
+          startTime: startIso,
+          endTime: endIso,
+          idempotencyKey: opts.idemKey || `qb_${opts.candidate.space.id}_${Date.now()}`,
+        });
+
+        setDrawerLoading(false);
+
+        if (res.error || !res.hold || !res.bookingId) {
+          setDrawerError(res.error || 'Could not hold this space. Please try another nearby option.');
+          void fetchDiscovery({ silent: true });
+          return;
+        }
+
+        setActiveHold(res.hold);
+        setHoldBookingId(res.bookingId);
+        setHoldBookingRef(res.bookingRef || null);
+        if (res.pricing) setHoldPricing(res.pricing);
+      } catch (err: any) {
+        if (recoverFromStaleServerAction(err)) return;
+        setDrawerLoading(false);
+        setDrawerError(err?.message || 'Unable to lock spot right now. Please try again.');
+      }
+    },
+    [fetchDiscovery]
+  );
+
+  // OTP resend timer
+  useEffect(() => {
+    if (authCooldown <= 0) return;
+    const t = setInterval(() => setAuthCooldown((c) => Math.max(0, c - 1)), 1000);
+    return () => clearInterval(t);
+  }, [authCooldown]);
+
+  // Restore any pending Quick Book reservation automatically upon returning logged-in from /login or /register
+  useEffect(() => {
+    if (!currentUser) return;
+    const pending = consumePendingQuickBookIntent();
+    if (!pending) return;
+
+    const match = results.find((r) => r.space.id === pending.spaceId);
+    if (!match) return;
+
+    setDurationMinutes(pending.durationMinutes);
+    setSelectedCandidate(match);
+    setActiveHold(null);
+    setHoldBookingId(null);
+    setHoldBookingRef(null);
+    setHoldPricing(match.quotedPricing);
+    setPolicyAccepted(false);
+    setDrawerError(null);
+    setConfirmedPass(null);
+    const restoredIdemKey = pending.idempotencyKey || `qb_${match.space.id}_${Date.now()}`;
+    setIdempotencyKey(restoredIdemKey);
+
+    if (pending.vehiclePlate) {
+      setNewVehiclePlate(pending.vehiclePlate);
+      if (pending.vehicleType) setNewVehicleType(pending.vehicleType);
+      setSelectedVehicleId('');
+    }
+
+    const effectiveVehicleId = pending.vehiclePlate
+      ? undefined
+      : pending.vehicleId || vehicles.find((v) => v.is_default)?.id || vehicles[0]?.id;
+
+    if (effectiveVehicleId || pending.vehiclePlate) {
+      void lockHoldForCandidate({
+        candidate: match,
+        durationMins: pending.durationMinutes,
+        vehicleId: effectiveVehicleId,
+        vehiclePlate: pending.vehiclePlate,
+        vehicleType: pending.vehicleType || newVehicleType,
+        idemKey: restoredIdemKey,
+      });
+    }
+  }, [currentUser, results, vehicles, newVehicleType, lockHoldForCandidate]);
+
   function openCheckoutDrawer(candidate: QuickBookCandidateResult) {
     setSelectedCandidate(candidate);
     setActiveHold(null);
@@ -298,6 +415,9 @@ export function QuickBookClient({
     setPolicyAccepted(false);
     setDrawerError(null);
     setConfirmedPass(null);
+    setAuthOtp('');
+    setAuthOtpSent(false);
+    setAuthDevOtp(null);
     setIdempotencyKey(`qb_${candidate.space.id}_${Date.now()}`);
   }
 
@@ -316,10 +436,95 @@ export function QuickBookClient({
     setDrawerError(null);
   }
 
+  async function handleInlineSendOtp() {
+    const cleanPhone = authPhone.replace(/\D/g, '').slice(-10);
+    if (!/^[6-9]\d{9}$/.test(cleanPhone)) {
+      setDrawerError('Please enter a valid 10-digit Indian mobile number.');
+      return;
+    }
+    setAuthLoading(true);
+    setDrawerError(null);
+    try {
+      const res = await sendOtpAction(cleanPhone);
+      setAuthLoading(false);
+      if (res.error) {
+        setDrawerError(res.error);
+        if (res.cooldownSeconds) setAuthCooldown(res.cooldownSeconds);
+        return;
+      }
+      setAuthOtpSent(true);
+      setAuthCooldown(res.cooldownSeconds || 60);
+      setAuthDevOtp(res.devCode || null);
+    } catch (err: any) {
+      if (recoverFromStaleServerAction(err)) return;
+      setAuthLoading(false);
+      setDrawerError(err?.message || 'Unable to send verification code.');
+    }
+  }
+
+  async function handleInlineVerifyAndReserve() {
+    if (!selectedCandidate) return;
+    const cleanPhone = authPhone.replace(/\D/g, '').slice(-10);
+    if (!/^\d{6}$/.test(authOtp.trim())) {
+      setDrawerError('Please enter the 6-digit verification code.');
+      return;
+    }
+
+    setAuthLoading(true);
+    setDrawerError(null);
+    try {
+      const res = await verifyOtpAction({ phone: cleanPhone, otp: authOtp.trim() });
+      if (res.error || !res.success || !res.profile) {
+        setAuthLoading(false);
+        setDrawerError(res.error || 'Verification failed. Please check the code.');
+        return;
+      }
+
+      const mem = await getCustomerMemoryAction();
+      const loadedVehicles = mem.vehicles || [];
+      setVehicles(loadedVehicles);
+      const verifiedUser = {
+        id: res.profile.id,
+        fullName: res.profile.full_name || 'Verified Driver',
+        phone: res.profile.phone || cleanPhone,
+        email: res.profile.email || '',
+      };
+      setCurrentUser(verifiedUser);
+
+      const defaultVehId = loadedVehicles.find((v) => v.is_default)?.id || loadedVehicles[0]?.id || '';
+      const resolvedVehId = newVehiclePlate.trim() ? '' : selectedVehicleId || defaultVehId;
+      if (resolvedVehId && !selectedVehicleId) {
+        setSelectedVehicleId(resolvedVehId);
+      }
+
+      setAuthLoading(false);
+
+      // Immediately lock the spot with zero extra navigation or second attempt needed
+      if (resolvedVehId || newVehiclePlate.trim()) {
+        await lockHoldForCandidate({
+          candidate: selectedCandidate,
+          durationMins: durationMinutes,
+          vehicleId: resolvedVehId || undefined,
+          vehiclePlate: newVehiclePlate.trim() || undefined,
+          vehicleType: newVehicleType,
+          idemKey: idempotencyKey,
+        });
+      }
+    } catch (err: any) {
+      if (recoverFromStaleServerAction(err)) return;
+      setAuthLoading(false);
+      setDrawerError(err?.message || 'Verification failed unexpectedly. Please try again.');
+    }
+  }
+
   async function handleLockHold() {
     if (!selectedCandidate) return;
-    if (!user) {
-      router.push('/login?redirect=/quick-book');
+    if (!currentUser) {
+      if (authOtpSent && /^\d{6}$/.test(authOtp.trim())) {
+        await handleInlineVerifyAndReserve();
+      } else {
+        setDrawerError('Verify your mobile number above to immediately reserve this parking space.');
+      }
       return;
     }
 
@@ -328,33 +533,14 @@ export function QuickBookClient({
       return;
     }
 
-    setDrawerLoading(true);
-    setDrawerError(null);
-    const startIso = new Date().toISOString();
-    const endIso = new Date(Date.now() + durationMinutes * 60_000).toISOString();
-
-    const res = await initiateQuickBookHoldAction({
-      spaceId: selectedCandidate.space.id,
+    await lockHoldForCandidate({
+      candidate: selectedCandidate,
+      durationMins: durationMinutes,
       vehicleId: selectedVehicleId || undefined,
       vehiclePlate: !selectedVehicleId ? newVehiclePlate.trim().toUpperCase() : undefined,
       vehicleType: !selectedVehicleId ? newVehicleType : undefined,
-      startTime: startIso,
-      endTime: endIso,
-      idempotencyKey,
+      idemKey: idempotencyKey,
     });
-
-    setDrawerLoading(false);
-
-    if (res.error || !res.hold || !res.bookingId) {
-      setDrawerError(res.error || 'Could not hold this space. Please try another nearby option.');
-      void fetchDiscovery({ silent: true });
-      return;
-    }
-
-    setActiveHold(res.hold);
-    setHoldBookingId(res.bookingId);
-    setHoldBookingRef(res.bookingRef || null);
-    if (res.pricing) setHoldPricing(res.pricing);
   }
 
   async function handlePayAndConfirm() {
@@ -428,9 +614,9 @@ export function QuickBookClient({
       description: `${selectedCandidate.space.title} (${formatDurationLabel(durationMinutes)})`,
       order_id: order.id,
       prefill: {
-        name: user?.fullName || '',
-        email: user?.email || '',
-        contact: user?.phone || '',
+        name: currentUser?.fullName || '',
+        email: currentUser?.email || '',
+        contact: currentUser?.phone || '',
       },
       theme: { color: '#0F3D34' },
       modal: {
@@ -1074,9 +1260,9 @@ export function QuickBookClient({
                       <Car className="w-3.5 h-3.5 inline mr-1.5 text-primary" />
                       Select Vehicle for Gate Entry
                     </label>
-                    {initialVehicles.length > 0 && (
+                    {vehicles.length > 0 && (
                       <div className="grid grid-cols-1 gap-2">
-                        {initialVehicles.map((v) => (
+                        {vehicles.map((v) => (
                           <button
                             key={v.id}
                             type="button"
@@ -1099,7 +1285,7 @@ export function QuickBookClient({
 
                     <div className="space-y-2 pt-1">
                       <span className="text-[11px] font-semibold text-muted-foreground block">
-                        {initialVehicles.length > 0 ? 'Or enter another vehicle plate:' : 'Enter your vehicle number:'}
+                        {vehicles.length > 0 ? 'Or enter another vehicle plate:' : 'Enter your vehicle number:'}
                       </span>
                       <div className="grid grid-cols-2 gap-2">
                         <input
@@ -1173,26 +1359,118 @@ export function QuickBookClient({
                   </label>
                 )}
 
+                {/* Inline 1-Step Mobile OTP Sign-In when guest reserves without logging in first */}
+                {!activeHold && !currentUser && (
+                  <div className="p-3.5 rounded-card bg-emerald-50/70 border border-emerald-200 space-y-3 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-emerald-950 flex items-center gap-1.5">
+                        <Smartphone className="w-4 h-4 text-primary" />
+                        <span>Quick Verify Mobile to Reserve Immediately</span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          savePendingQuickBookIntent({
+                            spaceId: selectedCandidate.space.id,
+                            durationMinutes,
+                            vehicleId: selectedVehicleId || undefined,
+                            vehiclePlate: newVehiclePlate.trim().toUpperCase() || undefined,
+                            vehicleType: newVehicleType,
+                            idempotencyKey,
+                          });
+                          router.push('/login?redirect=/quick-book');
+                        }}
+                        className="text-[11px] font-semibold text-primary hover:underline shrink-0"
+                      >
+                        Email Login
+                      </button>
+                    </div>
+
+                    <div className="flex gap-2">
+                      <div className="relative flex-1">
+                        <span className="absolute left-2.5 top-2 text-xs font-mono font-bold text-muted-foreground">
+                          +91
+                        </span>
+                        <input
+                          type="tel"
+                          value={authPhone}
+                          onChange={(e) => setAuthPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
+                          placeholder="9876543210"
+                          maxLength={10}
+                          className="w-full pl-10 pr-2.5 py-1.5 text-xs font-mono bg-surface border border-border rounded-control text-foreground"
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void handleInlineSendOtp()}
+                        disabled={authLoading || authPhone.replace(/\D/g, '').length < 10 || authCooldown > 0}
+                        className="px-3 py-1.5 bg-primary hover:bg-primary-hover text-white font-bold rounded-control disabled:opacity-50 shrink-0"
+                      >
+                        {authCooldown > 0 ? `${authCooldown}s` : authOtpSent ? 'Resend' : 'Send OTP'}
+                      </button>
+                    </div>
+
+                    {authOtpSent && (
+                      <div className="space-y-2">
+                        {authDevOtp && (
+                          <div className="p-2 rounded bg-blue-50 border border-blue-200 text-blue-900 flex items-center justify-between font-mono text-[11px]">
+                            <span>Dev Code: <strong>{authDevOtp}</strong></span>
+                            <button
+                              type="button"
+                              onClick={() => setAuthOtp(authDevOtp)}
+                              className="underline font-bold"
+                            >
+                              Auto-fill
+                            </button>
+                          </div>
+                        )}
+                        <input
+                          type="text"
+                          value={authOtp}
+                          onChange={(e) => setAuthOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                          placeholder="Enter 6-digit OTP"
+                          maxLength={6}
+                          className="w-full text-center tracking-widest font-mono font-bold text-sm py-1.5 bg-surface border border-border rounded-control text-foreground"
+                        />
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 {/* Drawer Action Buttons */}
                 <div className="flex items-center gap-3 pt-1">
                   {!activeHold ? (
-                    <button
-                      type="button"
-                      disabled={drawerLoading}
-                      onClick={() => void handleLockHold()}
-                      className="w-full min-h-[46px] px-4 py-3 bg-primary hover:bg-primary-hover text-white text-xs font-extrabold rounded-control shadow transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
-                    >
-                      {drawerLoading ? (
-                        <Loader2 className="w-4 h-4 animate-spin" />
-                      ) : (
-                        <Lock className="w-4 h-4" />
-                      )}
-                      <span>
-                        {user
-                          ? `Lock Spot for ${globalConfig.defaultHoldMinutes || 5} Mins & Review Total`
-                          : 'Sign In to Quick Book'}
-                      </span>
-                    </button>
+                    !currentUser ? (
+                      <button
+                        type="button"
+                        disabled={authLoading || drawerLoading || !authOtpSent || authOtp.length < 6}
+                        onClick={() => void handleInlineVerifyAndReserve()}
+                        className="w-full min-h-[46px] px-4 py-3 bg-primary hover:bg-primary-hover text-white text-xs font-extrabold rounded-control shadow transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
+                      >
+                        {authLoading || drawerLoading ? (
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                        ) : (
+                          <Lock className="w-4 h-4" />
+                        )}
+                        <span>Verify OTP &amp; Reserve Spot Now</span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={drawerLoading}
+                        onClick={() => void handleLockHold()}
+                        className="w-full min-h-[46px] px-4 py-3 bg-primary hover:bg-primary-hover text-white text-xs font-extrabold rounded-control shadow transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
+                      >
+                        {drawerLoading ? (
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                        ) : (
+                          <Lock className="w-4 h-4" />
+                        )}
+                        <span>
+                          {`Lock Spot for ${globalConfig.defaultHoldMinutes || 5} Mins & Review Total`}
+                        </span>
+                      </button>
+                    )
                   ) : holdSecondsLeft <= 0 ? (
                     <button
                       type="button"

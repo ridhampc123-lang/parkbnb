@@ -307,44 +307,44 @@ describe('Firebase Cloud Messaging (FCM HTTP v1) + Supabase Realtime Notificatio
     assert.equal(afterUnauthorizedMark.unreadCount, 1);
   });
 
-  it('6. Schedules -10m, 0m, and +10m jobs on confirmation; invalidates & reschedules on extension; cancels on cancellation', async () => {
+  it('6. Schedules -15m and 0m auto-checkout jobs on confirmation; invalidates & reschedules on extension; cancels on cancellation', async () => {
     const f = setupNotificationFixture();
     const now = Date.now();
     const bk = f.createConfirmedBooking(now + 30 * 60_000, now + 150 * 60_000);
 
     const jobs = await notificationService.scheduleCheckoutJobsForBooking(bk, 10);
-    assert.equal(jobs.length, 3);
+    assert.equal(jobs.length, 2);
     assert.deepStrictEqual(
       jobs.map((j) => j.job_type).sort(),
-      ['checkout_due', 'grace_expired_overdue', 'reminder_10m']
+      ['checkout_due', 'reminder_15m']
     );
 
-    // Simulate extension -> invalidates old 3 jobs and creates 3 new jobs
+    // Simulate extension -> invalidates old 2 jobs and creates 2 new jobs
     const extendedBooking: Booking = {
       ...bk,
       end_time: new Date(now + 210 * 60_000).toISOString(),
       extension_count: 1,
     };
     const nextJobs = await notificationService.scheduleCheckoutJobsForBooking(extendedBooking, 10);
-    assert.equal(nextJobs.length, 3);
+    assert.equal(nextJobs.length, 2);
 
     const allBookingJobs = f.store.getNotificationJobsByBooking(bk.id);
-    assert.equal(allBookingJobs.filter((j) => j.status === 'cancelled').length, 3);
-    assert.equal(allBookingJobs.filter((j) => j.status === 'pending').length, 3);
+    assert.equal(allBookingJobs.filter((j) => j.status === 'cancelled').length, 2);
+    assert.equal(allBookingJobs.filter((j) => j.status === 'pending').length, 2);
 
     // Cancel booking -> cancels remaining pending jobs
     const cancelledCount = await notificationService.cancelPendingJobsForBooking(bk.id, 'Cancelled by user');
-    assert.equal(cancelledCount, 3);
+    assert.equal(cancelledCount, 2);
     assert.equal(
       f.store.getNotificationJobsByBooking(bk.id).filter((j) => j.status === 'pending').length,
       0
     );
   });
 
-  it('7. Fires overdue owner + admin notifications after 10m grace without releasing space & retries failed push deliveries', async () => {
+  it('7. Auto-completes checkout after end_time, notifies customer & owner, and retries failed push deliveries', async () => {
     const f = setupNotificationFixture();
     const now = Date.now();
-    const endMs = now - 15 * 60_000;
+    const endMs = now - 5 * 60_000;
     const bk = f.createConfirmedBooking(endMs - 120 * 60_000, endMs);
 
     await notificationService.registerDeviceToken({
@@ -367,15 +367,16 @@ describe('Firebase Cloud Messaging (FCM HTTP v1) + Supabase Realtime Notificatio
     });
 
     assert.ok(callNum >= 1);
-    assert.ok(stats.markedOverdue >= 1);
+    assert.ok(stats.checkoutDueSent >= 1);
 
     const updated = f.store.getBookingById(bk.id);
-    assert.equal(updated?.checkout_status, 'OVERDUE_UNCONFIRMED');
-    assert.equal(updated?.occupancy_status, 'departure_unconfirmed');
+    assert.equal(updated?.status, 'completed');
+    assert.equal(updated?.checkout_status, 'CHECKOUT_COMPLETED');
+    assert.equal(updated?.occupancy_status, 'vacant_confirmed');
 
-    const adminInbox = await notificationService.getUserNotifications(f.adminId);
+    const ownerInbox = await notificationService.getUserNotifications(f.ownerId);
     assert.ok(
-      adminInbox.notifications.some((n) => n.notification_type === 'ADMIN_OVERDUE_BOOKING_ALERT')
+      ownerInbox.notifications.some((n) => n.notification_type === 'SPACE_VACANCY_CONFIRMED')
     );
 
     // Retry when FCM recovers
@@ -429,7 +430,7 @@ describe('Firebase Cloud Messaging (FCM HTTP v1) + Supabase Realtime Notificatio
       const reloadedStore = getLocalStore();
 
       assert.equal(reloadedStore.getNotificationDevicesForUser(f.customerId, true).length, 1);
-      assert.equal(reloadedStore.getNotificationJobsByBooking(bk.id).length, 3);
+      assert.equal(reloadedStore.getNotificationJobsByBooking(bk.id).length, 2);
       assert.ok(
         reloadedStore
           .getNotificationRecordsForUser(f.customerId)
@@ -446,12 +447,12 @@ describe('Firebase Cloud Messaging (FCM HTTP v1) + Supabase Realtime Notificatio
   it('10. Concurrent worker job claiming permits strictly 1 winner and enforces schedule versioning', async () => {
     const f = setupNotificationFixture();
     const now = Date.now();
-    // Create booking ending in 5m so reminder_10m is already due
+    // Create booking ending in 5m so reminder_15m is already due
     const bk = f.createConfirmedBooking(now - 55 * 60_000, now + 5 * 60_000);
     bk.schedule_version = 2;
 
     const scheduled = await notificationService.scheduleCheckoutJobsForBooking(bk, 10);
-    assert.equal(scheduled.length, 3);
+    assert.equal(scheduled.length, 2);
     assert.ok(scheduled.every((j) => j.booking_schedule_version === 2));
 
     const [workerA, workerB] = await Promise.all([
@@ -461,7 +462,7 @@ describe('Firebase Cloud Messaging (FCM HTTP v1) + Supabase Realtime Notificatio
 
     const aIds = workerA.filter((j) => j.booking_id === bk.id).map((j) => j.id);
     const bIds = workerB.filter((j) => j.booking_id === bk.id).map((j) => j.id);
-    //reminder_10m should be claimed strictly once across both concurrent workers
+    // reminder_15m should be claimed strictly once across both concurrent workers
     assert.equal(aIds.length + bIds.length, 1);
   });
 

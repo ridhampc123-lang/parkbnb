@@ -6,6 +6,7 @@ import {
   createUniqueRealtimeChannel,
   removeRealtimeChannelSafely,
 } from '../src/lib/supabase/realtime-channel';
+import { isStaleServerActionError } from '../src/lib/ui/stale-action-recovery';
 
 describe('Realtime Channel Safety, Error Boundaries & Auth Flow Resilience', () => {
   it('1. createUniqueRealtimeChannel issues strictly unique topics on repeated mounts (prevents after-subscribe crash)', () => {
@@ -84,5 +85,19 @@ describe('Realtime Channel Safety, Error Boundaries & Auth Flow Resilience', () 
     assert.ok(loginContent.includes('isStaffRole'));
     assert.ok(registerContent.includes('window.location.assign'));
     assert.ok(fs.existsSync(path.join(process.cwd(), 'src/app/global-error.tsx')));
+  });
+
+  it('5. Stale Server Action detection identifies hashed ID mismatches cleanly without false positives', () => {
+    assert.equal(
+      isStaleServerActionError(
+        new Error('Server Action "404f9b2996df74bbc1af837667fce9e0eea2332ae2" was not found on the server.')
+      ),
+      true
+    );
+    assert.equal(
+      isStaleServerActionError(new Error('Failed to find Server Action "abc123"')),
+      true
+    );
+    assert.equal(isStaleServerActionError(new Error('Invalid password entered.')), false);
   });
 });

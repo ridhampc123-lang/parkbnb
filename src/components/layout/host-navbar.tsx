@@ -19,7 +19,8 @@ import {
   Sparkles,
   Settings,
   LifeBuoy,
-  Bell
+  Bell,
+  MessageSquare
 } from 'lucide-react';
 import { logoutAction } from '@/server/actions/auth-actions';
 import { NotificationBell } from '@/components/notifications/notification-bell';
@@ -44,6 +45,7 @@ export function HostNavbar({ user }: HostNavbarProps) {
     { href: '/host/spaces', label: 'Spaces', icon: Building },
     { href: '/host/calendar', label: 'Calendar', icon: Calendar },
     { href: '/host/bookings', label: 'Manifest', icon: Car },
+    { href: '/host/messages', label: 'Messages', icon: MessageSquare },
     { href: '/host/earnings', label: 'Earnings', icon: DollarSign },
     { href: '/host/reviews', label: 'Reviews', icon: Sparkles },
     { href: '/host/notifications', label: 'Alerts', icon: Bell },

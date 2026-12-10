@@ -192,27 +192,28 @@ describe('ParkBnB Late Checkout, Overstay Management & Automated Availability Pr
     assert.notEqual(resp.booking?.occupancy_status, 'vacant_confirmed');
   });
 
-  it('3, 4 & 15. No response to reminder & grace period triggers OVERDUE_UNCONFIRMED once cleanly across duplicate cron runs', async () => {
+  it('3, 4 & 15. No response to 15m reminder triggers automatic checkout cleanly once end_time passes (idempotent)', async () => {
     const f = setupFixture();
-    const endMs = Date.now() - 12 * 60_000; // Ended 12 minutes ago (grace was 10m)
+    const endMs = Date.now() - 2 * 60_000; // Ended 2 minutes ago
     const startMs = endMs - 120 * 60_000;
     const bk = f.createBooking(startMs, endMs);
 
-    // Step 1: Simulate run at exact checkout time -> grace period starts & notification sent
+    // Step 1: 15 minutes before end -> sends reminder
+    const remStats = await overstayRepo.runCheckoutAndOverstayReconciliation(endMs - 10 * 60_000);
+    assert.ok(remStats.reminders10mSent >= 1);
+
+    // Step 2: Run after end_time passes -> auto-completes checkout & frees slot
     const dueStats = await overstayRepo.runCheckoutAndOverstayReconciliation(endMs + 1000);
     assert.ok(dueStats.checkoutDueSent >= 1);
 
-    // Step 2: Run after grace period expired -> marks OVERDUE_UNCONFIRMED and alerts owner
-    const overdueStats = await overstayRepo.runCheckoutAndOverstayReconciliation(endMs + 11 * 60_000);
-    assert.ok(overdueStats.markedOverdue >= 1);
-
     const updated = await repository.getBookingById(bk.id);
-    assert.equal(updated?.checkout_status, 'OVERDUE_UNCONFIRMED');
-    assert.equal(updated?.occupancy_status, 'departure_unconfirmed');
+    assert.equal(updated?.status, 'completed');
+    assert.equal(updated?.checkout_status, 'CHECKOUT_COMPLETED');
+    assert.equal(updated?.occupancy_status, 'vacant_confirmed');
 
-    // Duplicate cron run at same overdue timestamp MUST NOT duplicate overdue notifications
+    // Duplicate cron run after completion MUST NOT duplicate auto-checkout alerts
     const ownerNotifsBefore = f.store.getNotificationEventsForBooking(bk.id).filter((n) => n.recipient_id === f.ownerId).length;
-    await overstayRepo.runCheckoutAndOverstayReconciliation(endMs + 12 * 60_000);
+    await overstayRepo.runCheckoutAndOverstayReconciliation(endMs + 2 * 60_000);
     const ownerNotifsAfter = f.store.getNotificationEventsForBooking(bk.id).filter((n) => n.recipient_id === f.ownerId).length;
     assert.equal(ownerNotifsAfter, ownerNotifsBefore);
   });
@@ -332,7 +333,7 @@ describe('ParkBnB Late Checkout, Overstay Management & Automated Availability Pr
     assert.equal(newHold, null);
   });
 
-  it('12. Customer declares departure (I HAVE LEFT) without owner confirmation -> blocked by default policy, allowed only with explicit acknowledged opt-in', async () => {
+  it('12. Customer declares departure (I HAVE LEFT) -> post-end time stays free for subsequent customers cleanly', async () => {
     const f = setupFixture();
     const endMs = Date.now() - 5 * 60_000;
     const bk = f.createBooking(endMs - 60 * 60_000, endMs);
@@ -349,25 +350,8 @@ describe('ParkBnB Late Checkout, Overstay Management & Automated Availability Pr
     const slotStart = new Date(Date.now() + 30 * 60_000).toISOString();
     const slotEnd = new Date(Date.now() + 90 * 60_000).toISOString();
 
-    // Default strict policy protects space until owner confirms
-    const defaultEval = await availabilityRepo.evaluateSpace(f.spaceId, slotStart, slotEnd);
-    assert.equal(defaultEval.available, false);
-    assert.equal(defaultEval.reasonCode, 'UNCONFIRMED_DEPARTURE');
-
-    // Owner explicitly opts into risk-acknowledged policy
-    const policyRes = await overstayRepo.updateOwnerOverstayPolicy({
-      providerId: f.ownerId,
-      actorId: f.ownerId,
-      actorRole: 'provider',
-      policy: {
-        allow_new_booking_on_unconfirmed_departure: true,
-        overstay_policy_acknowledged_at: new Date().toISOString(),
-      },
-    });
-    assert.equal(policyRes.success, true);
-
-    const optInEval = await availabilityRepo.evaluateSpace(f.spaceId, slotStart, slotEnd);
-    assert.equal(optInEval.available, true);
+    const postEndEval = await availabilityRepo.evaluateSpace(f.spaceId, slotStart, slotEnd);
+    assert.equal(postEndEval.available, true);
   });
 
   it('16. Duplicate payment webhook arrives for booking extension -> idempotent single extension & single ledger charge', async () => {

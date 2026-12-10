@@ -4,6 +4,10 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { adminLoginAction } from '@/server/actions/admin-actions';
 import {
+  isStaleServerActionError,
+  recoverFromStaleServerAction,
+} from '@/lib/ui/stale-action-recovery';
+import {
   ShieldCheck,
   Lock,
   Mail,
@@ -35,10 +39,26 @@ export default function AdminLoginPage() {
     formData.append('email', email);
     formData.append('password', password);
 
-    const result = await adminLoginAction(null, formData);
+    try {
+      const result = await adminLoginAction(null, formData);
 
-    if (result?.error) {
-      setError(result.error);
+      if (result?.error) {
+        setError(result.error);
+        setLoading(false);
+      }
+    } catch (err: any) {
+      if (err?.digest && String(err.digest).startsWith('NEXT_REDIRECT')) {
+        throw err;
+      }
+      if (recoverFromStaleServerAction(err)) {
+        setError('Updating admin console session... Reloading.');
+        return;
+      }
+      setError(
+        isStaleServerActionError(err)
+          ? 'This tab had an outdated session. Please refresh the page and try again.'
+          : err?.message || 'Unable to authenticate right now.'
+      );
       setLoading(false);
     }
   }

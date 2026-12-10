@@ -26,8 +26,11 @@ import {
   Navigation,
   ExternalLink,
   Sparkles,
-  Camera
+  Camera,
+  MessageSquare,
+  X
 } from 'lucide-react';
+import { BookingChatPanel } from '@/components/messages/booking-chat-panel';
 import { generateGoogleMapsDirectionUrl } from '@/lib/location/pincode-directory';
 import {
   initiateBookingHoldAction,
@@ -50,6 +53,11 @@ import {
   AvailabilityRejectionReason,
 } from '@/lib/availability/availability-engine';
 import { subscribePortalRealtimeEvents, usePortalRealtimeSync } from '@/lib/realtime/use-portal-sync';
+import {
+  consumePendingSpaceBookingIntent,
+  savePendingSpaceBookingIntent,
+} from '@/lib/ui/pending-booking-intent';
+import { recoverFromStaleServerAction } from '@/lib/ui/stale-action-recovery';
 import { completeCustomerOnboardingAction } from '@/server/actions/auth-actions';
 import {
   checkMobileIdentityAction,
@@ -246,6 +254,69 @@ export function SpaceDetailClient({
   useEffect(() => {
     refreshCustomerMemory();
   }, [refreshCustomerMemory]);
+
+  // Auto-restore pending Space booking intent when returning authenticated from /login or /register
+  useEffect(() => {
+    if (!isAuthenticated || !customerProfile) return;
+    const pending = consumePendingSpaceBookingIntent(space.id);
+    if (!pending) return;
+
+    if (pending.startDate) setStartDate(pending.startDate);
+    if (pending.startTime) setStartTime(pending.startTime);
+    if (pending.endDate) setEndDate(pending.endDate);
+    if (pending.endTime) setEndTime(pending.endTime);
+    if (pending.vehicleType) setVehicleType(pending.vehicleType);
+
+    if (pending.autoOpenCheckout) {
+      setCheckoutStep(
+        !customerProfile.full_name || customerProfile.full_name === 'Valued Guest'
+          ? 'customer_details'
+          : 'select_vehicle'
+      );
+      setIsCheckoutOpen(true);
+    }
+  }, [isAuthenticated, customerProfile, space.id]);
+
+  // Direct Host Messaging Eligibility (Login + Booked Space required)
+  const [messageEligibility, setMessageEligibility] = useState<{
+    checked: boolean;
+    isAuthenticated: boolean;
+    canMessage: boolean;
+    reason: 'LOGIN_REQUIRED' | 'BOOKING_REQUIRED' | 'ELIGIBLE';
+    latestBookingId: string | null;
+  }>({
+    checked: false,
+    isAuthenticated: false,
+    canMessage: false,
+    reason: 'LOGIN_REQUIRED',
+    latestBookingId: null,
+  });
+  const [isMessageModalOpen, setIsMessageModalOpen] = useState(false);
+
+  const refreshMessagingEligibility = useCallback(async () => {
+    try {
+      const res = await fetch(`/api/messages/eligibility?spaceId=${encodeURIComponent(space.id)}`, {
+        cache: 'no-store',
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data.success) {
+        setMessageEligibility({
+          checked: true,
+          isAuthenticated: Boolean(data.isAuthenticated),
+          canMessage: Boolean(data.canMessage),
+          reason: data.reason || 'LOGIN_REQUIRED',
+          latestBookingId: data.latestBookingId || null,
+        });
+      }
+    } catch {
+      // Non-blocking
+    }
+  }, [space.id]);
+
+  useEffect(() => {
+    void refreshMessagingEligibility();
+  }, [refreshMessagingEligibility, isAuthenticated, showBookingCelebration, realtimeAvailabilityTick]);
 
   // -------------------------------------------------------------
   // 5. Timers (Hold Countdown & OTP Resend Cooldown)
@@ -607,18 +678,24 @@ export function SpaceDetailClient({
       return;
     }
 
-    const res = await sendOtpAction(clean);
-    setLoading(false);
+    try {
+      const res = await sendOtpAction(clean);
+      setLoading(false);
 
-    if (res.error) {
-      setErrorMessage(res.error);
-      if (res.cooldownSeconds) setOtpCooldown(res.cooldownSeconds);
-    } else {
-      setOtpCooldown(res.cooldownSeconds || 60);
-      if (res.devCode) {
-        setDevOtpHint(res.devCode);
+      if (res.error) {
+        setErrorMessage(res.error);
+        if (res.cooldownSeconds) setOtpCooldown(res.cooldownSeconds);
+      } else {
+        setOtpCooldown(res.cooldownSeconds || 60);
+        if (res.devCode) {
+          setDevOtpHint(res.devCode);
+        }
+        setCheckoutStep('auth_otp');
       }
-      setCheckoutStep('auth_otp');
+    } catch (err: any) {
+      if (recoverFromStaleServerAction(err)) return;
+      setLoading(false);
+      setErrorMessage(err?.message || 'Unable to send verification code. Please try again.');
     }
   }
 
@@ -631,32 +708,41 @@ export function SpaceDetailClient({
     setLoading(true);
 
     const clean = mobileNumber.replace(/\D/g, '').slice(-10);
-    const res = await verifyOtpAction({
-      phone: clean,
-      otp: otpCode.trim(),
-      customerDetails: fullNameInput.trim()
-        ? { fullName: fullNameInput.trim(), email: emailInput.trim() || undefined }
-        : undefined,
-    });
+    try {
+      const res = await verifyOtpAction({
+        phone: clean,
+        otp: otpCode.trim(),
+        customerDetails: fullNameInput.trim()
+          ? { fullName: fullNameInput.trim(), email: emailInput.trim() || undefined }
+          : undefined,
+      });
 
-    setLoading(false);
+      if (res.error) {
+        setLoading(false);
+        setErrorMessage(res.error);
+      } else if (res.success && res.profile) {
+        setIsAuthenticated(true);
+        setCustomerProfile(res.profile);
 
-    if (res.error) {
-      setErrorMessage(res.error);
-    } else if (res.success && res.profile) {
-      setIsAuthenticated(true);
-      setCustomerProfile(res.profile);
+        // Refresh smart memory vehicles cleanly before advancing
+        await refreshCustomerMemory();
+        setLoading(false);
 
-      // Refresh smart memory vehicles
-      await refreshCustomerMemory();
-
-      if (res.isNewCustomer || !res.profile.full_name || res.profile.full_name === 'Valued Guest') {
-        // Collect basic customer details (Name, optional Email, Vehicle Plate)
-        setCheckoutStep('customer_details');
+        if (res.isNewCustomer || !res.profile.full_name || res.profile.full_name === 'Valued Guest') {
+          // Collect basic customer details (Name, optional Email, Vehicle Plate)
+          setCheckoutStep('customer_details');
+        } else {
+          // Returning customer: proceed directly to vehicle confirmation
+          setCheckoutStep('select_vehicle');
+        }
       } else {
-        // Returning customer: proceed directly to vehicle confirmation
-        setCheckoutStep('select_vehicle');
+        setLoading(false);
+        setErrorMessage('Verification could not be completed. Please try again.');
       }
+    } catch (err: any) {
+      if (recoverFromStaleServerAction(err)) return;
+      setLoading(false);
+      setErrorMessage(err?.message || 'Verification failed unexpectedly. Please try again.');
     }
   }
 
@@ -1044,6 +1130,73 @@ export function SpaceDetailClient({
               <span>
                 <strong>Verified Trust Guarantee:</strong> This parking bay is registered under Host ID <code className="font-mono text-purple-700 font-bold">{space.owner_public_id || 'PBN-O-VERIFIED'}</code>. If any discrepancy or fake access occurs, quote this Host ID for immediate investigation and 100% full refund protection.
               </span>
+            </div>
+
+            {/* Direct Host Messaging Card (Strict Login + Booked Space Gate) */}
+            <div className="p-3.5 rounded-control border border-border bg-surface-muted/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="space-y-0.5">
+                <div className="text-xs font-bold text-foreground flex items-center gap-1.5">
+                  <MessageSquare className="w-4 h-4 text-primary" />
+                  <span>Direct Message Parking Host</span>
+                </div>
+                <p className="text-[11px] text-muted-foreground">
+                  {messageEligibility.canMessage
+                    ? 'You have an eligible booking for this space. Direct chat with the owner is unlocked.'
+                    : messageEligibility.isAuthenticated
+                      ? 'Messaging unlocks automatically after you book this parking space.'
+                      : 'Sign in and complete a booking for this space to enable direct host messaging.'}
+                </p>
+              </div>
+
+              {messageEligibility.canMessage && messageEligibility.latestBookingId ? (
+                <button
+                  type="button"
+                  onClick={() => setIsMessageModalOpen(true)}
+                  className="px-3.5 py-2 bg-primary hover:bg-primary-hover text-white text-xs font-bold rounded-control shadow-xs flex items-center justify-center gap-1.5 shrink-0"
+                >
+                  <MessageSquare className="w-3.5 h-3.5" />
+                  <span>Message Host</span>
+                </button>
+              ) : !messageEligibility.isAuthenticated ? (
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    disabled
+                    title="Login and book this space to enable messaging"
+                    className="px-3 py-2 bg-surface border border-border text-muted-foreground text-xs font-semibold rounded-control flex items-center gap-1.5 opacity-70 cursor-not-allowed"
+                  >
+                    <Lock className="w-3.5 h-3.5" />
+                    <span>Message Host</span>
+                  </button>
+                  <Link
+                    href={`/login?next=${encodeURIComponent(`/parking/${space.id}`)}`}
+                    onClick={() =>
+                      savePendingSpaceBookingIntent({
+                        spaceId: space.id,
+                        startDate,
+                        startTime,
+                        endDate,
+                        endTime,
+                        vehicleType,
+                        autoOpenCheckout: false,
+                      })
+                    }
+                    className="px-3 py-2 bg-primary-soft text-primary hover:bg-primary hover:text-white text-xs font-bold rounded-control transition-colors"
+                  >
+                    Sign In
+                  </Link>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  disabled
+                  title="Book this parking space to unlock direct host messaging"
+                  className="px-3.5 py-2 bg-surface border border-border text-muted-foreground text-xs font-semibold rounded-control flex items-center justify-center gap-1.5 opacity-70 cursor-not-allowed shrink-0"
+                >
+                  <Lock className="w-3.5 h-3.5" />
+                  <span>Book Space to Unlock</span>
+                </button>
+              )}
             </div>
           </div>
 
@@ -2040,6 +2193,47 @@ export function SpaceDetailClient({
           }}
         />
       )}
+
+      {isMessageModalOpen &&
+        messageEligibility.canMessage &&
+        messageEligibility.latestBookingId &&
+        customerProfile && (
+          <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+            <div className="bg-surface rounded-t-2xl sm:rounded-card border border-border shadow-2xl w-full max-w-lg overflow-hidden p-4 space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-foreground uppercase tracking-wider flex items-center gap-1.5">
+                  <MessageSquare className="w-4 h-4 text-primary" /> Direct Message with Parking Host
+                </span>
+                <div className="flex items-center gap-3">
+                  <Link
+                    href={`/account/messages?bookingId=${messageEligibility.latestBookingId}`}
+                    className="text-[11px] font-semibold text-primary hover:underline"
+                  >
+                    Open Full Inbox
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => setIsMessageModalOpen(false)}
+                    className="p-1 text-muted-foreground hover:text-foreground rounded-full"
+                    aria-label="Close messaging popup"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+              <BookingChatPanel
+                bookingId={messageEligibility.latestBookingId}
+                currentUserId={customerProfile.id}
+                currentUserRole="customer"
+                counterpartName="Verified Parking Host"
+                counterpartPublicId={space.owner_public_id || 'PBN-O-VERIFIED'}
+                spaceTitle={space.title}
+                spaceIdentifier={space.identifier}
+                compact
+              />
+            </div>
+          </div>
+        )}
     </div>
   );
 }

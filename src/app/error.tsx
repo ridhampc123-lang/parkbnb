@@ -3,6 +3,7 @@
 import { useEffect } from 'react';
 import Link from 'next/link';
 import { AlertCircle, RotateCcw } from 'lucide-react';
+import { recoverFromStaleServerAction } from '@/lib/ui/stale-action-recovery';
 
 export default function ErrorPage({
   error,
@@ -13,6 +14,7 @@ export default function ErrorPage({
 }) {
   useEffect(() => {
     console.error(error);
+    recoverFromStaleServerAction(error);
   }, [error]);
 
   return (

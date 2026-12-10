@@ -6,6 +6,10 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { registerAction } from '@/server/actions/auth-actions';
 import { AccountCreatedCelebrationModal } from '@/components/ui/celebration-modals';
 import {
+  isStaleServerActionError,
+  recoverFromStaleServerAction,
+} from '@/lib/ui/stale-action-recovery';
+import {
   Car,
   Mail,
   Lock,
@@ -48,9 +52,17 @@ function RegisterForm() {
   const [upi, setUpi] = useState('');
   const [payoutPref, setPayoutPref] = useState<'bank_transfer' | 'upi'>('bank_transfer');
 
+  function resolvePostRegisterUrl(): string {
+    const target = searchParams.get('redirect') || searchParams.get('next');
+    if (target && target.startsWith('/') && !target.startsWith('//')) {
+      return target;
+    }
+    return role === 'provider' ? '/host' : '/account';
+  }
+
   function handleCelebrationProceed() {
     setShowCelebration(false);
-    const destination = role === 'provider' ? '/host' : '/account';
+    const destination = resolvePostRegisterUrl();
     if (typeof window !== 'undefined') {
       window.location.assign(destination);
     } else {
@@ -120,7 +132,15 @@ function RegisterForm() {
         setLoading(false);
       }
     } catch (err: any) {
-      setError(err?.message || 'Unable to register right now. Please try again.');
+      if (recoverFromStaleServerAction(err)) {
+        setError('Updating page session... Reloading automatically.');
+        return;
+      }
+      setError(
+        isStaleServerActionError(err)
+          ? 'This tab had an outdated session. Please refresh the page and try again.'
+          : err?.message || 'Unable to register right now. Please try again.'
+      );
       setLoading(false);
     }
   }

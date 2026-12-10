@@ -11,6 +11,10 @@ import {
 import { sendOtpAction } from '@/server/actions/otp-actions';
 import { isStaffRole } from '@/lib/auth/rbac';
 import {
+  isStaleServerActionError,
+  recoverFromStaleServerAction,
+} from '@/lib/ui/stale-action-recovery';
+import {
   Car,
   Mail,
   Lock,
@@ -108,7 +112,15 @@ export default function LoginPage() {
         setLoading(false);
       }
     } catch (err: any) {
-      setError(err?.message || 'Sign in failed unexpectedly. Please try again.');
+      if (recoverFromStaleServerAction(err)) {
+        setError('Updating page session... Reloading automatically.');
+        return;
+      }
+      setError(
+        isStaleServerActionError(err)
+          ? 'This tab had an outdated session. Please refresh the page and try again.'
+          : err?.message || 'Sign in failed unexpectedly. Please try again.'
+      );
       setLoading(false);
     }
   }
@@ -140,8 +152,16 @@ export default function LoginPage() {
         setSuccessMessage(result.message || `Verification code sent to +91 ${cleanPhone}`);
       }
     } catch (err: any) {
+      if (recoverFromStaleServerAction(err)) {
+        setError('Updating page session... Reloading automatically.');
+        return;
+      }
       setLoading(false);
-      setError(err?.message || 'Unable to send OTP right now. Please try again.');
+      setError(
+        isStaleServerActionError(err)
+          ? 'This tab had an outdated session. Please refresh the page and try again.'
+          : err?.message || 'Unable to send OTP right now. Please try again.'
+      );
     }
   }
 
@@ -175,8 +195,16 @@ export default function LoginPage() {
         setError('Unable to verify OTP right now. Please try again.');
       }
     } catch (err: any) {
+      if (recoverFromStaleServerAction(err)) {
+        setError('Updating page session... Reloading automatically.');
+        return;
+      }
       setLoading(false);
-      setError(err?.message || 'OTP verification failed unexpectedly. Please try again.');
+      setError(
+        isStaleServerActionError(err)
+          ? 'This tab had an outdated session. Please refresh the page and try again.'
+          : err?.message || 'OTP verification failed unexpectedly. Please try again.'
+      );
     }
   }
 
@@ -227,8 +255,16 @@ export default function LoginPage() {
         }, 700);
       }
     } catch (err: any) {
+      if (recoverFromStaleServerAction(err)) {
+        setError('Updating page session... Reloading automatically.');
+        return;
+      }
       setLoading(false);
-      setError(err?.message || 'Failed to update password. Please try again.');
+      setError(
+        isStaleServerActionError(err)
+          ? 'This tab had an outdated session. Please refresh the page and try again.'
+          : err?.message || 'Failed to update password. Please try again.'
+      );
     }
   }
 
@@ -671,7 +707,17 @@ export default function LoginPage() {
         <div className="text-center pt-2 border-t border-border/80 text-xs text-muted-foreground space-y-2">
           <div>
             Don&apos;t have an account?{' '}
-            <Link href="/register" className="font-semibold text-primary hover:underline">
+            <Link
+              href={(() => {
+                if (typeof window === 'undefined') return '/register';
+                const p = new URLSearchParams(window.location.search);
+                const r = p.get('redirect') || p.get('next');
+                return r && r.startsWith('/') && !r.startsWith('//')
+                  ? `/register?redirect=${encodeURIComponent(r)}`
+                  : '/register';
+              })()}
+              className="font-semibold text-primary hover:underline"
+            >
               Register here
             </Link>
           </div>

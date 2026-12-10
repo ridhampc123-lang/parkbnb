@@ -17,6 +17,7 @@ import {
   Bell,
   ShieldCheck,
   Zap,
+  MessageSquare,
 } from 'lucide-react';
 import { logoutAction } from '@/server/actions/auth-actions';
 import { NotificationBell } from '@/components/notifications/notification-bell';
@@ -38,6 +39,7 @@ export function UserNavbar({ user }: UserNavbarProps) {
   const navLinks = [
     { href: '/account', label: 'Overview', icon: LayoutDashboard },
     { href: '/account/bookings', label: 'Bookings', icon: Calendar },
+    { href: '/account/messages', label: 'Messages', icon: MessageSquare },
     { href: '/account/vehicles', label: 'Vehicles', icon: Car },
     { href: '/account/payments', label: 'Payments', icon: CreditCard },
     { href: '/account/notifications', label: 'Alerts', icon: Bell },
