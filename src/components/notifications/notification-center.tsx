@@ -1,7 +1,8 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import Link from 'next/link';
+import { PaginationControls, paginateItems } from '@/components/ui/pagination-controls';
 import {
   Bell,
   BellRing,
@@ -51,6 +52,8 @@ export function NotificationCenter({
   const [preferences, setPreferences] = useState<NotificationPreferencesRecord>(initialPreferences);
   const [devices, setDevices] = useState<NotificationDevice[]>(initialDevices);
   const [filter, setFilter] = useState<'all' | 'unread' | 'booking' | 'checkout'>('all');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(15);
 
   const [permissionState, setPermissionState] = useState<NotificationPermission | 'unsupported'>('default');
   const [pushLoading, setPushLoading] = useState(false);
@@ -121,37 +124,56 @@ export function NotificationCenter({
 
   // Foreground FCM push listener
   useEffect(() => {
+    let cancelled = false;
     let unsub: (() => void) | null = null;
     subscribeForegroundPush(() => {
-      refreshAll();
+      if (!cancelled) refreshAll();
     }).then((fn) => {
-      unsub = fn;
+      if (cancelled) {
+        if (typeof fn === 'function') fn();
+      } else {
+        unsub = fn;
+      }
     });
     return () => {
+      cancelled = true;
       if (unsub) unsub();
     };
   }, [refreshAll]);
 
   const unreadCount = notifications.filter((n) => !n.is_read).length;
 
-  const filtered = notifications.filter((n) => {
-    const kind = n.notification_type || '';
-    if (filter === 'unread') return !n.is_read;
-    if (filter === 'checkout') {
-      return (
-        kind.includes('CHECKOUT') ||
-        kind.includes('OVERDUE') ||
-        kind.includes('OVERSTAY') ||
-        kind.includes('DEPARTURE') ||
-        kind.includes('EXTENSION') ||
-        kind.includes('VACANT')
-      );
-    }
-    if (filter === 'booking') {
-      return kind.includes('BOOKING');
-    }
-    return true;
-  });
+  const filtered = useMemo(
+    () =>
+      notifications.filter((n) => {
+        const kind = n.notification_type || '';
+        if (filter === 'unread') return !n.is_read;
+        if (filter === 'checkout') {
+          return (
+            kind.includes('CHECKOUT') ||
+            kind.includes('OVERDUE') ||
+            kind.includes('OVERSTAY') ||
+            kind.includes('DEPARTURE') ||
+            kind.includes('EXTENSION') ||
+            kind.includes('VACANT')
+          );
+        }
+        if (filter === 'booking') {
+          return kind.includes('BOOKING');
+        }
+        return true;
+      }),
+    [notifications, filter]
+  );
+
+  useEffect(() => {
+    setPage(1);
+  }, [filter]);
+
+  const paginatedNotifications = useMemo(
+    () => paginateItems(filtered, page, pageSize),
+    [filtered, page, pageSize]
+  );
 
   async function handleEnablePush() {
     setPushLoading(true);
@@ -315,7 +337,7 @@ export function NotificationCenter({
             </div>
           ) : (
             <div className="space-y-3">
-              {filtered.map((item) => {
+              {paginatedNotifications.items.map((item) => {
                 const kind = item.notification_type || '';
                 const isUrgent =
                   kind.includes('OVERDUE') ||
@@ -387,6 +409,15 @@ export function NotificationCenter({
               })}
             </div>
           )}
+
+          <PaginationControls
+            currentPage={paginatedNotifications.page}
+            totalItems={paginatedNotifications.totalItems}
+            pageSize={paginatedNotifications.pageSize}
+            onPageChange={setPage}
+            onPageSizeChange={setPageSize}
+            itemLabel="notifications"
+          />
         </div>
 
         {/* Right: Firebase Web Push + Preferences (4 cols) */}

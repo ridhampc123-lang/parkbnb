@@ -1,7 +1,8 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import Link from 'next/link';
+import { PaginationControls, paginateItems } from '@/components/ui/pagination-controls';
 import { useRouter } from 'next/navigation';
 import { toggleSpaceActiveAction, updateSpacePricingAction } from '@/server/actions/admin-actions';
 import {
@@ -56,6 +57,8 @@ export function ListingsClient({
   const [spaces, setSpaces] = useState<ParkingSpace[]>(initialSpaces);
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(12);
   const [editPriceSpace, setEditPriceSpace] = useState<ParkingSpace | null>(null);
   const [hourlyRateInput, setHourlyRateInput] = useState<number>(40);
   const [dailyRateInput, setDailyRateInput] = useState<number>(300);
@@ -180,6 +183,15 @@ export function ListingsClient({
     return true;
   });
 
+  useEffect(() => {
+    setPage(1);
+  }, [query, statusFilter]);
+
+  const paginatedSpaces = useMemo(
+    () => paginateItems(filtered, page, pageSize),
+    [filtered, page, pageSize]
+  );
+
   return (
     <div className="space-y-6 max-w-7xl">
       {/* Header */}
@@ -261,7 +273,7 @@ export function ListingsClient({
 
       {/* Grid of Listings */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        {filtered.map((space) => {
+        {paginatedSpaces.items.map((space) => {
           const isSuspended = !space.is_active;
           const owner = ownerMeta[space.provider_id];
 
@@ -416,6 +428,17 @@ export function ListingsClient({
           );
         })}
       </div>
+
+      <PaginationControls
+        currentPage={paginatedSpaces.page}
+        totalItems={paginatedSpaces.totalItems}
+        pageSize={paginatedSpaces.pageSize}
+        onPageChange={setPage}
+        onPageSizeChange={setPageSize}
+        pageSizeOptions={[12, 24, 48]}
+        itemLabel="listings"
+        tone="dark"
+      />
 
       {/* Admin Availability Inspector & Override Modal */}
       {availSpace && (

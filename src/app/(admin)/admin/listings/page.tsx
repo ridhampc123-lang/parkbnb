@@ -12,15 +12,15 @@ export default async function AdminListingsPage() {
     redirect('/admin/login');
   }
 
-  const [spaces, profiles, hosts, commissionRule] = await Promise.all([
-    repository.getAllSpaces(),
-    repository.getAllProfiles(),
-    repository.getAllHosts(),
+  const [spaces, profiles, providerProfiles, commissionRule] = await Promise.all([
+    repository.getAllSpaces(500),
+    repository.getAllProfiles(500),
+    repository.getAllProviderProfiles(500),
     repository.getActiveCommissionRule(),
   ]);
 
   const profileMap = new Map(profiles.map((p) => [p.id, p]));
-  const hostMap = new Map(hosts.map((h) => [h.provider.id, h]));
+  const providerMap = new Map(providerProfiles.map((pr) => [pr.id, pr]));
 
   const ownerMeta: Record<
     string,
@@ -35,14 +35,14 @@ export default async function AdminListingsPage() {
 
   for (const s of spaces) {
     if (!ownerMeta[s.provider_id]) {
-      const h = hostMap.get(s.provider_id);
-      const prof = h?.profile || profileMap.get(s.provider_id);
+      const prov = providerMap.get(s.provider_id);
+      const prof = profileMap.get(s.provider_id);
       ownerMeta[s.provider_id] = {
-        name: h?.provider?.business_name || prof?.full_name || 'Verified Owner',
+        name: prov?.business_name || prof?.full_name || 'Verified Owner',
         email: prof?.email || '',
         phone: prof?.phone || '',
-        ownerPublicId: h?.provider?.owner_public_id || s.owner_public_id || '',
-        commissionRate: h?.provider?.commission_rate ?? commissionRule.commissionRate,
+        ownerPublicId: prov?.owner_public_id || s.owner_public_id || '',
+        commissionRate: prov?.commission_rate ?? commissionRule.commissionRate,
       };
     }
   }

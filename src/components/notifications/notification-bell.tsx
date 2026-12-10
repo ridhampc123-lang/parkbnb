@@ -107,21 +107,34 @@ export function NotificationBell({
 
   // Firebase Foreground Push listener while site is open
   useEffect(() => {
+    let cancelled = false;
     let unsub: (() => void) | null = null;
+    let toastTimer: ReturnType<typeof setTimeout> | null = null;
+
     subscribeForegroundPush((payload) => {
+      if (cancelled) return;
       const title = payload.notification?.title || payload.data?.title || 'ParkBnB Alert';
       const body = payload.notification?.body || payload.data?.body || '';
       const link = payload.data?.link || centerHref;
       setForegroundToast({ title, body, link });
       loadNotifications();
-      setTimeout(() => {
-        setForegroundToast((cur) => (cur?.title === title ? null : cur));
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        if (!cancelled) {
+          setForegroundToast((cur) => (cur?.title === title ? null : cur));
+        }
       }, 7000);
     }).then((fn) => {
-      unsub = fn;
+      if (cancelled) {
+        if (typeof fn === 'function') fn();
+      } else {
+        unsub = fn;
+      }
     });
 
     return () => {
+      cancelled = true;
+      if (toastTimer) clearTimeout(toastTimer);
       if (unsub) unsub();
     };
   }, [centerHref, loadNotifications]);

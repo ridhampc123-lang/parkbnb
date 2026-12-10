@@ -1,6 +1,6 @@
 import { getServerSession } from '@/lib/auth/session';
 import { repository } from '@/lib/db/supabase-repository';
-import { getLocalStore } from '@/lib/store/marketplace-store';
+import { overstayRepo } from '@/lib/overstay/overstay-repository';
 import { cancellationRepo } from '@/lib/cancellation/cancellation-repository';
 import { HostBookingsClient } from './host-bookings-client';
 import { redirect } from 'next/navigation';
@@ -14,15 +14,15 @@ export default async function HostBookingsPage() {
   }
 
   const [bookings, ownerRequests, ownerStats] = await Promise.all([
-    repository.getBookingsByProvider(session.user.id),
+    repository.getBookingsByProvider(session.user.id, 200),
     cancellationRepo.getCancellationRequests({ ownerId: session.user.id }),
     cancellationRepo.getOwnerCancellationStats(session.user.id),
   ]);
 
-  const store = getLocalStore();
-  const extensions = store
-    .getAllExtensions()
-    .filter((e) => bookings.some((b) => b.id === e.booking_id));
+  const extensions = await overstayRepo.getExtensionsForBookingIds(
+    bookings.map((b) => b.id),
+    300
+  );
 
   return (
     <HostBookingsClient

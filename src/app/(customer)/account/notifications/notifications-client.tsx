@@ -1,7 +1,8 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import Link from 'next/link';
+import { PaginationControls, paginateItems } from '@/components/ui/pagination-controls';
 import {
   Bell,
   Calendar,
@@ -40,6 +41,8 @@ export function NotificationsClient({
   notificationEvents = [],
 }: NotificationsClientProps) {
   const [filter, setFilter] = useState<'all' | 'booking' | 'gate' | 'payment'>('all');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(15);
 
   // Synthesize dynamic notifications from authoritative booking, ticket, and overstay event state
   const notifications: NotificationItem[] = [];
@@ -138,6 +141,15 @@ export function NotificationsClient({
     return n.category === filter;
   });
 
+  useEffect(() => {
+    setPage(1);
+  }, [filter]);
+
+  const paginatedNotifications = useMemo(
+    () => paginateItems(filtered, page, pageSize),
+    [filtered, page, pageSize]
+  );
+
   return (
     <div className="space-y-6 max-w-4xl mx-auto">
       {/* Header */}
@@ -205,7 +217,7 @@ export function NotificationsClient({
         </div>
       ) : (
         <div className="space-y-3">
-          {filtered.map((item) => (
+          {paginatedNotifications.items.map((item) => (
             <div
               key={item.id}
               className={`p-4 sm:p-5 rounded-card border transition-all ${
@@ -272,6 +284,15 @@ export function NotificationsClient({
           ))}
         </div>
       )}
+
+      <PaginationControls
+        currentPage={paginatedNotifications.page}
+        totalItems={paginatedNotifications.totalItems}
+        pageSize={paginatedNotifications.pageSize}
+        onPageChange={setPage}
+        onPageSizeChange={setPageSize}
+        itemLabel="alerts"
+      />
     </div>
   );
 }

@@ -109,6 +109,33 @@ export class SupabaseRepository {
     return getLocalStore().getProfileById(id) || null;
   }
 
+  async getProfilesByIds(ids: string[]): Promise<Profile[]> {
+    const uniqueIds = Array.from(new Set(ids.filter(Boolean)));
+    if (uniqueIds.length === 0) return [];
+    const supabase = await this.getClient();
+    if (supabase) {
+      try {
+        const validIds = uniqueIds.map((id) => ensureValidUuid(id)).slice(0, 200);
+        const { data, error } = await supabase
+          .from('profiles')
+          .select('*')
+          .in('id', validIds);
+
+        if (!error && data) {
+          const profiles = data as Profile[];
+          profiles.forEach((p) => getLocalStore().createProfile(p, false));
+          return profiles;
+        }
+      } catch (e) {
+        console.warn('[Repository] getProfilesByIds error:', e);
+      }
+    }
+    const store = getLocalStore();
+    return uniqueIds
+      .map((id) => store.getProfileById(id))
+      .filter((p): p is Profile => Boolean(p));
+  }
+
   async getProfileByEmail(email: string): Promise<Profile | null> {
     const cleanEmail = email.trim().toLowerCase();
     const config = getSupabaseConfigStatus();
@@ -180,7 +207,7 @@ export class SupabaseRepository {
     return getLocalStore().getProfileByPhone(cleanPhone) || null;
   }
 
-  async getAllProfiles(): Promise<Profile[]> {
+  async getAllProfiles(limit = 500): Promise<Profile[]> {
     const config = getSupabaseConfigStatus();
     const supabase = await this.getClient();
     if (supabase) {
@@ -188,7 +215,8 @@ export class SupabaseRepository {
         const { data, error } = await supabase
           .from('profiles')
           .select('*')
-          .order('created_at', { ascending: false });
+          .order('created_at', { ascending: false })
+          .limit(limit);
 
         if (!error && data) {
           const profiles = data as Profile[];
@@ -423,6 +451,32 @@ export class SupabaseRepository {
     return store.getProviderProfile(id) || null;
   }
 
+  async getAllProviderProfiles(limit = 500): Promise<ProviderProfile[]> {
+    const config = getSupabaseConfigStatus();
+    const supabase = await this.getClient();
+    if (supabase) {
+      try {
+        const { data, error } = await supabase
+          .from('provider_profiles')
+          .select('*')
+          .order('created_at', { ascending: false })
+          .limit(limit);
+
+        if (!error && data) {
+          const providers = data as ProviderProfile[];
+          providers.forEach((p) => getLocalStore().saveProviderProfile(p, false));
+          return providers;
+        }
+      } catch (e) {
+        console.warn('[Repository] getAllProviderProfiles error:', e);
+      }
+    }
+    if (config.isConfigured) {
+      return [];
+    }
+    return getLocalStore().getAllProviders();
+  }
+
   async getAllHosts(): Promise<Array<{
     profile: Profile;
     provider: ProviderProfile;
@@ -442,10 +496,14 @@ export class SupabaseRepository {
           { data: spacesData },
           { data: bookingsData },
         ] = await Promise.all([
-          supabase.from('profiles').select('*'),
-          supabase.from('provider_profiles').select('*'),
-          supabase.from('parking_spaces').select('*'),
-          supabase.from('bookings').select('*'),
+          supabase.from('profiles').select('*').limit(1000),
+          supabase.from('provider_profiles').select('*').limit(500),
+          supabase.from('parking_spaces').select('*').limit(1000),
+          supabase
+            .from('bookings')
+            .select('id, provider_id, status, provider_payout_amount')
+            .in('status', ['completed', 'confirmed'])
+            .limit(2000),
         ]);
 
         if (providersData && Array.isArray(providersData)) {
@@ -454,6 +512,20 @@ export class SupabaseRepository {
           const bookingsList = (bookingsData as Booking[]) || [];
 
           const profileMap = new Map(profilesList.map(p => [p.id, p]));
+          const spacesByProvider = new Map<string, ParkingSpace[]>();
+          for (const s of spacesList) {
+            const arr = spacesByProvider.get(s.provider_id);
+            if (arr) arr.push(s);
+            else spacesByProvider.set(s.provider_id, [s]);
+          }
+          const earningsByProvider = new Map<string, number>();
+          for (const b of bookingsList) {
+            earningsByProvider.set(
+              b.provider_id,
+              (earningsByProvider.get(b.provider_id) || 0) + (Number(b.provider_payout_amount) || 0)
+            );
+          }
+
           const results: Array<{
             profile: Profile;
             provider: ProviderProfile;
@@ -469,11 +541,8 @@ export class SupabaseRepository {
             // Strictly only display users whose actual role is 'provider'
             if (!prof || prof.role !== 'provider') continue;
 
-            const hostSpaces = spacesList.filter(s => s.provider_id === prov.id);
-            const hostBookings = bookingsList.filter(
-              b => b.provider_id === prov.id && (b.status === 'completed' || b.status === 'confirmed')
-            );
-            const totalEarnings = hostBookings.reduce((sum, b) => sum + (b.provider_payout_amount || 0), 0);
+            const hostSpaces = spacesByProvider.get(prov.id) || [];
+            const totalEarnings = earningsByProvider.get(prov.id) || 0;
 
             results.push({
               profile: prof,
@@ -533,7 +602,7 @@ export class SupabaseRepository {
           supabase.from('profiles').select('id, role, status'),
           supabase.from('provider_profiles').select('id, verification_status, commission_rate'),
           supabase.from('parking_spaces').select('id, status, is_active'),
-          supabase.from('bookings').select('id, status, total_amount, provider_payout_amount, platform_fee, tax_amount, created_at'),
+          supabase.from('bookings').select('id, status, checkout_status, occupancy_status, total_amount, provider_payout_amount, platform_fee, tax_amount, created_at'),
           supabase.from('financial_ledger_entries').select('id, entry_type, debit_account, credit_account, amount, created_at'),
           supabase.from('commission_rules').select('rate_percentage, tax_rate_percentage').eq('is_active', true).order('created_at', { ascending: false }).limit(1).maybeSingle(),
           supabase.from('cancellation_requests').select('id', { count: 'exact', head: true }).in('status', ['submitted', 'under_review']),
@@ -576,8 +645,7 @@ export class SupabaseRepository {
         const activeBookings = allBk.filter(b => b.status === 'active').length;
         const completedBookings = allBk.filter(b => b.status === 'completed').length;
         const cancelledBookings = allBk.filter(b => typeof b.status === 'string' && b.status.includes('cancelled')).length;
-        const storeBookings = getLocalStore().getAllBookings();
-        const overdueBookingsCount = storeBookings.filter(
+        const overdueBookingsCount = allBk.filter(
           (b) =>
             b.checkout_status === 'OVERDUE_UNCONFIRMED' ||
             b.checkout_status === 'OVERSTAY_CONFIRMED' ||
@@ -682,7 +750,8 @@ export class SupabaseRepository {
           `)
           .eq('status', 'approved')
           .eq('is_active', true)
-          .order('created_at', { ascending: false });
+          .order('created_at', { ascending: false })
+          .limit(300);
 
         if (filters?.city) {
           query = query.ilike('properties.city', filters.city.trim());
@@ -777,7 +846,7 @@ export class SupabaseRepository {
     });
   }
 
-  async getAllSpaces(): Promise<ParkingSpace[]> {
+  async getAllSpaces(limit = 500): Promise<ParkingSpace[]> {
     const supabase = await this.getClient();
     if (supabase) {
       try {
@@ -788,7 +857,8 @@ export class SupabaseRepository {
             property:properties (*),
             photos:parking_space_photos (*)
           `)
-          .order('created_at', { ascending: false });
+          .order('created_at', { ascending: false })
+          .limit(limit);
 
         if (!error && data) {
           const spaces = data as unknown as ParkingSpace[];
@@ -1261,6 +1331,28 @@ export class SupabaseRepository {
   // 3. CUSTOMER VEHICLES
   // -------------------------------------------------------------
 
+  async getAllVehicles(limit = 1000): Promise<CustomerVehicle[]> {
+    const supabase = await this.getClient();
+    if (supabase) {
+      try {
+        const { data, error } = await supabase
+          .from('customer_vehicles')
+          .select('*')
+          .order('created_at', { ascending: false })
+          .limit(limit);
+
+        if (!error && data) {
+          const vehicles = data as CustomerVehicle[];
+          vehicles.forEach(v => getLocalStore().createVehicle(v, false));
+          return vehicles;
+        }
+      } catch (e) {
+        console.warn('[Repository] getAllVehicles error:', e);
+      }
+    }
+    return getLocalStore().getAllVehicles();
+  }
+
   async getVehiclesByCustomer(customerId: string): Promise<CustomerVehicle[]> {
     const validCustomerId = ensureValidUuid(customerId);
     const supabase = await this.getClient();
@@ -1494,7 +1586,7 @@ export class SupabaseRepository {
     });
   }
 
-  async getBookingsByCustomer(customerId: string): Promise<Booking[]> {
+  async getBookingsByCustomer(customerId: string, limit = 150): Promise<Booking[]> {
     const validCustomerId = ensureValidUuid(customerId);
     const supabase = await this.getClient();
     if (supabase) {
@@ -1507,7 +1599,8 @@ export class SupabaseRepository {
             vehicle:customer_vehicles (*)
           `)
           .eq('customer_id', validCustomerId)
-          .order('created_at', { ascending: false });
+          .order('created_at', { ascending: false })
+          .limit(limit);
 
         if (!error && data) {
           const bookings = await this.enrichBookingsWithPublicIds(data as unknown as Booking[]);
@@ -1521,7 +1614,7 @@ export class SupabaseRepository {
     return this.enrichBookingsWithPublicIds(getLocalStore().getBookingsByCustomer(customerId));
   }
 
-  async getBookingsByProvider(providerId: string): Promise<Booking[]> {
+  async getBookingsByProvider(providerId: string, limit = 200): Promise<Booking[]> {
     const validProviderId = ensureValidUuid(providerId);
     const supabase = await this.getClient();
     if (supabase) {
@@ -1534,7 +1627,8 @@ export class SupabaseRepository {
             vehicle:customer_vehicles (*)
           `)
           .eq('provider_id', validProviderId)
-          .order('created_at', { ascending: false });
+          .order('created_at', { ascending: false })
+          .limit(limit);
 
         if (!error && data) {
           const bookings = await this.enrichBookingsWithPublicIds(data as unknown as Booking[]);
@@ -1546,6 +1640,34 @@ export class SupabaseRepository {
       }
     }
     return this.enrichBookingsWithPublicIds(getLocalStore().getBookingsByProvider(providerId));
+  }
+
+  async getBookingsBySpace(spaceId: string, limit = 150): Promise<Booking[]> {
+    const validSpaceId = ensureValidUuid(spaceId);
+    const supabase = await this.getClient();
+    if (supabase) {
+      try {
+        const { data, error } = await supabase
+          .from('bookings')
+          .select(`
+            *,
+            space:parking_spaces (*),
+            vehicle:customer_vehicles (*)
+          `)
+          .eq('space_id', validSpaceId)
+          .order('created_at', { ascending: false })
+          .limit(limit);
+
+        if (!error && data) {
+          const bookings = await this.enrichBookingsWithPublicIds(data as unknown as Booking[]);
+          bookings.forEach(b => getLocalStore().createBooking(b, false));
+          return bookings;
+        }
+      } catch (e) {
+        console.warn('[Repository] getBookingsBySpace error:', e);
+      }
+    }
+    return this.enrichBookingsWithPublicIds(getLocalStore().getBookingsBySpace(spaceId));
   }
 
   async getBookingById(bookingId: string): Promise<Booking | null> {
@@ -1947,14 +2069,15 @@ export class SupabaseRepository {
     return normalizedTicket;
   }
 
-  async getAllTickets(): Promise<SupportTicket[]> {
+  async getAllTickets(limit = 300): Promise<SupportTicket[]> {
     const supabase = await this.getClient();
     if (supabase) {
       try {
         const { data, error } = await supabase
           .from('support_tickets')
           .select('*')
-          .order('created_at', { ascending: false });
+          .order('created_at', { ascending: false })
+          .limit(limit);
 
         if (!error && data && data.length > 0) {
           return data as SupportTicket[];

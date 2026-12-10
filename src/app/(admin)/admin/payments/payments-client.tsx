@@ -1,8 +1,9 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { PaginationControls, paginateItems } from '@/components/ui/pagination-controls';
 import {
   IndianRupee,
   TrendingUp,
@@ -84,22 +85,41 @@ export function PaymentsClient({
 
   const [ledgerFilter, setLedgerFilter] = useState('all');
   const [search, setSearch] = useState('');
+  const [hostsPage, setHostsPage] = useState(1);
+  const [refundsPage, setRefundsPage] = useState(1);
+  const [ledgerPage, setLedgerPage] = useState(1);
+  const [ledgerPageSize, setLedgerPageSize] = useState(15);
   const [busy, setBusy] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
-  const filteredLedger = ledger.filter((e) => {
-    if (ledgerFilter !== 'all' && e.entry_type !== ledgerFilter) return false;
-    if (search.trim()) {
-      const q = search.trim().toLowerCase();
-      return (
-        e.description.toLowerCase().includes(q) ||
-        e.debit_account.toLowerCase().includes(q) ||
-        e.credit_account.toLowerCase().includes(q) ||
-        (e.reference_id || '').toLowerCase().includes(q)
-      );
-    }
-    return true;
-  });
+  const filteredLedger = useMemo(
+    () =>
+      ledger.filter((e) => {
+        if (ledgerFilter !== 'all' && e.entry_type !== ledgerFilter) return false;
+        if (search.trim()) {
+          const q = search.trim().toLowerCase();
+          return (
+            e.description.toLowerCase().includes(q) ||
+            e.debit_account.toLowerCase().includes(q) ||
+            e.credit_account.toLowerCase().includes(q) ||
+            (e.reference_id || '').toLowerCase().includes(q)
+          );
+        }
+        return true;
+      }),
+    [ledger, ledgerFilter, search]
+  );
+
+  useEffect(() => {
+    setLedgerPage(1);
+  }, [ledgerFilter, search]);
+
+  const paginatedHosts = useMemo(() => paginateItems(hostRows, hostsPage, 10), [hostRows, hostsPage]);
+  const paginatedRefunds = useMemo(() => paginateItems(initialRefunds, refundsPage, 10), [initialRefunds, refundsPage]);
+  const paginatedLedger = useMemo(
+    () => paginateItems(filteredLedger, ledgerPage, ledgerPageSize),
+    [filteredLedger, ledgerPage, ledgerPageSize]
+  );
 
   async function handleSaveGlobalCommission(e: React.FormEvent) {
     e.preventDefault();
@@ -337,7 +357,7 @@ export function PaymentsClient({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800/80">
-              {hostRows.map((row) => (
+              {paginatedHosts.items.map((row) => (
                 <tr key={row.hostId} className="hover:bg-slate-800/30">
                   <td className="p-3.5">
                     <Link href={`/admin/hosts/${row.hostId}`} className="font-bold text-white hover:text-emerald-300">
@@ -396,6 +416,15 @@ export function PaymentsClient({
             </tbody>
           </table>
         </div>
+        <PaginationControls
+          currentPage={paginatedHosts.page}
+          totalItems={paginatedHosts.totalItems}
+          pageSize={paginatedHosts.pageSize}
+          onPageChange={setHostsPage}
+          itemLabel="hosts"
+          tone="dark"
+          className="rounded-none border-x-0 border-b-0"
+        />
       </div>
 
       {/* Customer Refund Requests Queue (Full Unmasked Identities) */}
@@ -428,7 +457,7 @@ export function PaymentsClient({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/80">
-                {initialRefunds.map((r) => (
+                {paginatedRefunds.items.map((r) => (
                   <tr key={r.id} className="hover:bg-slate-800/40 transition-colors">
                     <td className="p-3.5 text-slate-400 font-mono text-[11px]">
                       {new Date(r.created_at).toLocaleDateString()} {new Date(r.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
@@ -463,6 +492,15 @@ export function PaymentsClient({
             </table>
           </div>
         )}
+        <PaginationControls
+          currentPage={paginatedRefunds.page}
+          totalItems={paginatedRefunds.totalItems}
+          pageSize={paginatedRefunds.pageSize}
+          onPageChange={setRefundsPage}
+          itemLabel="refunds"
+          tone="dark"
+          className="rounded-none border-x-0 border-b-0"
+        />
       </div>
 
       {/* Double-Entry Ledger Table */}
@@ -518,7 +556,7 @@ export function PaymentsClient({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/80">
-                {filteredLedger.map((e) => (
+                {paginatedLedger.items.map((e) => (
                   <tr key={e.id} className="hover:bg-slate-800/40 transition-colors">
                     <td className="p-3.5 text-slate-400 font-mono text-[11px]">
                       {new Date(e.created_at).toLocaleString('en-IN')}
@@ -553,6 +591,16 @@ export function PaymentsClient({
             </table>
           </div>
         )}
+        <PaginationControls
+          currentPage={paginatedLedger.page}
+          totalItems={paginatedLedger.totalItems}
+          pageSize={paginatedLedger.pageSize}
+          onPageChange={setLedgerPage}
+          onPageSizeChange={setLedgerPageSize}
+          itemLabel="ledger entries"
+          tone="dark"
+          className="rounded-none border-x-0 border-b-0"
+        />
       </div>
 
       {/* Admin Commission Settlement Modal */}

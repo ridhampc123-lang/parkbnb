@@ -18,48 +18,48 @@ export default async function AdminHostDetailPage({
   }
 
   const { id } = await params;
-  const [hosts, profile, allBookings, allProfiles, allTickets, ledger, commissionRule] = await Promise.all([
-    repository.getAllHosts(),
+  const [provider, profile, spaces, hostBookings, allTickets, ledger, commissionRule] = await Promise.all([
+    repository.getProviderProfile(id),
     repository.getProfileById(id),
-    repository.getAllBookings(500),
-    repository.getAllProfiles(),
-    repository.getAllTickets(),
+    repository.getSpacesByProvider(id),
+    repository.getBookingsByProvider(id, 200),
+    repository.getAllTickets(200),
     repository.getLedgerEntriesByProvider(id),
     repository.getActiveCommissionRule(),
   ]);
 
-  const matched = hosts.find((h) => h.provider.id === id);
-  const provider = matched?.provider || (await repository.getProviderProfile(id));
-  const resolvedProfile = matched?.profile || profile;
-
-  if (!provider || !resolvedProfile) {
+  if (!provider || !profile) {
     notFound();
   }
 
-  const spaces = matched?.spaces || (await repository.getSpacesByProvider(id));
-  const hostBookings = allBookings.filter(
-    (b) => b.provider_id === id || spaces.some((s) => s.id === b.space_id)
-  );
-  const profileMap = new Map(allProfiles.map((p) => [p.id, p]));
+  const customerProfiles = await repository.getProfilesByIds(hostBookings.map((b) => b.customer_id));
+  const profileMap = new Map(customerProfiles.map((p) => [p.id, p]));
   const enrichedBookings = hostBookings.map((b) => ({
     ...b,
     customer: profileMap.get(b.customer_id) || b.customer,
   }));
 
   const bookingIds = new Set(hostBookings.map((b) => b.id));
+  const spaceIdSet = new Set(spaces.map((s) => s.id));
   const relatedTickets = allTickets.filter(
     (t) => t.user_id === id || (t.booking_id && bookingIds.has(t.booking_id))
   );
 
+  const totalEarnings = Math.round(
+    hostBookings
+      .filter((b) => b.status === 'completed' || b.status === 'confirmed')
+      .reduce((sum, b) => sum + (Number(b.provider_payout_amount) || 0), 0) * 100
+  ) / 100;
+
   const auditLogs = getLocalStore()
     .getAuditLogs()
-    .filter((l) => l.target_id === id || spaces.some((s) => s.id === l.target_id))
+    .filter((l) => l.target_id === id || (l.target_id && spaceIdSet.has(l.target_id)))
     .slice(0, 40);
 
   return (
     <div className="p-6 md:p-8">
       <HostDetailClient
-        profile={resolvedProfile}
+        profile={profile}
         initialProvider={provider}
         initialSpaces={spaces}
         bookings={enrichedBookings}
@@ -67,8 +67,8 @@ export default async function AdminHostDetailPage({
         relatedTickets={relatedTickets}
         auditLogs={auditLogs}
         defaultCommissionRate={commissionRule.commissionRate}
-        initialUnpaidBalance={matched?.unpaidBalance || 0}
-        initialTotalEarnings={matched?.totalEarnings || 0}
+        initialUnpaidBalance={0}
+        initialTotalEarnings={totalEarnings}
       />
     </div>
   );

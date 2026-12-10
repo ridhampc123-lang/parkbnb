@@ -1,6 +1,7 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useMemo, useEffect } from 'react';
+import { PaginationControls, paginateItems } from '@/components/ui/pagination-controls';
 import {
   CreditCard,
   Receipt,
@@ -32,6 +33,8 @@ export function PaymentsClient({
 }: PaymentsClientProps) {
   const [filter, setFilter] = useState<'all' | 'captured' | 'refunded'>('all');
   const [selectedReceipt, setSelectedReceipt] = useState<Booking | null>(null);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
 
   const paymentBookings = bookings.filter((b) =>
     [
@@ -61,6 +64,15 @@ export function PaymentsClient({
     }
     return true;
   });
+
+  useEffect(() => {
+    setPage(1);
+  }, [filter]);
+
+  const paginatedBookings = useMemo(
+    () => paginateItems(filteredBookings, page, pageSize),
+    [filteredBookings, page, pageSize]
+  );
 
   const totalSpent = paymentBookings
     .filter((b) => ['confirmed', 'active', 'completed'].includes(b.status))
@@ -236,7 +248,7 @@ export function PaymentsClient({
       ) : (
         <div className="bg-surface rounded-card border border-border shadow-xs overflow-hidden">
           <div className="divide-y divide-border">
-            {filteredBookings.map((b) => {
+            {paginatedBookings.items.map((b) => {
               const bRefunds = refundByBookingId.get(b.id) || [];
               const completedRefund = bRefunds.find((r) => r.status === 'completed');
               const activeRefund = bRefunds[0];
@@ -330,6 +342,16 @@ export function PaymentsClient({
               );
             })}
           </div>
+          <PaginationControls
+            currentPage={paginatedBookings.page}
+            totalItems={paginatedBookings.totalItems}
+            pageSize={paginatedBookings.pageSize}
+            onPageChange={setPage}
+            onPageSizeChange={setPageSize}
+            pageSizeOptions={[10, 20, 30]}
+            itemLabel="transactions"
+            className="rounded-none border-x-0 border-b-0"
+          />
         </div>
       )}
 

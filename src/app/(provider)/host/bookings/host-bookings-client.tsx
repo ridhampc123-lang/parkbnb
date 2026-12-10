@@ -1,8 +1,9 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import { subscribePortalRealtimeEvents } from '@/lib/realtime/use-portal-sync';
+import { PaginationControls, paginateItems } from '@/components/ui/pagination-controls';
 import { Booking, BookingExtension, CancellationRequest, OwnerRestrictionStatus } from '@/types/database';
 import {
   hostCheckInAction,
@@ -97,6 +98,8 @@ export function HostBookingsClient({
   const [statusFilter, setStatusFilter] = useState<
     'all' | 'confirmed' | 'active' | 'upcoming_checkout' | 'overdue' | 'completed'
   >('all');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(15);
 
   // Modals & Active Action
   const [selectedBooking, setSelectedBooking] = useState<Booking | null>(null);
@@ -161,6 +164,15 @@ export function HostBookingsClient({
 
     return true;
   });
+
+  useEffect(() => {
+    setPage(1);
+  }, [searchQuery, statusFilter]);
+
+  const paginatedBookings = useMemo(
+    () => paginateItems(filteredBookings, page, pageSize),
+    [filteredBookings, page, pageSize]
+  );
 
   async function handleRemoteOccupancy(bookingId: string, action: 'vehicle_left' | 'still_parked') {
     const promptMsg =
@@ -510,7 +522,7 @@ export function HostBookingsClient({
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
-                {filteredBookings.map((b) => {
+                {paginatedBookings.items.map((b) => {
                   const isConfirmed = b.status === 'confirmed';
                   const isActive = b.status === 'active';
 
@@ -692,7 +704,7 @@ export function HostBookingsClient({
 
           {/* Mobile Card Manifest View (touch-first card list for smartphones) */}
           <div className="lg:hidden divide-y divide-border">
-            {filteredBookings.map((b) => {
+            {paginatedBookings.items.map((b) => {
               const isConfirmed = b.status === 'confirmed';
               const isActive = b.status === 'active';
 
@@ -863,6 +875,16 @@ export function HostBookingsClient({
               );
             })}
           </div>
+
+          <PaginationControls
+            currentPage={paginatedBookings.page}
+            totalItems={paginatedBookings.totalItems}
+            pageSize={paginatedBookings.pageSize}
+            onPageChange={setPage}
+            onPageSizeChange={setPageSize}
+            itemLabel="bookings"
+            className="mt-4"
+          />
         </div>
       )}
 

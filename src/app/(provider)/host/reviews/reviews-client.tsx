@@ -1,6 +1,7 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useMemo } from 'react';
+import { PaginationControls, paginateItems } from '@/components/ui/pagination-controls';
 import {
   Star,
   MessageSquare,
@@ -27,6 +28,12 @@ export function HostReviewsClient({
   averageRating,
 }: HostReviewsClientProps) {
   const [reviews, setReviews] = useState<Review[]>(initialReviews);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+  const paginatedReviews = useMemo(
+    () => paginateItems(reviews, page, pageSize),
+    [reviews, page, pageSize]
+  );
   const [replyReviewId, setReplyReviewId] = useState<string | null>(null);
   const [replyText, setReplyText] = useState('');
   const [isSubmittingReply, setIsSubmittingReply] = useState(false);
@@ -152,7 +159,7 @@ export function HostReviewsClient({
           </div>
         ) : (
           <div className="divide-y divide-border">
-            {reviews.map((r) => (
+            {paginatedReviews.items.map((r) => (
               <div key={r.id} className="p-5 space-y-3">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2.5">
@@ -275,6 +282,15 @@ export function HostReviewsClient({
             ))}
           </div>
         )}
+        <PaginationControls
+          currentPage={paginatedReviews.page}
+          totalItems={paginatedReviews.totalItems}
+          pageSize={paginatedReviews.pageSize}
+          onPageChange={setPage}
+          onPageSizeChange={setPageSize}
+          itemLabel="reviews"
+          className="rounded-none border-x-0 border-b-0"
+        />
       </div>
 
       {/* Report Modal */}

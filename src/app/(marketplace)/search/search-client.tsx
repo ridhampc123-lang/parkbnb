@@ -201,8 +201,14 @@ export function SearchClient({
   }, [destination, activeCityId, cityFilter]);
 
   // Live space revalidation: automatically syncs newly approved spaces strictly within active city
+  const liveSyncInFlightRef = useRef(false);
+  const lastLiveSyncAtRef = useRef(0);
+
   const refreshLiveSpaces = useCallback(
     async (isManual = false) => {
+      if (liveSyncInFlightRef.current) return;
+      if (!isManual && Date.now() - lastLiveSyncAtRef.current < 4000) return;
+      liveSyncInFlightRef.current = true;
       if (isManual) setIsLiveSyncing(true);
       try {
         const qs = new URLSearchParams();
@@ -217,6 +223,7 @@ export function SearchClient({
           const data = await res.json();
           if (data.success && Array.isArray(data.spaces)) {
             setSpaces(data.spaces);
+            lastLiveSyncAtRef.current = Date.now();
             const now = new Date();
             setLastSyncedTime(`${now.getHours()}:${String(now.getMinutes()).padStart(2, '0')}`);
           }
@@ -224,13 +231,14 @@ export function SearchClient({
       } catch {
         // Keep existing spaces silently if offline
       } finally {
+        liveSyncInFlightRef.current = false;
         if (isManual) setIsLiveSyncing(false);
       }
     },
     [activeCityId, cityFilter]
   );
 
-  // Sync on tab focus, visibility change, and periodic poll (every 10 seconds)
+  // Sync on tab focus, visibility change, realtime events, and backup poll (45s)
   useEffect(() => {
     const handleVisibility = () => {
       if (document.visibilityState === 'visible') {
@@ -246,7 +254,7 @@ export function SearchClient({
 
     const unsubscribeRealtime = subscribePortalRealtimeEvents(
       () => {
-        refreshLiveSpaces();
+        refreshLiveSpaces(true);
       },
       ['space', 'booking']
     );
@@ -255,7 +263,7 @@ export function SearchClient({
       if (document.visibilityState === 'visible') {
         refreshLiveSpaces();
       }
-    }, 10000);
+    }, 45_000);
 
     return () => {
       window.removeEventListener('focus', handleFocus);

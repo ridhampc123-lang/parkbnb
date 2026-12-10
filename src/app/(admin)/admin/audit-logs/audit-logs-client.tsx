@@ -1,7 +1,8 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import { AuditLogEntry } from '@/types/database';
+import { PaginationControls, paginateItems } from '@/components/ui/pagination-controls';
 import {
   History,
   ShieldCheck,
@@ -12,17 +13,32 @@ import {
 export function AuditLogsClient({ initialAuditLogs }: { initialAuditLogs: AuditLogEntry[] }) {
   const [searchTerm, setSearchTerm] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('ALL');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
 
-  const filteredLogs = initialAuditLogs.filter(log => {
-    const matchesCategory = categoryFilter === 'ALL' || log.category === categoryFilter;
-    const matchesSearch =
-      searchTerm === '' ||
-      log.operator_email.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      log.action.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      log.details.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      (log.target_name && log.target_name.toLowerCase().includes(searchTerm.toLowerCase()));
-    return matchesCategory && matchesSearch;
-  });
+  const filteredLogs = useMemo(
+    () =>
+      initialAuditLogs.filter(log => {
+        const matchesCategory = categoryFilter === 'ALL' || log.category === categoryFilter;
+        const matchesSearch =
+          searchTerm === '' ||
+          log.operator_email.toLowerCase().includes(searchTerm.toLowerCase()) ||
+          log.action.toLowerCase().includes(searchTerm.toLowerCase()) ||
+          log.details.toLowerCase().includes(searchTerm.toLowerCase()) ||
+          (log.target_name && log.target_name.toLowerCase().includes(searchTerm.toLowerCase()));
+        return matchesCategory && matchesSearch;
+      }),
+    [initialAuditLogs, categoryFilter, searchTerm]
+  );
+
+  useEffect(() => {
+    setPage(1);
+  }, [searchTerm, categoryFilter]);
+
+  const paginatedLogs = useMemo(
+    () => paginateItems(filteredLogs, page, pageSize),
+    [filteredLogs, page, pageSize]
+  );
 
   return (
     <div className="space-y-6 max-w-7xl">
@@ -102,7 +118,7 @@ export function AuditLogsClient({ initialAuditLogs }: { initialAuditLogs: AuditL
                   </td>
                 </tr>
               ) : (
-                filteredLogs.map(log => {
+                paginatedLogs.items.map(log => {
                   return (
                     <tr key={log.id} className="hover:bg-slate-800/40 transition-colors">
                       {/* Timestamp */}
@@ -162,6 +178,17 @@ export function AuditLogsClient({ initialAuditLogs }: { initialAuditLogs: AuditL
           </table>
         </div>
       </div>
+
+      <PaginationControls
+        currentPage={paginatedLogs.page}
+        totalItems={paginatedLogs.totalItems}
+        pageSize={paginatedLogs.pageSize}
+        onPageChange={setPage}
+        onPageSizeChange={setPageSize}
+        pageSizeOptions={[15, 20, 50]}
+        itemLabel="audit logs"
+        tone="dark"
+      />
     </div>
   );
 }

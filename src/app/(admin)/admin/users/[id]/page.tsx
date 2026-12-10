@@ -27,36 +27,32 @@ export default async function AdminUserDetailPage({
 
   const [
     vehicles,
-    allBookings,
+    userBookings,
     allTickets,
-    cancelRequests,
+    userCancelRequests,
     refunds,
     inbox,
     devices,
     providerProfile,
   ] = await Promise.all([
     repository.getVehiclesByCustomer(id),
-    repository.getAllBookings(500),
-    repository.getAllTickets(),
-    cancellationRepo.getCancellationRequests(),
+    repository.getBookingsByCustomer(id, 150),
+    repository.getAllTickets(200),
+    cancellationRepo.getCancellationRequests({ customerId: id }),
     cancellationRepo.getRefunds(),
     notificationService.getUserNotifications(id, 40),
     notificationService.getUserDevicesForClient(id, false),
     repository.getProviderProfile(id),
   ]);
 
-  const userBookings = allBookings.filter((b) => b.customer_id === id);
   const userBookingIds = new Set(userBookings.map((b) => b.id));
   const userTickets = allTickets.filter((t) => t.user_id === id);
-  const userCancelRequests = cancelRequests.filter(
-    (r) => r.requested_by === id || r.booking?.customer_id === id || userBookingIds.has(r.booking_id)
-  );
   const userRefunds = refunds.filter(
     (r) => r.booking?.customer_id === id || userBookingIds.has(r.booking_id)
   );
   const auditLogs = getLocalStore()
     .getAuditLogs()
-    .filter((l) => l.target_id === id || userBookings.some((b) => b.id === l.target_id))
+    .filter((l) => l.target_id === id || (l.target_id && userBookingIds.has(l.target_id)))
     .slice(0, 40);
 
   return (

@@ -1,7 +1,8 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import Link from 'next/link';
+import { PaginationControls, paginateItems } from '@/components/ui/pagination-controls';
 import { useRouter } from 'next/navigation';
 import { Profile, CustomerVehicle, Booking, UserRole } from '@/types/database';
 import {
@@ -64,6 +65,8 @@ export function CustomerManagementClient({
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'suspended'>('all');
   const [roleFilter, setRoleFilter] = useState<string>('all');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(15);
   const [selectedCustomer, setSelectedCustomer] = useState<CustomerWithData | null>(null);
   const [actionLoadingId, setActionLoadingId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
@@ -111,6 +114,15 @@ export function CustomerManagementClient({
 
     return matchesSearch && matchesStatus && matchesRole;
   });
+
+  useEffect(() => {
+    setPage(1);
+  }, [searchTerm, statusFilter, roleFilter]);
+
+  const paginatedCustomers = useMemo(
+    () => paginateItems(filteredCustomers, page, pageSize),
+    [filteredCustomers, page, pageSize]
+  );
 
   // KPI calculations
   const totalDrivers = customers.length;
@@ -387,7 +399,7 @@ export function CustomerManagementClient({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/80">
-                {filteredCustomers.map(customer => {
+                {paginatedCustomers.items.map(customer => {
                   const roleConfig = getRoleConfig(customer.role);
                   return (
                     <tr key={customer.id} className="hover:bg-slate-800/40 transition-colors">
@@ -524,7 +536,7 @@ export function CustomerManagementClient({
 
             {/* Mobile Card User Directory View (lg:hidden) */}
             <div className="lg:hidden divide-y divide-slate-800">
-              {filteredCustomers.map(customer => {
+              {paginatedCustomers.items.map(customer => {
                 const roleConfig = getRoleConfig(customer.role);
                 return (
                   <div key={customer.id} className="p-4 space-y-3 bg-slate-900">
@@ -639,6 +651,16 @@ export function CustomerManagementClient({
           </>
         )}
       </div>
+
+      <PaginationControls
+        currentPage={paginatedCustomers.page}
+        totalItems={paginatedCustomers.totalItems}
+        pageSize={paginatedCustomers.pageSize}
+        onPageChange={setPage}
+        onPageSizeChange={setPageSize}
+        itemLabel="users"
+        tone="dark"
+      />
 
       {/* ROLE REASSIGNMENT MODAL */}
       {roleModalCustomer && (

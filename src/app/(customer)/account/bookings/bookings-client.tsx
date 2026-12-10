@@ -1,8 +1,9 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
 import { subscribePortalRealtimeEvents } from '@/lib/realtime/use-portal-sync';
+import { PaginationControls, paginateItems } from '@/components/ui/pagination-controls';
 import {
   Calendar,
   MapPin,
@@ -27,6 +28,8 @@ export function BookingsClient({ initialBookings }: { initialBookings: Booking[]
   const [bookings, setBookings] = useState<Booking[]>(initialBookings);
   const [activeTab, setActiveTab] = useState<FilterTab>('all');
   const [searchQuery, setSearchQuery] = useState('');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
   const [checkingInId, setCheckingInId] = useState<string | null>(null);
   const [quickToast, setQuickToast] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
@@ -123,6 +126,15 @@ export function BookingsClient({ initialBookings }: { initialBookings: Booking[]
     }
     return true;
   });
+
+  useEffect(() => {
+    setPage(1);
+  }, [activeTab, searchQuery]);
+
+  const paginatedBookings = useMemo(
+    () => paginateItems(filtered, page, pageSize),
+    [filtered, page, pageSize]
+  );
 
   return (
     <div className="space-y-6">
@@ -295,7 +307,7 @@ export function BookingsClient({ initialBookings }: { initialBookings: Booking[]
         </div>
       ) : (
         <div className="space-y-3">
-          {filtered.map((b) => {
+          {paginatedBookings.items.map((b) => {
             const isLive = b.category === 'active';
             const isConfirmed = b.status === 'confirmed';
             const isCompleted = b.category === 'completed';
@@ -429,6 +441,16 @@ export function BookingsClient({ initialBookings }: { initialBookings: Booking[]
           })}
         </div>
       )}
+
+      <PaginationControls
+        currentPage={paginatedBookings.page}
+        totalItems={paginatedBookings.totalItems}
+        pageSize={paginatedBookings.pageSize}
+        onPageChange={setPage}
+        onPageSizeChange={setPageSize}
+        pageSizeOptions={[10, 20, 30]}
+        itemLabel="bookings"
+      />
     </div>
   );
 }

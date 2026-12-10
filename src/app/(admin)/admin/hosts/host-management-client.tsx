@@ -1,7 +1,8 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import Link from 'next/link';
+import { PaginationControls, paginateItems } from '@/components/ui/pagination-controls';
 import { Profile, ProviderProfile, ParkingSpace } from '@/types/database';
 import {
   updateHostKYCAction,
@@ -47,6 +48,8 @@ export function HostManagementClient({
   const [hosts, setHosts] = useState<HostData[]>(initialHosts);
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'approved' | 'submitted' | 'suspended'>('all');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(15);
   const [selectedHost, setSelectedHost] = useState<HostData | null>(null);
   const [payoutHost, setPayoutHost] = useState<HostData | null>(null);
   const [payoutMethod, setPayoutMethod] = useState<'NEFT' | 'IMPS' | 'UPI'>('NEFT');
@@ -76,6 +79,15 @@ export function HostManagementClient({
 
     return matchesSearch && matchesStatus;
   });
+
+  useEffect(() => {
+    setPage(1);
+  }, [searchTerm, statusFilter]);
+
+  const paginatedHosts = useMemo(
+    () => paginateItems(filteredHosts, page, pageSize),
+    [filteredHosts, page, pageSize]
+  );
 
   // KPI calculations
   const totalHosts = hosts.length;
@@ -378,7 +390,7 @@ export function HostManagementClient({
                   </td>
                 </tr>
               ) : (
-                filteredHosts.map(host => {
+                paginatedHosts.items.map(host => {
                   const isApproved = host.provider.verification_status === 'approved';
                   const isSubmitted = host.provider.verification_status === 'submitted';
                   const isSuspended = host.provider.verification_status === 'suspended';
@@ -546,6 +558,16 @@ export function HostManagementClient({
           </table>
         </div>
       </div>
+
+      <PaginationControls
+        currentPage={paginatedHosts.page}
+        totalItems={paginatedHosts.totalItems}
+        pageSize={paginatedHosts.pageSize}
+        onPageChange={setPage}
+        onPageSizeChange={setPageSize}
+        itemLabel="hosts"
+        tone="dark"
+      />
 
       {/* Host Spaces Inspection Modal */}
       {selectedHost && (

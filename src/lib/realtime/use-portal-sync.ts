@@ -60,6 +60,7 @@ export function usePortalRealtimeSync({
   const router = useRouter();
   const revisionRef = useRef<number>(0);
   const refreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const syncInFlightRef = useRef<boolean>(false);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -115,9 +116,10 @@ export function usePortalRealtimeSync({
       // Fall back gracefully if EventSource unavailable
     }
 
-    // Layer 2: Lightweight delta check on visibility/focus/reconnect + gentle backup heartbeat
+    // Layer 2: Lightweight delta check on visibility/focus/reconnect + backup heartbeat only when SSE isn't open
     const checkDeltaSync = async () => {
-      if (disposed || document.visibilityState !== 'visible') return;
+      if (disposed || syncInFlightRef.current || document.visibilityState !== 'visible') return;
+      syncInFlightRef.current = true;
       try {
         const rev = revisionRef.current;
         const res = await fetch(`/api/realtime/sync?sinceRev=${rev}`, {
@@ -135,6 +137,8 @@ export function usePortalRealtimeSync({
         }
       } catch {
         // Offline / slow network tolerant
+      } finally {
+        syncInFlightRef.current = false;
       }
     };
 
@@ -150,10 +154,11 @@ export function usePortalRealtimeSync({
     window.addEventListener('focus', onFocus);
     document.addEventListener('visibilitychange', onVisibility);
     const deltaInterval = setInterval(() => {
-      if (document.visibilityState === 'visible') {
+      const sseConnected = eventSource?.readyState === EventSource.OPEN;
+      if (!sseConnected && document.visibilityState === 'visible') {
         void checkDeltaSync();
       }
-    }, 10_000);
+    }, 30_000);
 
     // Layer 3: Supabase Realtime WebSockets (works across multi-container deployments when migrated)
     const supabase = getSupabaseBrowserClient();

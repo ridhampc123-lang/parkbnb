@@ -1,8 +1,9 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { PaginationControls, paginateItems } from '@/components/ui/pagination-controls';
 import {
   ParkingSpace,
   VehicleType
@@ -47,6 +48,8 @@ export function HostSpacesClient({ spaces }: { spaces: ParkingSpace[] }) {
   const [searchQuery, setSearchQuery] = useState('');
   const [cityFilter, setCityFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(12);
 
   // Modal State
   const [editingSpace, setEditingSpace] = useState<ParkingSpace | null>(null);
@@ -81,6 +84,15 @@ export function HostSpacesClient({ spaces }: { spaces: ParkingSpace[] }) {
 
     return true;
   });
+
+  useEffect(() => {
+    setPage(1);
+  }, [searchQuery, cityFilter, statusFilter]);
+
+  const paginatedSpaces = useMemo(
+    () => paginateItems(filteredSpaces, page, pageSize),
+    [filteredSpaces, page, pageSize]
+  );
 
   // Unique cities from host's spaces
   const hostCities = Array.from(new Set(spaces.map((s) => s.property?.city).filter(Boolean)));
@@ -387,7 +399,7 @@ export function HostSpacesClient({ spaces }: { spaces: ParkingSpace[] }) {
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-          {filteredSpaces.map((s) => {
+          {paginatedSpaces.items.map((s) => {
             const isLive = s.status === 'approved' && s.is_active;
             const isPaused = s.status === 'approved' && !s.is_active;
             const isPending = s.status === 'submitted';
@@ -613,6 +625,16 @@ export function HostSpacesClient({ spaces }: { spaces: ParkingSpace[] }) {
           })}
         </div>
       )}
+
+      <PaginationControls
+        currentPage={paginatedSpaces.page}
+        totalItems={paginatedSpaces.totalItems}
+        pageSize={paginatedSpaces.pageSize}
+        onPageChange={setPage}
+        onPageSizeChange={setPageSize}
+        pageSizeOptions={[12, 24, 48]}
+        itemLabel="parking spaces"
+      />
 
       {/* Modal 1: Quick Pricing Editor */}
       {editingSpace && (

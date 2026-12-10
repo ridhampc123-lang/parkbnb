@@ -217,6 +217,9 @@ class MarketplaceStore {
     quickBookRadiusStepsKm: [1, 2, 3, 5],
   };
 
+  private syncInFlight: Promise<void> | null = null;
+  private lastSyncAt = 0;
+
   constructor() {
     this.initializeSystemBootstrap();
     this.loadFromDisk();
@@ -562,8 +565,15 @@ class MarketplaceStore {
     }
   }
 
-  public async syncFromSupabase(): Promise<void> {
-    try {
+  public async syncFromSupabase(force = false): Promise<void> {
+    if (!force && this.syncInFlight) {
+      return this.syncInFlight;
+    }
+    if (!force && Date.now() - this.lastSyncAt < 15_000) {
+      return;
+    }
+    const run = (async () => {
+      try {
       const { getSupabaseServiceRoleClient } = await import('@/lib/supabase/service-role');
       const supabase = getSupabaseServiceRoleClient();
       if (!supabase) return;
@@ -746,11 +756,17 @@ class MarketplaceStore {
         this.upsertBookingStatusHistory(histData as BookingStatusHistoryEntry[], false);
       }
 
+      this.lastSyncAt = Date.now();
       this.saveToDisk();
       console.info(`[MarketplaceStore] Synced from Supabase: ${this.spaces.size} spaces, ${this.properties.size} properties, ${this.bookings.size} bookings.`);
     } catch (err) {
       console.warn('[MarketplaceStore] Supabase sync notice:', err);
+    } finally {
+      this.syncInFlight = null;
     }
+    })();
+    this.syncInFlight = run;
+    return run;
   }
 
   private hydrateSpaceRelations(space: ParkingSpace): ParkingSpace {
@@ -1534,6 +1550,10 @@ class MarketplaceStore {
 
   public getAllProfiles(): Profile[] {
     return Array.from(this.profiles.values());
+  }
+
+  public getAllVehicles(): CustomerVehicle[] {
+    return Array.from(this.vehicles.values());
   }
 
   public getAllCustomers(): Array<
@@ -3019,6 +3039,13 @@ class MarketplaceStore {
   public getBookingsByProvider(providerId: string): Booking[] {
     return Array.from(this.bookings.values())
       .filter(b => b.provider_id === providerId)
+      .map(b => this.hydrateBookingPublicIds(b, false))
+      .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+  }
+
+  public getBookingsBySpace(spaceId: string): Booking[] {
+    return Array.from(this.bookings.values())
+      .filter(b => b.space_id === spaceId)
       .map(b => this.hydrateBookingPublicIds(b, false))
       .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
   }

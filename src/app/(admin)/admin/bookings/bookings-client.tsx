@@ -1,8 +1,9 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
 import { subscribePortalRealtimeEvents } from '@/lib/realtime/use-portal-sync';
+import { PaginationControls, paginateItems } from '@/components/ui/pagination-controls';
 import {
   Booking,
   BookingExtension,
@@ -82,6 +83,8 @@ export function BookingsClient({
   }, []);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(15);
   const [selectedBooking, setSelectedBooking] = useState<AdminEnrichedBooking | null>(null);
   const [actionLoadingId, setActionLoadingId] = useState<string | null>(null);
   const [cancelModalBooking, setCancelModalBooking] = useState<AdminEnrichedBooking | null>(null);
@@ -189,6 +192,15 @@ export function BookingsClient({
 
     return matchesSearch && matchesStatus;
   });
+
+  useEffect(() => {
+    setPage(1);
+  }, [search, statusFilter]);
+
+  const paginatedBookings = useMemo(
+    () => paginateItems(filtered, page, pageSize),
+    [filtered, page, pageSize]
+  );
 
   const handleForceComplete = async (booking: Booking) => {
     if (!confirm(`Force complete booking ${booking.booking_reference}? This will mark check-out and free the parking space.`)) {
@@ -355,7 +367,7 @@ export function BookingsClient({
                   </td>
                 </tr>
               ) : (
-                filtered.map(b => {
+                paginatedBookings.items.map(b => {
                   const isLive = b.status === 'confirmed' || b.status === 'active';
 
                   return (
@@ -482,6 +494,16 @@ export function BookingsClient({
           </table>
         </div>
       </div>
+
+      <PaginationControls
+        currentPage={paginatedBookings.page}
+        totalItems={paginatedBookings.totalItems}
+        pageSize={paginatedBookings.pageSize}
+        onPageChange={setPage}
+        onPageSizeChange={setPageSize}
+        itemLabel="bookings"
+        tone="dark"
+      />
 
       {/* Admin Overstay Timeline & Manual Resolution Modal */}
       {timelineBooking && (

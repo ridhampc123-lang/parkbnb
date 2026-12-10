@@ -2,6 +2,7 @@ import { redirect } from 'next/navigation';
 import { getServerSession } from '@/lib/auth/session';
 import { isStaffRole } from '@/lib/auth/rbac';
 import { repository } from '@/lib/db/supabase-repository';
+import { overstayRepo } from '@/lib/overstay/overstay-repository';
 import { getLocalStore } from '@/lib/store/marketplace-store';
 import { BookingsClient } from './bookings-client';
 
@@ -13,35 +14,35 @@ export default async function AdminBookingsPage() {
     redirect('/admin/login');
   }
 
-  const [bookings, profiles, spaces, providers] = await Promise.all([
+  const [bookings, profiles, spaces, providerProfiles, allExtensions] = await Promise.all([
     repository.getAllBookings(500),
-    repository.getAllProfiles(),
-    repository.getAllSpaces(),
-    repository.getAllHosts(),
+    repository.getAllProfiles(500),
+    repository.getAllSpaces(500),
+    repository.getAllProviderProfiles(500),
+    overstayRepo.getAllExtensions(300),
   ]);
 
   const profileMap = new Map(profiles.map((p) => [p.id, p]));
   const spaceMap = new Map(spaces.map((s) => [s.id, s]));
-  const hostMap = new Map(providers.map((h) => [h.provider.id, h]));
+  const providerMap = new Map(providerProfiles.map((pr) => [pr.id, pr]));
 
   const enrichedBookings = bookings.map((b) => {
     const cust = profileMap.get(b.customer_id) || b.customer;
     const spc = spaceMap.get(b.space_id) || b.space;
-    const h = hostMap.get(b.provider_id);
-    const ownerProfile = h?.profile || profileMap.get(b.provider_id);
+    const prov = providerMap.get(b.provider_id);
+    const ownerProfile = profileMap.get(b.provider_id);
 
     return {
       ...b,
       customer: cust,
       space: spc,
-      ownerName: h?.provider?.business_name || ownerProfile?.full_name || b.owner_public_id || 'Owner',
+      ownerName: prov?.business_name || ownerProfile?.full_name || b.owner_public_id || 'Owner',
       ownerEmail: ownerProfile?.email || null,
       ownerPhone: ownerProfile?.phone || null,
     };
   });
 
   const store = getLocalStore();
-  const allExtensions = store.getAllExtensions();
   const failedNotifications = store
     .getAllNotificationEvents()
     .filter((n) => n.delivery_status === 'failed');

@@ -2,6 +2,7 @@
 
 import { useState, useMemo, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
+import { PaginationControls, paginateItems } from '@/components/ui/pagination-controls';
 import {
   RotateCcw,
   Search,
@@ -157,6 +158,25 @@ export function CancellationsClient({
       return true;
     });
   }, [refunds, refundFilter, search]);
+
+  const [requestsPage, setRequestsPage] = useState(1);
+  const [refundsPage, setRefundsPage] = useState(1);
+  const [pageSize, setPageSize] = useState(15);
+
+  useEffect(() => {
+    setRequestsPage(1);
+    setRefundsPage(1);
+  }, [typeFilter, statusFilter, refundFilter, dateFrom, dateTo, search]);
+
+  const paginatedRequests = useMemo(
+    () => paginateItems(filteredRequests, requestsPage, pageSize),
+    [filteredRequests, requestsPage, pageSize]
+  );
+
+  const paginatedRefunds = useMemo(
+    () => paginateItems(filteredRefunds, refundsPage, pageSize),
+    [filteredRefunds, refundsPage, pageSize]
+  );
 
   function openInspector(req: EnrichedRequest) {
     setSelectedReq(req);
@@ -533,7 +553,7 @@ export function CancellationsClient({
                     </td>
                   </tr>
                 ) : (
-                  filteredRequests.map((req) => {
+                  paginatedRequests.items.map((req) => {
                     const latestRefund = (req.refunds || [])[0];
                     return (
                       <tr key={req.id} className="hover:bg-slate-800/40">
@@ -599,6 +619,16 @@ export function CancellationsClient({
               </tbody>
             </table>
           </div>
+          <PaginationControls
+            currentPage={paginatedRequests.page}
+            totalItems={paginatedRequests.totalItems}
+            pageSize={paginatedRequests.pageSize}
+            onPageChange={setRequestsPage}
+            onPageSizeChange={setPageSize}
+            itemLabel="requests"
+            tone="dark"
+            className="rounded-none border-x-0 border-b-0"
+          />
         </div>
       )}
 
@@ -626,7 +656,7 @@ export function CancellationsClient({
                     </td>
                   </tr>
                 ) : (
-                  filteredRefunds.map((ref) => (
+                  paginatedRefunds.items.map((ref) => (
                     <tr key={ref.id} className="hover:bg-slate-800/40">
                       <td className="p-3.5 font-mono text-[11px] text-slate-400">
                         {new Date(ref.created_at).toLocaleString('en-IN')}
@@ -689,6 +719,16 @@ export function CancellationsClient({
               </tbody>
             </table>
           </div>
+          <PaginationControls
+            currentPage={paginatedRefunds.page}
+            totalItems={paginatedRefunds.totalItems}
+            pageSize={paginatedRefunds.pageSize}
+            onPageChange={setRefundsPage}
+            onPageSizeChange={setPageSize}
+            itemLabel="refunds"
+            tone="dark"
+            className="rounded-none border-x-0 border-b-0"
+          />
         </div>
       )}
 

@@ -13,18 +13,18 @@ export default async function AdminPaymentsPage() {
     redirect('/admin/login');
   }
 
-  const [ledger, summary, refunds, hosts, bookings, profiles] = await Promise.all([
+  const [ledger, summary, refunds, providerProfiles, bookings, profiles] = await Promise.all([
     repository.getAllLedgerEntries(500),
     repository.getAdminCommissionSummary(),
     cancellationRepo.getRefunds(),
-    repository.getAllHosts(),
+    repository.getAllProviderProfiles(500),
     repository.getAllBookings(500),
-    repository.getAllProfiles(),
+    repository.getAllProfiles(500),
   ]);
 
   const profileMap = new Map(profiles.map((p) => [p.id, p]));
-
   const bookingMap = new Map(bookings.map((b) => [b.id, b]));
+
   const enrichedRefunds = refunds.map((r) => {
     const bk = r.booking || bookingMap.get(r.booking_id);
     const custId = bk?.customer_id || '';
@@ -39,33 +39,41 @@ export default async function AdminPaymentsPage() {
     };
   });
 
-  const hostCommissionRows = hosts.map((h) => {
-    const hostBookings = bookings.filter(
-      (b) =>
-        b.provider_id === h.provider.id &&
-        (b.status === 'confirmed' || b.status === 'active' || b.status === 'completed')
-    );
-    const adminCommissionGenerated = hostBookings.reduce(
-      (sum, b) => sum + Number(b.platform_fee || 0) + Number(b.tax_amount || 0),
-      0
-    );
-    const grossBookingVolume = hostBookings.reduce((sum, b) => sum + Number(b.total_amount || 0), 0);
+  // Single-pass O(B) aggregation per provider
+  const hostStatsMap = new Map<string, { gross: number; commission: number; payout: number }>();
+  for (const b of bookings) {
+    if (b.status !== 'confirmed' && b.status !== 'active' && b.status !== 'completed') continue;
+    const cur = hostStatsMap.get(b.provider_id) || { gross: 0, commission: 0, payout: 0 };
+    cur.gross += Number(b.total_amount || 0);
+    cur.commission += Number(b.platform_fee || 0) + Number(b.tax_amount || 0);
+    if (b.status === 'confirmed' || b.status === 'completed') {
+      cur.payout += Number(b.provider_payout_amount || 0);
+    }
+    hostStatsMap.set(b.provider_id, cur);
+  }
 
-    return {
-      hostId: h.provider.id,
-      ownerPublicId: h.provider.owner_public_id || h.provider.id.slice(0, 12),
-      ownerName: h.provider.business_name || h.profile.full_name,
-      contactName: h.profile.full_name,
-      email: h.profile.email || null,
-      phone: h.profile.phone || null,
-      commissionRate: h.provider.commission_rate ?? summary.defaultCommissionRate,
-      isCustomRate: h.provider.commission_rate !== undefined && h.provider.commission_rate !== null,
-      grossBookingVolume: Math.round(grossBookingVolume * 100) / 100,
-      adminCommissionGenerated: Math.round(adminCommissionGenerated * 100) / 100,
-      hostEarnings: h.totalEarnings,
-      unpaidBalance: h.unpaidBalance,
-    };
-  });
+  const hostCommissionRows = providerProfiles
+    .map((prov) => {
+      const prof = profileMap.get(prov.id);
+      if (!prof || prof.role !== 'provider') return null;
+      const stats = hostStatsMap.get(prov.id) || { gross: 0, commission: 0, payout: 0 };
+
+      return {
+        hostId: prov.id,
+        ownerPublicId: prov.owner_public_id || prov.id.slice(0, 12),
+        ownerName: prov.business_name || prof.full_name,
+        contactName: prof.full_name,
+        email: prof.email || null,
+        phone: prof.phone || null,
+        commissionRate: prov.commission_rate ?? summary.defaultCommissionRate,
+        isCustomRate: prov.commission_rate !== undefined && prov.commission_rate !== null,
+        grossBookingVolume: Math.round(stats.gross * 100) / 100,
+        adminCommissionGenerated: Math.round(stats.commission * 100) / 100,
+        hostEarnings: Math.round(stats.payout * 100) / 100,
+        unpaidBalance: 0,
+      };
+    })
+    .filter((row): row is NonNullable<typeof row> => Boolean(row));
 
   return (
     <PaymentsClient

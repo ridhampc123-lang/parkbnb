@@ -1,7 +1,8 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
+import { PaginationControls, paginateItems } from '@/components/ui/pagination-controls';
 import { FinancialLedgerEntry, ProviderProfile } from '@/types/database';
 import { updateProviderBankingAction, requestHostPayoutAction } from '@/server/actions/host-actions';
 import {
@@ -51,6 +52,8 @@ export function EarningsClient({
 
   // Filter State
   const [filterType, setFilterType] = useState<'all' | 'PROVIDER_PAYABLE' | 'PROVIDER_PAYOUT'>('all');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(15);
 
   // Calculate balances
   const totalPayouts = ledger
@@ -127,12 +130,25 @@ export function EarningsClient({
     }
   }
 
-  const filteredLedger = ledger.filter((l) => {
-    if (filterType !== 'all') {
-      return l.entry_type === filterType;
-    }
-    return true;
-  });
+  const filteredLedger = useMemo(
+    () =>
+      ledger.filter((l) => {
+        if (filterType !== 'all') {
+          return l.entry_type === filterType;
+        }
+        return true;
+      }),
+    [ledger, filterType]
+  );
+
+  useEffect(() => {
+    setPage(1);
+  }, [filterType]);
+
+  const paginatedLedger = useMemo(
+    () => paginateItems(filteredLedger, page, pageSize),
+    [filteredLedger, page, pageSize]
+  );
 
   return (
     <div className="space-y-6">
@@ -251,7 +267,7 @@ export function EarningsClient({
           </div>
         ) : (
           <div className="divide-y divide-border">
-            {filteredLedger.map((entry) => {
+            {paginatedLedger.items.map((entry) => {
               const isCredit = entry.entry_type === 'PROVIDER_PAYABLE';
               const isPayout = entry.entry_type === 'PROVIDER_PAYOUT';
 
@@ -292,6 +308,15 @@ export function EarningsClient({
             })}
           </div>
         )}
+        <PaginationControls
+          currentPage={paginatedLedger.page}
+          totalItems={paginatedLedger.totalItems}
+          pageSize={paginatedLedger.pageSize}
+          onPageChange={setPage}
+          onPageSizeChange={setPageSize}
+          itemLabel="ledger entries"
+          className="rounded-none border-x-0 border-b-0"
+        />
       </div>
 
       {/* Modal 1: Banking & UPI Settlement Setup */}

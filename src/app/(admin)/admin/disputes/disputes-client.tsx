@@ -1,8 +1,9 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { PaginationControls, paginateItems } from '@/components/ui/pagination-controls';
 import {
   resolveDisputeAction,
   adminRespondToIssueAction,
@@ -41,6 +42,8 @@ export function DisputesClient({ initialTickets }: { initialTickets: EnrichedAdm
   const [tickets, setTickets] = useState<EnrichedAdminTicket[]>(initialTickets);
   const [filterStatus, setFilterStatus] = useState<'all' | 'open' | 'in_progress' | 'resolved'>('all');
   const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
   const [processingId, setProcessingId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
@@ -60,6 +63,15 @@ export function DisputesClient({ initialTickets }: { initialTickets: EnrichedAdm
     }
     return true;
   });
+
+  useEffect(() => {
+    setPage(1);
+  }, [filterStatus, search]);
+
+  const paginatedTickets = useMemo(
+    () => paginateItems(filtered, page, pageSize),
+    [filtered, page, pageSize]
+  );
 
   async function handleResolve(ticketId: string, resolution: 'refund_full' | 'reject') {
     setProcessingId(ticketId);
@@ -185,7 +197,7 @@ export function DisputesClient({ initialTickets }: { initialTickets: EnrichedAdm
         </div>
       ) : (
         <div className="space-y-4">
-          {filtered.map((t) => (
+          {paginatedTickets.items.map((t) => (
             <div
               key={t.id}
               className="bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-4 shadow-sm"
@@ -327,6 +339,16 @@ export function DisputesClient({ initialTickets }: { initialTickets: EnrichedAdm
           ))}
         </div>
       )}
+
+      <PaginationControls
+        currentPage={paginatedTickets.page}
+        totalItems={paginatedTickets.totalItems}
+        pageSize={paginatedTickets.pageSize}
+        onPageChange={setPage}
+        onPageSizeChange={setPageSize}
+        itemLabel="tickets"
+        tone="dark"
+      />
     </div>
   );
 }

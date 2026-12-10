@@ -1013,6 +1013,78 @@ class OverstayRepository {
     );
   }
 
+  async getExtensionsForBookingIds(bookingIds: string[], limit = 300): Promise<BookingExtension[]> {
+    if (!bookingIds || bookingIds.length === 0) return [];
+    const idSet = new Set(bookingIds);
+    const store = getLocalStore();
+    const byId = new Map<string, BookingExtension>();
+
+    for (const ext of store.getAllExtensions()) {
+      if (idSet.has(ext.booking_id)) {
+        byId.set(ext.id, ext);
+      }
+    }
+
+    const supabase = await this.getAdminClient();
+    if (supabase) {
+      try {
+        const validIds = Array.from(idSet).map((id) => ensureValidUuid(id)).slice(0, 200);
+        const { data } = await supabase
+          .from('booking_extensions')
+          .select('*')
+          .in('booking_id', validIds)
+          .order('created_at', { ascending: false })
+          .limit(limit);
+        if (data && Array.isArray(data)) {
+          for (const row of data) {
+            const record = row as BookingExtension;
+            byId.set(record.id, record);
+            store.saveBookingExtension(record);
+          }
+        }
+      } catch (e) {
+        console.warn('[OverstayRepo] getExtensionsForBookingIds DB notice:', e);
+      }
+    }
+
+    return Array.from(byId.values()).sort(
+      (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+    );
+  }
+
+  async getAllExtensions(limit = 300): Promise<BookingExtension[]> {
+    const store = getLocalStore();
+    const byId = new Map<string, BookingExtension>();
+
+    for (const ext of store.getAllExtensions()) {
+      byId.set(ext.id, ext);
+    }
+
+    const supabase = await this.getAdminClient();
+    if (supabase) {
+      try {
+        const { data } = await supabase
+          .from('booking_extensions')
+          .select('*')
+          .order('created_at', { ascending: false })
+          .limit(limit);
+        if (data && Array.isArray(data)) {
+          for (const row of data) {
+            const record = row as BookingExtension;
+            byId.set(record.id, record);
+            store.saveBookingExtension(record);
+          }
+        }
+      } catch (e) {
+        console.warn('[OverstayRepo] getAllExtensions DB notice:', e);
+      }
+    }
+
+    return Array.from(byId.values())
+      .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
+      .slice(0, limit);
+  }
+
   async initiateExtensionPayment(params: {
     bookingId: string;
     customerId: string;
