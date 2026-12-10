@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { getServerSession } from '@/lib/auth/session';
 import { repository } from '@/lib/db/supabase-repository';
 import { getLocalStore } from '@/lib/store/marketplace-store';
+import { overstayRepo } from '@/lib/overstay/overstay-repository';
 import { isAdminRealtimeRole } from '@/lib/realtime/event-bus';
 
 export const dynamic = 'force-dynamic';
@@ -31,10 +32,19 @@ export async function GET(
     return NextResponse.json({ error: 'Forbidden.' }, { status: 403 });
   }
 
+  const [extensions, history] = await Promise.all([
+    overstayRepo.getExtensionsForBooking(booking.id, { reconcilePending: true }),
+    overstayRepo.getBookingStatusHistory(booking.id),
+  ]);
+  const freshBooking =
+    (await repository.getBookingById(id)) || getLocalStore().getBookingById(id) || booking;
+
   return NextResponse.json(
     {
       success: true,
-      booking,
+      booking: freshBooking,
+      extensions,
+      history,
       timestamp: new Date().toISOString(),
     },
     {

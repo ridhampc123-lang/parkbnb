@@ -1,5 +1,6 @@
 import { getLocalStore } from '@/lib/store/marketplace-store';
 import { repository } from '@/lib/db/supabase-repository';
+import { overstayRepo } from '@/lib/overstay/overstay-repository';
 import { getServerSession } from '@/lib/auth/session';
 import { cancellationRepo } from '@/lib/cancellation/cancellation-repository';
 import { notFound, redirect } from 'next/navigation';
@@ -45,15 +46,25 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
     cancellationRepo.getActivePolicy('standard_parking'),
   ]);
 
-  const extensions = store.getExtensionsByBooking(booking.id);
-  const statusHistory = store.getBookingStatusHistory(booking.id);
+  // Reconcile any pending Razorpay extension payments first so booking end_time & history match gateway truth
+  const extensions = await overstayRepo.getExtensionsForBooking(booking.id, {
+    reconcilePending: true,
+  });
+  const freshBooking =
+    (await repository.getBookingById(id)) || store.getBookingById(id) || booking;
+  const statusHistory = await overstayRepo.getBookingStatusHistory(freshBooking.id);
   const bookingNotifications = store
-    .getNotificationEventsForBooking(booking.id)
+    .getNotificationEventsForBooking(freshBooking.id)
     .filter((n) => n.recipient_id === session.user!.id);
 
   return (
     <BookingDetailClient
-      booking={booking}
+      booking={freshBooking}
+      customerProfile={{
+        fullName: session.profile?.full_name || booking.customer?.full_name || '',
+        email: session.profile?.email || session.user.email || booking.customer?.email || '',
+        phone: session.profile?.phone || session.user.phone || booking.customer?.phone || '',
+      }}
       initialReview={existingReview}
       initialExtensions={extensions}
       initialHistory={statusHistory}

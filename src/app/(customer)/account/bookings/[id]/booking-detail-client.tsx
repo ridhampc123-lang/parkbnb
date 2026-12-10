@@ -31,6 +31,7 @@ import {
   X,
 } from 'lucide-react';
 import { BookingChatPanel } from '@/components/messages/booking-chat-panel';
+import { loadRazorpayCheckoutScript } from '@/lib/ui/razorpay-checkout';
 import {
   customerCheckInAction,
 } from '@/server/actions/booking-actions';
@@ -63,6 +64,7 @@ import {
 
 export function BookingDetailClient({
   booking,
+  customerProfile,
   initialReview,
   initialExtensions = [],
   initialHistory = [],
@@ -73,6 +75,7 @@ export function BookingDetailClient({
   activePolicy = null,
 }: {
   booking: Booking;
+  customerProfile?: { fullName?: string; email?: string; phone?: string };
   initialReview?: Review | null;
   initialExtensions?: BookingExtension[];
   initialHistory?: BookingStatusHistoryEntry[];
@@ -124,6 +127,12 @@ export function BookingDetailClient({
           .then((data) => {
             if (data?.success && data.booking) {
               setCurrentBooking(data.booking);
+            }
+            if (Array.isArray(data?.extensions)) {
+              setExtensions(data.extensions);
+            }
+            if (Array.isArray(data?.history)) {
+              setHistory(data.history);
             }
           })
           .catch(() => {});
@@ -264,50 +273,189 @@ export function BookingDetailClient({
     setExtending(true);
     setExtendFeedback(null);
 
+    const attemptKey =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? `ext_${crypto.randomUUID()}`
+        : `ext_${currentBooking.id}_${extensionMinutes}_${Date.now()}`;
+
     const initRes = await customerInitiateExtensionPaymentAction({
       bookingId: currentBooking.id,
       additionalMinutes: extensionMinutes,
+      idempotencyKey: attemptKey,
     });
 
-    if (initRes.error || !initRes.extension) {
+    if (
+      initRes.error ||
+      !initRes.extension ||
+      !initRes.razorpayConfigured ||
+      !initRes.razorpayOrderId ||
+      !initRes.keyId
+    ) {
       setExtending(false);
-      setExtendFeedback({ type: 'error', message: initRes.error || 'Could not initiate extension.' });
+      setExtendFeedback({
+        type: 'error',
+        message:
+          initRes.error ||
+          'Razorpay payment gateway is not configured. Extension payment cannot proceed.',
+      });
       return;
     }
 
-    setPendingExtension(initRes.extension);
-    setExtending(false);
-  }
+    const sdkReady = await loadRazorpayCheckoutScript();
+    const RazorpayConstructor =
+      typeof window !== 'undefined'
+        ? (window as unknown as { Razorpay?: new (opts: Record<string, unknown>) => { open: () => void; on: (evt: string, cb: (resp: any) => void) => void } }).Razorpay
+        : undefined;
 
-  async function handleConfirmExtensionPayment() {
-    if (!pendingExtension) return;
-    setExtending(true);
-    setExtendFeedback(null);
+    if (!sdkReady || !RazorpayConstructor) {
+      await customerFailExtensionPaymentAction({
+        extensionId: initRes.extension.id,
+        reason: 'Failed to load Razorpay Checkout SDK',
+      });
+      setExtending(false);
+      setExtendFeedback({
+        type: 'error',
+        message: 'Could not load Razorpay Checkout SDK. Please check your internet connection and retry.',
+      });
+      return;
+    }
 
-    const payRes = await customerConfirmExtensionPaymentAction({
-      extensionId: pendingExtension.id,
-      paymentId: 'pay_ext_' + Math.random().toString(36).substring(2, 10),
-      orderId: pendingExtension.razorpay_order_id || undefined,
+    const extensionRecord = initRes.extension;
+    setPendingExtension(extensionRecord);
+
+    let paymentSettled = false;
+
+    const rzp = new RazorpayConstructor({
+      key: initRes.keyId,
+      amount: initRes.amountPaise || Math.round(extensionRecord.total_amount * 100),
+      currency: initRes.currency || 'INR',
+      name: 'ParkBnB Parking Extension',
+      description: `+${extensionMinutes} min extension (${currentBooking.booking_reference})`,
+      order_id: initRes.razorpayOrderId,
+      prefill: {
+        name: customerProfile?.fullName || currentBooking.customer?.full_name || '',
+        email: customerProfile?.email || currentBooking.customer?.email || '',
+        contact: customerProfile?.phone || currentBooking.customer?.phone || '',
+      },
+      theme: { color: '#0F3D34' },
+      handler: async (response: {
+        razorpay_payment_id: string;
+        razorpay_order_id: string;
+        razorpay_signature: string;
+      }) => {
+        paymentSettled = true;
+        setExtending(true);
+        setExtendFeedback(null);
+
+        try {
+          const payRes = await customerConfirmExtensionPaymentAction({
+            extensionId: extensionRecord.id,
+            paymentId: response.razorpay_payment_id,
+            orderId: response.razorpay_order_id,
+            signature: response.razorpay_signature,
+          });
+
+          setExtending(false);
+          setPendingExtension(null);
+
+          if (payRes.error) {
+            setExtendFeedback({ type: 'error', message: payRes.error });
+          } else if (payRes.booking) {
+            setCurrentBooking(payRes.booking);
+            if (Array.isArray((payRes as any).extensions) && (payRes as any).extensions.length > 0) {
+              setExtensions((payRes as any).extensions);
+            } else if (payRes.extension) {
+              setExtensions((prev) => [
+                payRes.extension!,
+                ...prev.filter((e) => e.id !== payRes.extension!.id),
+              ]);
+            }
+            if (Array.isArray((payRes as any).statusHistory)) {
+              setHistory((payRes as any).statusHistory);
+            }
+            setExtensionQuote(null);
+            setShowExtensionPanel(false);
+            setExtendFeedback({
+              type: 'success',
+              message: `Payment confirmed via Razorpay! Checkout extended to ${new Date(
+                payRes.booking.end_time
+              ).toLocaleString('en-IN', {
+                timeZone: 'Asia/Kolkata',
+                dateStyle: 'medium',
+                timeStyle: 'short',
+              })}.`,
+            });
+            router.refresh();
+          }
+        } catch {
+          setExtending(false);
+          setPendingExtension(null);
+          setExtendFeedback({
+            type: 'error',
+            message: 'Unable to verify Razorpay payment response. Please refresh or contact support if debited.',
+          });
+        }
+      },
+      modal: {
+        ondismiss: async () => {
+          if (paymentSettled) return;
+          paymentSettled = true;
+          try {
+            const failRes = await customerFailExtensionPaymentAction({
+              extensionId: extensionRecord.id,
+              reason: 'Customer closed Razorpay checkout before completing payment',
+            });
+            if (Array.isArray((failRes as any)?.extensions) && (failRes as any).extensions.length > 0) {
+              setExtensions((failRes as any).extensions);
+            }
+            if (Array.isArray((failRes as any)?.statusHistory) && (failRes as any).statusHistory.length > 0) {
+              setHistory((failRes as any).statusHistory);
+            }
+          } catch {
+            // Ignore cleanup errors on dismiss
+          }
+          setExtending(false);
+          setPendingExtension(null);
+          setExtendFeedback({
+            type: 'error',
+            message: 'Extension payment was cancelled. Your scheduled checkout time was not modified.',
+          });
+          router.refresh();
+        },
+      },
     });
 
-    setExtending(false);
-
-    if (payRes.error) {
-      setExtendFeedback({ type: 'error', message: payRes.error });
-    } else if (payRes.booking) {
-      setCurrentBooking(payRes.booking);
-      if (payRes.extension) {
-        setExtensions((prev) => [payRes.extension!, ...prev.filter((e) => e.id !== payRes.extension!.id)]);
+    rzp.on('payment.failed', async (failureResp: { error?: { description?: string; reason?: string } }) => {
+      if (paymentSettled) return;
+      paymentSettled = true;
+      const reason =
+        failureResp?.error?.description ||
+        failureResp?.error?.reason ||
+        'Payment declined on Razorpay gateway';
+      try {
+        const failRes = await customerFailExtensionPaymentAction({
+          extensionId: extensionRecord.id,
+          reason,
+        });
+        if (Array.isArray((failRes as any)?.extensions) && (failRes as any).extensions.length > 0) {
+          setExtensions((failRes as any).extensions);
+        }
+        if (Array.isArray((failRes as any)?.statusHistory) && (failRes as any).statusHistory.length > 0) {
+          setHistory((failRes as any).statusHistory);
+        }
+      } catch {
+        // Ignore cleanup errors
       }
+      setExtending(false);
       setPendingExtension(null);
-      setExtensionQuote(null);
-      setShowExtensionPanel(false);
       setExtendFeedback({
-        type: 'success',
-        message: `Payment confirmed! Checkout extended to ${new Date(payRes.booking.end_time).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' })}.`,
+        type: 'error',
+        message: `Extension payment failed: ${reason}. Your scheduled checkout time was not modified.`,
       });
       router.refresh();
-    }
+    });
+
+    rzp.open();
   }
 
   async function handleCancelExtensionPayment() {
@@ -1156,35 +1304,30 @@ export function BookingDetailClient({
                         type="button"
                         disabled={extending}
                         onClick={handleStartExtensionPayment}
-                        className="px-4 py-2 bg-primary hover:bg-primary-hover text-white font-bold rounded-control"
+                        className="px-4 py-2 bg-primary hover:bg-primary-hover text-white font-bold rounded-control inline-flex items-center gap-2 disabled:opacity-60"
                       >
-                        {extending
-                          ? 'Preparing Payment...'
-                          : `Proceed to Pay ₹${extensionQuote.pricing.totalAmount.toFixed(2)}`}
+                        {extending ? (
+                          <>
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            <span>Opening Razorpay Checkout...</span>
+                          </>
+                        ) : (
+                          <span>Pay ₹{extensionQuote.pricing.totalAmount.toFixed(2)} via Razorpay</span>
+                        )}
                       </button>
                     ) : (
                       <div className="p-3 rounded-control bg-surface border border-primary/30 space-y-2">
-                        <div className="font-bold text-foreground">
-                          Order {pendingExtension.razorpay_order_id} • Payment Pending Verification
+                        <div className="font-bold text-foreground flex items-center gap-2">
+                          <Loader2 className="w-3.5 h-3.5 animate-spin text-primary" />
+                          <span>Order {pendingExtension.razorpay_order_id} • Complete payment in Razorpay window</span>
                         </div>
                         <div className="flex flex-wrap gap-2">
                           <button
                             type="button"
-                            disabled={extending}
-                            onClick={handleConfirmExtensionPayment}
-                            className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-control"
-                          >
-                            {extending
-                              ? 'Verifying...'
-                              : `Complete & Verify Payment (₹${pendingExtension.total_amount.toFixed(2)})`}
-                          </button>
-                          <button
-                            type="button"
-                            disabled={extending}
                             onClick={handleCancelExtensionPayment}
-                            className="px-3 py-2 border border-border rounded-control text-muted-foreground hover:text-foreground font-semibold"
+                            className="px-3 py-1.5 border border-border rounded-control text-muted-foreground hover:text-foreground font-semibold"
                           >
-                            Cancel Payment
+                            Cancel & Retry
                           </button>
                         </div>
                       </div>
@@ -1200,28 +1343,42 @@ export function BookingDetailClient({
         {(extensions.length > 0 || history.length > 0) && (
           <div className="border-t border-border pt-5 space-y-3 text-xs">
             <h3 className="font-bold text-foreground uppercase tracking-wider">Booking & Extension History</h3>
-            {extensions.map((ext) => (
-              <div
-                key={ext.id}
-                className="p-2.5 rounded-control bg-surface-muted border border-border/70 flex items-center justify-between"
-              >
-                <div>
-                  <span className="font-bold text-foreground">
-                    +{ext.additional_minutes} min extension ({ext.status.toUpperCase()})
-                  </span>
-                  <div className="text-[11px] text-muted-foreground">
-                    Until{' '}
-                    {new Date(ext.requested_end_time).toLocaleString('en-IN', {
-                      timeZone: 'Asia/Kolkata',
-                      dateStyle: 'short',
-                      timeStyle: 'short',
-                    })}
-                    {ext.rejection_reason ? ` — ${ext.rejection_reason}` : ''}
+            {extensions.map((ext) => {
+              const badgeClass =
+                ext.status === 'approved'
+                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                  : ext.status === 'payment_failed' || ext.status === 'rejected'
+                    ? 'bg-red-50 text-red-700 border-red-200'
+                    : 'bg-amber-50 text-amber-800 border-amber-200';
+              return (
+                <div
+                  key={ext.id}
+                  className="p-2.5 rounded-control bg-surface-muted border border-border/70 flex items-center justify-between gap-2"
+                >
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-bold text-foreground">
+                        +{ext.additional_minutes} min extension
+                      </span>
+                      <span className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded-full border uppercase ${badgeClass}`}>
+                        {ext.status.replace(/_/g, ' ')}
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-muted-foreground mt-0.5">
+                      Until{' '}
+                      {new Date(ext.requested_end_time).toLocaleString('en-IN', {
+                        timeZone: 'Asia/Kolkata',
+                        dateStyle: 'short',
+                        timeStyle: 'short',
+                      })}
+                      {ext.razorpay_payment_id ? ` • Ref ${ext.razorpay_payment_id}` : ''}
+                      {ext.rejection_reason ? ` — ${ext.rejection_reason}` : ''}
+                    </div>
                   </div>
+                  <span className="font-mono font-bold text-foreground shrink-0">₹{ext.total_amount.toFixed(2)}</span>
                 </div>
-                <span className="font-mono font-bold text-foreground">₹{ext.total_amount.toFixed(2)}</span>
-              </div>
-            ))}
+              );
+            })}
             {history.slice(0, 6).map((h) => (
               <div key={h.id} className="text-[11px] text-muted-foreground flex justify-between gap-2">
                 <span>

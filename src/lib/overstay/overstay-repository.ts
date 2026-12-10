@@ -31,6 +31,12 @@ import {
 import { notificationService } from '@/lib/notifications/notification-service';
 import { FcmTransportFn } from '@/lib/notifications/fcm-v1';
 import { realtimeBus } from '@/lib/realtime/event-bus';
+import {
+  createRazorpayOrder,
+  fetchRazorpayOrderPayments,
+  getRazorpayServerCredentials,
+  verifyRazorpayPaymentSignature,
+} from '@/lib/cancellation/razorpay-gateway';
 
 export type NotificationDispatchResult = {
   created: boolean;
@@ -246,7 +252,7 @@ class OverstayRepository {
       ...entry,
       created_at: new Date().toISOString(),
     };
-    store.recordBookingStatusHistory(record);
+    store.recordBookingStatusHistory(record, true);
 
     const supabase = await this.getAdminClient();
     if (supabase) {
@@ -867,30 +873,214 @@ class OverstayRepository {
     };
   }
 
+  async getExtensionById(extensionId: string): Promise<BookingExtension | null> {
+    const store = getLocalStore();
+    const cached = store.getBookingExtensionById(extensionId);
+    if (cached) return cached;
+
+    const supabase = await this.getAdminClient();
+    if (supabase) {
+      const { data } = await supabase
+        .from('booking_extensions')
+        .select('*')
+        .eq('id', ensureValidUuid(extensionId))
+        .maybeSingle();
+      if (data) {
+        const record = data as BookingExtension;
+        store.saveBookingExtension(record);
+        return record;
+      }
+    }
+    return null;
+  }
+
+  async getExtensionsForBooking(
+    bookingId: string,
+    options?: { reconcilePending?: boolean }
+  ): Promise<BookingExtension[]> {
+    const store = getLocalStore();
+    const validId = ensureValidUuid(bookingId);
+    const byId = new Map<string, BookingExtension>();
+
+    for (const ext of store.getExtensionsByBooking(bookingId)) {
+      byId.set(ext.id, ext);
+    }
+
+    const supabase = await this.getAdminClient();
+    if (supabase) {
+      try {
+        const { data } = await supabase
+          .from('booking_extensions')
+          .select('*')
+          .eq('booking_id', validId)
+          .order('created_at', { ascending: false });
+        if (data && Array.isArray(data)) {
+          for (const row of data) {
+            const record = row as BookingExtension;
+            byId.set(record.id, record);
+            store.saveBookingExtension(record);
+          }
+        }
+      } catch (e) {
+        console.warn('[OverstayRepo] getExtensionsForBooking DB notice:', e);
+      }
+    }
+
+    if (options?.reconcilePending) {
+      const pendingList = Array.from(byId.values()).filter(
+        (ext) =>
+          ext.status === 'payment_pending' &&
+          Boolean(ext.razorpay_order_id) &&
+          !ext.razorpay_order_id!.startsWith('order_ext_')
+      );
+
+      for (const pending of pendingList) {
+        const lookup = await fetchRazorpayOrderPayments({
+          orderId: pending.razorpay_order_id!,
+        });
+        if (!lookup.ok) continue;
+
+        const captured = lookup.payments.find(
+          (p) => p.status === 'captured' || p.captured
+        );
+        if (captured) {
+          const confirmed = await this.confirmExtensionPayment({
+            extensionId: pending.id,
+            paymentId: captured.id,
+            orderId: captured.orderId || pending.razorpay_order_id!,
+            verifiedByWebhook: true,
+          });
+          if (confirmed.success && confirmed.extension) {
+            byId.set(confirmed.extension.id, confirmed.extension);
+          }
+          continue;
+        }
+
+        const hasOpenAttempt = lookup.payments.some(
+          (p) => p.status === 'created' || p.status === 'authorized'
+        );
+        const failed = lookup.payments.find((p) => p.status === 'failed');
+        const ageMs = Date.now() - new Date(pending.created_at).getTime();
+        if (!hasOpenAttempt && failed && ageMs > 3 * 60_000) {
+          const failRes = await this.failExtensionPayment({
+            extensionId: pending.id,
+            reason: failed.errorDescription || 'Payment failed on Razorpay gateway',
+          });
+          if (failRes.success && failRes.extension) {
+            byId.set(failRes.extension.id, failRes.extension);
+          }
+        }
+      }
+    }
+
+    return Array.from(byId.values()).sort(
+      (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+    );
+  }
+
+  async getBookingStatusHistory(bookingId: string): Promise<BookingStatusHistoryEntry[]> {
+    const store = getLocalStore();
+    const validId = ensureValidUuid(bookingId);
+    const byId = new Map<string, BookingStatusHistoryEntry>();
+
+    for (const h of store.getBookingStatusHistory(bookingId)) {
+      byId.set(h.id, h);
+    }
+
+    const supabase = await this.getAdminClient();
+    if (supabase) {
+      try {
+        const { data } = await supabase
+          .from('booking_status_history')
+          .select('*')
+          .eq('booking_id', validId)
+          .order('created_at', { ascending: false })
+          .limit(50);
+        if (data && Array.isArray(data)) {
+          const rows = data as BookingStatusHistoryEntry[];
+          for (const row of rows) {
+            byId.set(row.id, row);
+          }
+          store.upsertBookingStatusHistory(rows, false);
+        }
+      } catch (e) {
+        console.warn('[OverstayRepo] getBookingStatusHistory DB notice:', e);
+      }
+    }
+
+    return Array.from(byId.values()).sort(
+      (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+    );
+  }
+
   async initiateExtensionPayment(params: {
     bookingId: string;
     customerId: string;
     additionalMinutes: number;
     idempotencyKey?: string;
+    requireGatewayOrder?: boolean;
   }): Promise<{
     success: boolean;
     extension?: BookingExtension;
     pricing?: ExtensionPricingBreakdown;
     razorpayOrderId?: string;
+    razorpayConfigured?: boolean;
+    keyId?: string;
+    amountPaise?: number;
+    currency?: string;
     error?: string;
   }> {
-    const idemKey =
+    const creds = getRazorpayServerCredentials();
+    if (params.requireGatewayOrder && !creds.isConfigured) {
+      return {
+        success: false,
+        razorpayConfigured: false,
+        error:
+          'Razorpay payment gateway credentials (RAZORPAY_KEY_ID / RAZORPAY_KEY_SECRET) are not configured on this environment.',
+      };
+    }
+
+    let idemKey =
       params.idempotencyKey ||
       `ext:${params.bookingId}:${params.additionalMinutes}:${Math.floor(Date.now() / 60000)}`;
 
     const store = getLocalStore();
-    const existingByIdem = store.getBookingExtensionByIdempotencyKey(idemKey);
-    if (existingByIdem && existingByIdem.status !== 'payment_failed' && existingByIdem.status !== 'rejected') {
-      return {
-        success: true,
-        extension: existingByIdem,
-        razorpayOrderId: existingByIdem.razorpay_order_id || undefined,
-      };
+    const supabase = await this.getAdminClient();
+    let existingByIdem = store.getBookingExtensionByIdempotencyKey(idemKey);
+
+    if (!existingByIdem && supabase) {
+      const { data: existingDbExt } = await supabase
+        .from('booking_extensions')
+        .select('*')
+        .eq('idempotency_key', idemKey)
+        .maybeSingle();
+      if (existingDbExt) {
+        existingByIdem = existingDbExt as BookingExtension;
+        store.saveBookingExtension(existingByIdem);
+      }
+    }
+
+    if (existingByIdem) {
+      const isFailedOrRejected =
+        existingByIdem.status === 'payment_failed' || existingByIdem.status === 'rejected';
+      const isMockOrderInLiveGatewayMode =
+        creds.isConfigured &&
+        Boolean(existingByIdem.razorpay_order_id?.startsWith('order_ext_'));
+
+      if (!isFailedOrRejected && !isMockOrderInLiveGatewayMode) {
+        return {
+          success: true,
+          extension: existingByIdem,
+          razorpayOrderId: existingByIdem.razorpay_order_id || undefined,
+          razorpayConfigured: creds.isConfigured,
+          keyId: creds.keyId || undefined,
+          amountPaise: Math.round(Number(existingByIdem.total_amount || 0) * 100),
+          currency: 'INR',
+        };
+      }
+
+      // Avoid PostgreSQL UNIQUE violation when retrying within the same minute after cancellation/failure
+      idemKey = `${idemKey}:retry:${crypto.randomBytes(4).toString('hex')}`;
     }
 
     const eligibility = await this.evaluateExtensionEligibility(params);
@@ -901,10 +1091,43 @@ class OverstayRepository {
     const booking = eligibility.booking;
     const pricing = eligibility.pricing;
     const nowIso = new Date().toISOString();
-    const razorpayOrderId = `order_ext_${crypto.randomBytes(6).toString('hex')}`;
+    const extensionId = crypto.randomUUID();
+
+    let razorpayOrderId: string;
+    let amountPaise = Math.round(pricing.totalAmount * 100);
+    let currency = 'INR';
+
+    if (creds.isConfigured) {
+      const orderRes = await createRazorpayOrder({
+        amountInr: pricing.totalAmount,
+        currency: 'INR',
+        receipt: `ext_${booking.booking_reference}_${booking.extension_count || 0}`.slice(0, 40),
+        notes: {
+          payment_purpose: 'booking_extension',
+          extension_id: extensionId,
+          booking_id: booking.id,
+          booking_reference: booking.booking_reference,
+          additional_minutes: String(params.additionalMinutes),
+        },
+      });
+
+      if (!orderRes.ok || !orderRes.orderId) {
+        return {
+          success: false,
+          razorpayConfigured: true,
+          error: orderRes.errorMessage || 'Failed to create Razorpay payment order for extension.',
+        };
+      }
+
+      razorpayOrderId = orderRes.orderId;
+      amountPaise = orderRes.amountPaise || amountPaise;
+      currency = orderRes.currency || 'INR';
+    } else {
+      razorpayOrderId = `order_ext_${crypto.randomBytes(6).toString('hex')}`;
+    }
 
     const ext: BookingExtension = {
-      id: crypto.randomUUID(),
+      id: extensionId,
       booking_id: booking.id,
       space_id: booking.space_id,
       customer_id: params.customerId,
@@ -925,7 +1148,6 @@ class OverstayRepository {
 
     store.saveBookingExtension(ext);
 
-    const supabase = await this.getAdminClient();
     if (supabase) {
       try {
         await supabase.from('booking_extensions').insert({
@@ -945,6 +1167,21 @@ class OverstayRepository {
           razorpay_order_id: ext.razorpay_order_id,
           idempotency_key: ext.idempotency_key,
         });
+
+        if (creds.isConfigured) {
+          await supabase.from('payment_orders').upsert(
+            {
+              id: crypto.randomUUID(),
+              booking_id: ensureValidUuid(booking.id),
+              razorpay_order_id: razorpayOrderId,
+              amount: pricing.totalAmount,
+              currency,
+              status: 'created',
+              receipt_number: `ext_${booking.booking_reference}`.slice(0, 40),
+            },
+            { onConflict: 'razorpay_order_id' }
+          );
+        }
       } catch (e) {
         console.warn('[OverstayRepo] initiateExtensionPayment DB notice:', e);
       }
@@ -961,7 +1198,7 @@ class OverstayRepository {
         actorId: params.customerId,
         actorRole: 'customer',
         reason: `Customer requested +${params.additionalMinutes} min extension (₹${pricing.totalAmount})`,
-        metadata: { extensionId: ext.id },
+        metadata: { extensionId: ext.id, razorpayOrderId },
       }
     );
 
@@ -981,6 +1218,10 @@ class OverstayRepository {
       extension: ext,
       pricing,
       razorpayOrderId,
+      razorpayConfigured: creds.isConfigured,
+      keyId: creds.keyId || undefined,
+      amountPaise,
+      currency,
     };
   }
 
@@ -989,6 +1230,8 @@ class OverstayRepository {
     paymentId: string;
     orderId?: string;
     signature?: string;
+    verifiedByWebhook?: boolean;
+    requireRazorpayVerification?: boolean;
   }): Promise<{
     success: boolean;
     extension?: BookingExtension;
@@ -996,17 +1239,8 @@ class OverstayRepository {
     error?: string;
   }> {
     const store = getLocalStore();
-    let ext = store.getBookingExtensionById(params.extensionId);
-
+    const ext = await this.getExtensionById(params.extensionId);
     const supabase = await this.getAdminClient();
-    if (!ext && supabase) {
-      const { data } = await supabase
-        .from('booking_extensions')
-        .select('*')
-        .eq('id', ensureValidUuid(params.extensionId))
-        .maybeSingle();
-      if (data) ext = data as BookingExtension;
-    }
 
     if (!ext) {
       return { success: false, error: 'Extension request record not found.' };
@@ -1018,20 +1252,40 @@ class OverstayRepository {
       return { success: true, extension: ext, booking: booking || undefined };
     }
 
-    // Server-side Razorpay signature check when key & signature are configured
-    const rzpSecret = process.env.RAZORPAY_KEY_SECRET;
-    if (rzpSecret && params.orderId && params.signature) {
-      const expected = crypto
-        .createHmac('sha256', rzpSecret)
-        .update(`${params.orderId}|${params.paymentId}`)
-        .digest('hex');
-      if (expected !== params.signature) {
-        await this.failExtensionPayment({
-          extensionId: ext.id,
-          reason: 'Invalid Razorpay signature verification',
+    const creds = getRazorpayServerCredentials();
+    if (!params.verifiedByWebhook) {
+      if (creds.keySecret || params.requireRazorpayVerification) {
+        const orderId = params.orderId || ext.razorpay_order_id || '';
+        if (!params.paymentId || !orderId || !params.signature) {
+          return {
+            success: false,
+            error:
+              'Payment verification incomplete: Razorpay order ID, payment ID, and cryptographic signature are required.',
+          };
+        }
+        if (ext.razorpay_order_id && params.orderId && params.orderId !== ext.razorpay_order_id) {
+          await this.failExtensionPayment({
+            extensionId: ext.id,
+            reason: 'Mismatched Razorpay order ID during extension verification',
+          });
+          return { success: false, error: 'Razorpay order ID mismatch. Extension payment rejected.' };
+        }
+        const sigCheck = verifyRazorpayPaymentSignature({
+          orderId,
+          paymentId: params.paymentId,
+          signature: params.signature,
+          secretOverride: creds.keySecret || undefined,
         });
-        return { success: false, error: 'Payment signature verification failed.' };
+        if (!sigCheck.valid) {
+          await this.failExtensionPayment({
+            extensionId: ext.id,
+            reason: sigCheck.reason || 'Invalid Razorpay signature verification',
+          });
+          return { success: false, error: sigCheck.reason || 'Payment signature verification failed.' };
+        }
       }
+    } else if (ext.razorpay_order_id && params.orderId && params.orderId !== ext.razorpay_order_id) {
+      return { success: false, error: 'Webhook order ID does not match pending extension order.' };
     }
 
     // Concurrency-locked re-verification before applying extension to booking end_time!
@@ -1075,7 +1329,7 @@ class OverstayRepository {
         razorpay_signature: params.signature || null,
         updated_at: nowIso,
       };
-      store.saveBookingExtension(approvedExt);
+      store.saveBookingExtension(approvedExt, true);
 
       if (supabase) {
         try {
@@ -1089,6 +1343,12 @@ class OverstayRepository {
               updated_at: nowIso,
             })
             .eq('id', ensureValidUuid(approvedExt.id));
+          if (approvedExt.razorpay_order_id) {
+            await supabase
+              .from('payment_orders')
+              .update({ status: 'captured' })
+              .eq('razorpay_order_id', approvedExt.razorpay_order_id);
+          }
         } catch (e) {
           console.warn('[OverstayRepo] confirmExtensionPayment DB update notice:', e);
         }
@@ -1211,7 +1471,7 @@ class OverstayRepository {
     reason: string;
   }): Promise<{ success: boolean; extension?: BookingExtension }> {
     const store = getLocalStore();
-    const ext = store.getBookingExtensionById(params.extensionId);
+    const ext = await this.getExtensionById(params.extensionId);
     if (!ext || ext.status === 'approved') {
       return { success: false };
     }
@@ -1223,7 +1483,7 @@ class OverstayRepository {
       rejection_reason: params.reason,
       updated_at: nowIso,
     };
-    store.saveBookingExtension(failedExt);
+    store.saveBookingExtension(failedExt, true);
 
     const supabase = await this.getAdminClient();
     if (supabase) {

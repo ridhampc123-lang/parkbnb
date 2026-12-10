@@ -725,6 +725,27 @@ class MarketplaceStore {
         }
       }
 
+      // 7. Sync Booking Extensions & Status History so HMR / restart never serves stale pending states
+      const { data: extData } = await supabase
+        .from('booking_extensions')
+        .select('*')
+        .order('created_at', { ascending: false })
+        .limit(500);
+      if (extData && Array.isArray(extData)) {
+        for (const ext of extData) {
+          this.bookingExtensions.set(ext.id, ext as BookingExtension);
+        }
+      }
+
+      const { data: histData } = await supabase
+        .from('booking_status_history')
+        .select('*')
+        .order('created_at', { ascending: false })
+        .limit(500);
+      if (histData && Array.isArray(histData)) {
+        this.upsertBookingStatusHistory(histData as BookingStatusHistoryEntry[], false);
+      }
+
       this.saveToDisk();
       console.info(`[MarketplaceStore] Synced from Supabase: ${this.spaces.size} spaces, ${this.properties.size} properties, ${this.bookings.size} bookings.`);
     } catch (err) {
@@ -4357,9 +4378,9 @@ class MarketplaceStore {
     return this.hydrateBookingPublicIds(updated, true);
   }
 
-  public saveBookingExtension(ext: BookingExtension): BookingExtension {
+  public saveBookingExtension(ext: BookingExtension, immediate = false): BookingExtension {
     this.bookingExtensions.set(ext.id, ext);
-    this.saveToDisk();
+    this.saveToDisk(immediate);
     return ext;
   }
 
@@ -4402,10 +4423,31 @@ class MarketplaceStore {
       .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
   }
 
-  public recordBookingStatusHistory(entry: BookingStatusHistoryEntry): void {
-    this.bookingStatusHistory.unshift(entry);
+  public recordBookingStatusHistory(entry: BookingStatusHistoryEntry, immediate = false): void {
+    const existingIdx = this.bookingStatusHistory.findIndex((h) => h.id === entry.id);
+    if (existingIdx >= 0) {
+      this.bookingStatusHistory[existingIdx] = entry;
+    } else {
+      this.bookingStatusHistory.unshift(entry);
+    }
     if (this.bookingStatusHistory.length > 3000) this.bookingStatusHistory.length = 3000;
-    this.saveToDisk();
+    this.saveToDisk(immediate);
+  }
+
+  public upsertBookingStatusHistory(entries: BookingStatusHistoryEntry[], persist = false): void {
+    const map = new Map<string, BookingStatusHistoryEntry>();
+    for (const item of this.bookingStatusHistory) {
+      map.set(item.id, item);
+    }
+    for (const item of entries) {
+      map.set(item.id, item);
+    }
+    this.bookingStatusHistory = Array.from(map.values())
+      .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
+      .slice(0, 3000);
+    if (persist) {
+      this.saveToDisk(false);
+    }
   }
 
   public getBookingStatusHistory(bookingId: string): BookingStatusHistoryEntry[] {

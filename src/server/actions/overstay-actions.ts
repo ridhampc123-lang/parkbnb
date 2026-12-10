@@ -6,6 +6,7 @@ import { repository } from '@/lib/db/supabase-repository';
 import { overstayRepo } from '@/lib/overstay/overstay-repository';
 import { notificationService } from '@/lib/notifications/notification-service';
 import { getLocalStore } from '@/lib/store/marketplace-store';
+import { getRazorpayServerCredentials } from '@/lib/cancellation/razorpay-gateway';
 import { BookingStatus, CheckoutLifecycleStatus, OccupancyStatus, OwnerOverstayPolicy } from '@/types/database';
 
 // Simple in-process rate limiter for sensitive checkout & extension mutations
@@ -101,15 +102,28 @@ export async function customerInitiateExtensionPaymentAction(params: {
     return { error: 'Too many extension attempts. Please wait a moment.' };
   }
 
+  const creds = getRazorpayServerCredentials();
+  if (!creds.isConfigured) {
+    return {
+      razorpayConfigured: false,
+      error:
+        'Razorpay payment gateway credentials (RAZORPAY_KEY_ID / RAZORPAY_KEY_SECRET) are not configured on this server. Extension payment cannot be completed.',
+    };
+  }
+
   const res = await overstayRepo.initiateExtensionPayment({
     bookingId: params.bookingId,
     customerId: session.user.id,
     additionalMinutes: params.additionalMinutes,
     idempotencyKey: params.idempotencyKey,
+    requireGatewayOrder: true,
   });
 
   if (!res.success) {
-    return { error: res.error || 'Extension cannot be initiated.' };
+    return {
+      error: res.error || 'Extension cannot be initiated.',
+      razorpayConfigured: res.razorpayConfigured ?? creds.isConfigured,
+    };
   }
 
   revalidateAllOverstayRoutes(params.bookingId);
@@ -118,6 +132,10 @@ export async function customerInitiateExtensionPaymentAction(params: {
     extension: res.extension,
     pricing: res.pricing,
     razorpayOrderId: res.razorpayOrderId,
+    razorpayConfigured: Boolean(res.razorpayConfigured),
+    keyId: res.keyId,
+    amountPaise: res.amountPaise,
+    currency: res.currency || 'INR',
   };
 }
 
@@ -132,9 +150,27 @@ export async function customerConfirmExtensionPaymentAction(params: {
     return { error: 'Unauthorized.' };
   }
 
-  const ext = getLocalStore().getBookingExtensionById(params.extensionId);
-  if (ext && ext.customer_id !== session.user.id && session.role !== 'admin') {
+  const ext = await overstayRepo.getExtensionById(params.extensionId);
+  if (!ext) {
+    return { error: 'Extension request record not found.' };
+  }
+  if (ext.customer_id !== session.user.id && session.role !== 'admin') {
     return { error: 'Unauthorized to confirm this extension.' };
+  }
+
+  const creds = getRazorpayServerCredentials();
+  if (!creds.isConfigured) {
+    return {
+      error:
+        'Razorpay payment gateway is not configured on this server. Cannot verify extension payment.',
+    };
+  }
+
+  if (!params.paymentId || !params.orderId || !params.signature) {
+    return {
+      error:
+        'Missing Razorpay payment ID, order ID, or cryptographic signature. Complete payment via Razorpay Checkout.',
+    };
   }
 
   const res = await overstayRepo.confirmExtensionPayment({
@@ -142,14 +178,27 @@ export async function customerConfirmExtensionPaymentAction(params: {
     paymentId: params.paymentId,
     orderId: params.orderId,
     signature: params.signature,
+    requireRazorpayVerification: true,
   });
 
   if (!res.success) {
     return { error: res.error || 'Extension payment verification failed.' };
   }
 
-  revalidateAllOverstayRoutes(res.booking?.id);
-  return { success: true, booking: res.booking, extension: res.extension };
+  const bookingId = res.booking?.id || ext.booking_id;
+  const [extensions, statusHistory] = await Promise.all([
+    overstayRepo.getExtensionsForBooking(bookingId),
+    overstayRepo.getBookingStatusHistory(bookingId),
+  ]);
+
+  revalidateAllOverstayRoutes(bookingId);
+  return {
+    success: true,
+    booking: res.booking,
+    extension: res.extension,
+    extensions,
+    statusHistory,
+  };
 }
 
 export async function customerFailExtensionPaymentAction(params: {
@@ -161,7 +210,7 @@ export async function customerFailExtensionPaymentAction(params: {
     return { error: 'Unauthorized.' };
   }
 
-  const ext = getLocalStore().getBookingExtensionById(params.extensionId);
+  const ext = await overstayRepo.getExtensionById(params.extensionId);
   if (ext && ext.customer_id !== session.user.id && session.role !== 'admin') {
     return { error: 'Unauthorized.' };
   }
@@ -171,8 +220,16 @@ export async function customerFailExtensionPaymentAction(params: {
     reason: params.reason || 'Payment cancelled or failed on gateway',
   });
 
-  revalidateAllOverstayRoutes(ext?.booking_id);
-  return { success: true };
+  const bookingId = ext?.booking_id;
+  const [extensions, statusHistory] = bookingId
+    ? await Promise.all([
+        overstayRepo.getExtensionsForBooking(bookingId),
+        overstayRepo.getBookingStatusHistory(bookingId),
+      ])
+    : [[], []];
+
+  revalidateAllOverstayRoutes(bookingId);
+  return { success: true, extensions, statusHistory };
 }
 
 export async function ownerConfirmOccupancyAction(params: {
@@ -369,12 +426,17 @@ export async function getBookingLifecycleTimelineAction(bookingId: string) {
   }
 
   const store = getLocalStore();
+  const [extensions, statusHistory] = await Promise.all([
+    overstayRepo.getExtensionsForBooking(bookingId, { reconcilePending: true }),
+    overstayRepo.getBookingStatusHistory(bookingId),
+  ]);
+  const freshBooking = (await repository.getBookingById(bookingId)) || booking;
   return {
     success: true,
-    booking,
-    extensions: store.getExtensionsByBooking(bookingId),
+    booking: freshBooking,
+    extensions,
     checkoutEvents: store.getCheckoutEventsByBooking(bookingId),
-    statusHistory: store.getBookingStatusHistory(bookingId),
+    statusHistory,
     notifications: store.getNotificationEventsForBooking(bookingId),
     occupancyConfirmations: store.getOccupancyConfirmations(bookingId),
   };

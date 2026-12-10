@@ -60,12 +60,13 @@ export async function processRazorpayWebhookEvent(payload: any): Promise<{
   }
 
   if (event === 'payment.captured') {
-    // Branch A: Parking Extension Payment
+    // Branch A: Parking Extension Payment (webhook signature already verified at route boundary)
     if (notes.payment_purpose === 'booking_extension' && notes.extension_id) {
       const res = await overstayRepo.confirmExtensionPayment({
         extensionId: notes.extension_id,
         paymentId: payment.id,
         orderId: payment.order_id,
+        verifiedByWebhook: true,
       });
       return { status: res.success ? 'extension_confirmed' : 'extension_rejected' };
     }

@@ -360,3 +360,90 @@ export async function fetchRazorpayRefund(params: {
     };
   }
 }
+
+export interface RazorpayOrderPaymentItem {
+  id: string;
+  orderId: string;
+  status: string;
+  captured: boolean;
+  amountPaise: number;
+  method?: string;
+  errorDescription?: string | null;
+}
+
+/**
+ * Fetches payments attempted against a Razorpay order to reconcile pending extension states.
+ */
+export async function fetchRazorpayOrderPayments(params: {
+  orderId: string;
+  fetchFn?: RazorpayFetchFn;
+}): Promise<{
+  ok: boolean;
+  configured: boolean;
+  payments: RazorpayOrderPaymentItem[];
+  errorMessage?: string;
+}> {
+  const creds = getRazorpayServerCredentials();
+  if (!creds.isConfigured || !creds.keyId || !creds.keySecret) {
+    return {
+      ok: false,
+      configured: false,
+      payments: [],
+      errorMessage: 'Razorpay API credentials are not configured.',
+    };
+  }
+
+  if (!params.orderId || !params.orderId.startsWith('order_') || params.orderId.startsWith('order_ext_')) {
+    return {
+      ok: false,
+      configured: true,
+      payments: [],
+      errorMessage: 'Invalid or non-gateway Razorpay order ID.',
+    };
+  }
+
+  const doFetch = params.fetchFn || fetch;
+  try {
+    const res = await doFetch(
+      `https://api.razorpay.com/v1/orders/${encodeURIComponent(params.orderId)}/payments`,
+      {
+        method: 'GET',
+        headers: {
+          Authorization: buildBasicAuthHeader(creds.keyId, creds.keySecret),
+        },
+      }
+    );
+
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      return {
+        ok: false,
+        configured: true,
+        payments: [],
+        errorMessage: json?.error?.description || `Failed to query Razorpay order payments (HTTP ${res.status}).`,
+      };
+    }
+
+    const items = Array.isArray(json?.items) ? json.items : [];
+    return {
+      ok: true,
+      configured: true,
+      payments: items.map((p: any) => ({
+        id: String(p.id || ''),
+        orderId: String(p.order_id || params.orderId),
+        status: String(p.status || '').toLowerCase(),
+        captured: Boolean(p.captured),
+        amountPaise: Number(p.amount || 0),
+        method: p.method ? String(p.method) : undefined,
+        errorDescription: p.error_description ? String(p.error_description) : null,
+      })),
+    };
+  } catch (err: any) {
+    return {
+      ok: false,
+      configured: true,
+      payments: [],
+      errorMessage: err?.message || 'Network error while fetching Razorpay order payments.',
+    };
+  }
+}
