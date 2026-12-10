@@ -15,7 +15,8 @@ import {
   X,
   CreditCard,
   Bell,
-  ShieldCheck
+  ShieldCheck,
+  Zap,
 } from 'lucide-react';
 import { logoutAction } from '@/server/actions/auth-actions';
 import { NotificationBell } from '@/components/notifications/notification-bell';
@@ -87,7 +88,15 @@ export function UserNavbar({ user }: UserNavbarProps) {
           </nav>
 
           {/* Right Action Menu */}
-          <div className="hidden md:flex items-center gap-3">
+          <div className="hidden md:flex items-center gap-2.5">
+            <Link
+              href="/quick-book"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-control bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 transition-colors"
+            >
+              <Zap className="w-3.5 h-3.5 text-amber-600" />
+              <span>Park Now</span>
+            </Link>
+
             {/* Find Parking Search CTA */}
             <Link
               href="/search"

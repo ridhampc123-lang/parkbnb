@@ -4,6 +4,10 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import { Bell, CheckCheck, ExternalLink, Sparkles, X } from 'lucide-react';
 import { getSupabaseBrowserClient } from '@/lib/supabase/client';
+import {
+  createUniqueRealtimeChannel,
+  removeRealtimeChannelSafely,
+} from '@/lib/supabase/realtime-channel';
 import { subscribeForegroundPush } from '@/lib/firebase/messaging';
 import { subscribePortalRealtimeEvents } from '@/lib/realtime/use-portal-sync';
 import { NotificationRecord } from '@/types/database';
@@ -65,34 +69,39 @@ export function NotificationBell({
     const supabase = getSupabaseBrowserClient();
     if (!supabase) return;
 
-    const channel = supabase
-      .channel(`realtime-notifs-${userId}`)
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'notifications',
-          filter: `user_id=eq.${userId}`,
-        },
-        () => {
-          loadNotifications();
-        }
-      )
-      .subscribe();
+    let channel: ReturnType<typeof createUniqueRealtimeChannel> | null = null;
+    try {
+      channel = createUniqueRealtimeChannel(supabase, `realtime-notifs-${userId}`)
+        .on(
+          'postgres_changes',
+          {
+            event: '*',
+            schema: 'public',
+            table: 'notifications',
+            filter: `user_id=eq.${userId}`,
+          },
+          () => {
+            loadNotifications();
+          }
+        )
+        .subscribe();
+    } catch {
+      // Non-blocking: SSE + periodic refresh remain active
+    }
 
-    const { data: authListener } = supabase.auth.onAuthStateChange((event) => {
+    const { data: authListener } = supabase.auth.onAuthStateChange((event: string) => {
       if (event === 'SIGNED_OUT') {
         setNotifications([]);
         setUnreadCount(0);
         setOpen(false);
-        supabase.removeChannel(channel);
+        removeRealtimeChannelSafely(supabase, channel);
+        channel = null;
       }
     });
 
     return () => {
       authListener?.subscription?.unsubscribe();
-      supabase.removeChannel(channel);
+      removeRealtimeChannelSafely(supabase, channel);
     };
   }, [userId, loadNotifications]);
 

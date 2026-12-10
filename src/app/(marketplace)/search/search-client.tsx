@@ -29,7 +29,7 @@ import { calculateDistanceKm, formatDistanceInfo } from '@/lib/geo/distance';
 import { checkBatchAvailabilityAction } from '@/server/actions/booking-actions';
 import { matchesSpaceSearch } from '@/lib/search/search-normalizer';
 import { useLocationContext } from '@/components/location/location-provider';
-import { DEFAULT_PARKING_TIMEZONE, localDateTimeToUtcIso } from '@/lib/availability/timezone';
+import { DEFAULT_PARKING_TIMEZONE, getLocalPartsInTimezone, localDateTimeToUtcIso } from '@/lib/availability/timezone';
 import { subscribePortalRealtimeEvents, usePortalRealtimeSync } from '@/lib/realtime/use-portal-sync';
 
 interface ParkingSpaceWithDistance extends ParkingSpace {
@@ -71,10 +71,15 @@ export function SearchClient({
   const initialDestination = searchParams.get('destination') || '';
   const initialCity = searchParams.get('city') || initialCityName || selectedCity?.name || '';
 
-  const todayStr = useMemo(() => new Date().toISOString().split('T')[0], []);
+  const todayStr = useMemo(
+    () => getLocalPartsInTimezone(Date.now(), DEFAULT_PARKING_TIMEZONE).dateStr,
+    []
+  );
   const initialStartDate = searchParams.get('start_date') || todayStr;
   const initialStartTime = searchParams.get('start_time') || '10:00';
-  const initialEndDate = searchParams.get('end_date') || todayStr;
+  const paramEndDate = searchParams.get('end_date');
+  const initialEndDate =
+    paramEndDate && paramEndDate >= initialStartDate ? paramEndDate : initialStartDate;
   const initialEndTime = searchParams.get('end_time') || '14:00';
 
   const [destination, setDestination] = useState(initialDestination);
@@ -274,6 +279,7 @@ export function SearchClient({
   const [hideOccupied, setHideOccupied] = useState(false);
   const [availabilityMap, setAvailabilityMap] = useState<Record<string, boolean>>({});
   const [checkingAvailability, setCheckingAvailability] = useState(false);
+  const [availabilityTick, setAvailabilityTick] = useState(0);
 
   // Customer live GPS Location State
   const [customerCoords, setCustomerCoords] = useState<{ lat: number; lng: number } | null>(null);
@@ -287,6 +293,12 @@ export function SearchClient({
 
   // Real-time batch check of parking space availability
   useEffect(() => {
+    return subscribePortalRealtimeEvents(() => {
+      setAvailabilityTick((t) => t + 1);
+    }, ['space', 'booking', 'cancellation']);
+  }, []);
+
+  useEffect(() => {
     let cancelled = false;
 
     async function checkAvailability() {
@@ -295,7 +307,10 @@ export function SearchClient({
       const endIso = localDateTimeToUtcIso(endDate, endTime, DEFAULT_PARKING_TIMEZONE);
       const sMs = new Date(startIso).getTime();
       const eMs = new Date(endIso).getTime();
-      if (isNaN(sMs) || isNaN(eMs) || eMs <= sMs) return;
+      if (isNaN(sMs) || isNaN(eMs) || eMs <= sMs) {
+        if (!cancelled) setAvailabilityMap({});
+        return;
+      }
 
       const spaceIds = spaces.map((s) => s.id);
       if (spaceIds.length === 0) return;
@@ -322,13 +337,13 @@ export function SearchClient({
 
     const timer = setTimeout(() => {
       checkAvailability();
-    }, 200);
+    }, 150);
 
     return () => {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [spaces, startDate, startTime, endDate, endTime, vehicleFilter]);
+  }, [spaces, startDate, startTime, endDate, endTime, vehicleFilter, availabilityTick]);
 
   const occupiedCount = useMemo(() => {
     return Object.values(availabilityMap).filter((v) => v === false).length;
@@ -880,7 +895,14 @@ export function SearchClient({
               <input
                 type="date"
                 value={startDate}
-                onChange={(e) => setStartDate(e.target.value)}
+                min={todayStr}
+                onChange={(e) => {
+                  const nextStart = e.target.value;
+                  setStartDate(nextStart);
+                  if (nextStart && (!endDate || nextStart > endDate)) {
+                    setEndDate(nextStart);
+                  }
+                }}
                 className="bg-transparent text-xs text-foreground focus:outline-none cursor-pointer"
               />
               <input
@@ -1390,7 +1412,14 @@ export function SearchClient({
                     <input
                       type="date"
                       value={startDate}
-                      onChange={(e) => setStartDate(e.target.value)}
+                      min={todayStr}
+                      onChange={(e) => {
+                        const nextStart = e.target.value;
+                        setStartDate(nextStart);
+                        if (nextStart && (!endDate || nextStart > endDate)) {
+                          setEndDate(nextStart);
+                        }
+                      }}
                       className="w-full text-xs p-1.5 bg-surface border border-border rounded"
                     />
                     <input

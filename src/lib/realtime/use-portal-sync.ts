@@ -3,6 +3,10 @@
 import { useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { getSupabaseBrowserClient } from '@/lib/supabase/client';
+import {
+  createUniqueRealtimeChannel,
+  removeRealtimeChannelSafely,
+} from '@/lib/supabase/realtime-channel';
 import type { RealtimePortalEvent, RealtimeDomain } from '@/lib/realtime/event-bus';
 
 export const PORTAL_REALTIME_EVENT_NAME = 'parkbnb:realtime';
@@ -156,7 +160,7 @@ export function usePortalRealtimeSync({
     let rtChannel: any = null;
     if (supabase) {
       try {
-        const ch = supabase.channel(`portal-sync-${role}-${userId || 'public'}`);
+        const ch = createUniqueRealtimeChannel(supabase, `portal-sync-${role}-${userId || 'public'}`);
         if (role === 'customer' && userId) {
           ch.on(
             'postgres_changes',
@@ -267,9 +271,7 @@ export function usePortalRealtimeSync({
       window.removeEventListener('focus', onFocus);
       document.removeEventListener('visibilitychange', onVisibility);
       clearInterval(deltaInterval);
-      if (supabase && rtChannel) {
-        supabase.removeChannel(rtChannel);
-      }
+      removeRealtimeChannelSafely(supabase, rtChannel);
     };
   }, [userId, role, autoRefreshRouter, router]);
 }

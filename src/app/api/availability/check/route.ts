@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { availabilityRepo } from '@/lib/availability/availability-repository';
+import { DEFAULT_PARKING_TIMEZONE, getLocalPartsInTimezone } from '@/lib/availability/timezone';
 import { VehicleType } from '@/types/database';
 
 export const dynamic = 'force-dynamic';
@@ -20,7 +21,11 @@ export async function GET(request: Request) {
     }
 
     const evaluation = await availabilityRepo.evaluateSpace(spaceId, startTime, endTime, { vehicleType });
-    const busyIntervals = await availabilityRepo.getPublicBusyIntervals(spaceId, startTime.slice(0, 10));
+    const startMs = new Date(startTime).getTime();
+    const localDateStr = !isNaN(startMs)
+      ? getLocalPartsInTimezone(startMs, evaluation.timezone || DEFAULT_PARKING_TIMEZONE).dateStr
+      : startTime.slice(0, 10);
+    const busyIntervals = await availabilityRepo.getPublicBusyIntervals(spaceId, localDateStr);
 
     return NextResponse.json(
       {

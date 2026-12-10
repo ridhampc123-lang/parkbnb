@@ -29,13 +29,14 @@ import {
   Sparkles,
   ExternalLink
 } from 'lucide-react';
-import { ParkingSpace, AvailabilityBlock, ParkingSpacePhoto, Locality } from '@/types/database';
+import { ParkingSpace, AvailabilityBlock, ParkingSpacePhoto, Locality, QuickBookingSettings } from '@/types/database';
 import { CityWithStats, StateWithStats } from '@/lib/location/location-repository';
 import { updateHostSpaceFullAction } from '@/server/actions/host-actions';
 import {
   hostToggleSpaceStatusAction,
   hostDeleteSpaceAction
 } from '@/server/actions/space-actions';
+import { QuickBookSettingsPanel } from '@/components/host/quick-book-settings-panel';
 
 interface HostSpaceDetailClientProps {
   space: ParkingSpace;
@@ -44,6 +45,7 @@ interface HostSpaceDetailClientProps {
   blocks: AvailabilityBlock[];
   availableStates?: StateWithStats[];
   availableCities?: CityWithStats[];
+  initialQuickBookSettings?: QuickBookingSettings;
 }
 
 export function HostSpaceDetailClient({
@@ -53,6 +55,7 @@ export function HostSpaceDetailClient({
   blocks,
   availableStates = [],
   availableCities = [],
+  initialQuickBookSettings,
 }: HostSpaceDetailClientProps) {
   const router = useRouter();
   const [isActive, setIsActive] = useState(space.is_active);
@@ -351,8 +354,9 @@ export function HostSpaceDetailClient({
 
       {/* Grid: Space Specs & Statistics */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Left 2 Cols: Edit Listing Form */}
-        <div className="lg:col-span-2 bg-surface rounded-card p-6 border border-border shadow-xs space-y-6">
+        {/* Left 2 Cols: Edit Listing Form + Quick Book Settings */}
+        <div className="lg:col-span-2 space-y-6">
+        <div className="bg-surface rounded-card p-6 border border-border shadow-xs space-y-6">
           <div className="flex items-center justify-between border-b border-border pb-3">
             <h2 className="text-sm font-bold text-foreground uppercase tracking-wider">
               Listing Configuration
@@ -773,6 +777,16 @@ export function HostSpaceDetailClient({
               </button>
             </div>
           </form>
+        </div>
+
+          {initialQuickBookSettings && (
+            <QuickBookSettingsPanel
+              listingId={space.id}
+              baseHourlyRate={space.hourly_rate}
+              initialTotalCapacity={space.total_capacity || 1}
+              initialSettings={initialQuickBookSettings}
+            />
+          )}
         </div>
 
         {/* Right 1 Col: Metrics & Danger Zone */}

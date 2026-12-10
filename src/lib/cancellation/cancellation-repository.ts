@@ -1381,6 +1381,7 @@ class CancellationRepository {
         bookingId: req.booking.id,
         link: req.requester_role === 'provider' ? '/host/bookings' : `/account/bookings/${req.booking.id}`,
         idempotencyKey: `req_info:${req.id}:${Date.now()}`,
+        skipPush: req.booking.source === 'quick_book' || req.booking.booking_type === 'instant',
       });
     }
 

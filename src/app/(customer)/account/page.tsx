@@ -1,16 +1,23 @@
 import Link from 'next/link';
 import { cookies } from 'next/headers';
 import { getServerSession } from '@/lib/auth/session';
+import { hasVerifiedSession, isStaffRole } from '@/lib/auth/rbac';
 import { repository } from '@/lib/db/supabase-repository';
-import { Car, Calendar, MapPin, ArrowRight, ShieldCheck, Plus, Lock, UserCheck } from 'lucide-react';
+import { Car, Calendar, MapPin, ArrowRight, ShieldCheck, Plus, Lock, UserCheck, Zap } from 'lucide-react';
 import { redirect } from 'next/navigation';
 
 export const dynamic = 'force-dynamic';
 
 export default async function CustomerDashboardPage() {
   const session = await getServerSession();
-  if (!session.isAuthenticated || !session.user) {
+  if (!hasVerifiedSession(session) || !session.user || !session.profile) {
     redirect('/login');
+  }
+  if (isStaffRole(session.role)) {
+    redirect('/admin');
+  }
+  if (session.role === 'provider') {
+    redirect('/host');
   }
 
   const cookieStore = await cookies();
@@ -57,14 +64,54 @@ export default async function CustomerDashboardPage() {
         </div>
       </div>
 
+      {/* Quick Book — Park Now Prominent Action Bar */}
+      <div className="bg-gradient-to-r from-primary via-emerald-900 to-slate-900 text-white rounded-card p-5 border border-primary/40 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="space-y-1">
+          <span className="text-[10px] font-extrabold uppercase tracking-wider text-amber-300 flex items-center gap-1.5">
+            <Zap className="w-3.5 h-3.5" /> Instant Arrival Mode
+          </span>
+          <h2 className="text-base sm:text-lg font-extrabold text-white">Quick Book — Park Now Near You</h2>
+          <p className="text-xs text-emerald-100/90">
+            Find open bays nearby right now, lock for 5 minutes with saved vehicles, and drive straight in.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <Link
+            href={preferredCity ? `/quick-book?city=${encodeURIComponent(preferredCity)}` : '/quick-book'}
+            className="px-4 py-2.5 bg-white text-primary hover:bg-emerald-50 text-xs font-extrabold rounded-control shadow transition-colors flex items-center gap-1.5"
+          >
+            <Zap className="w-3.5 h-3.5 text-amber-600" />
+            <span>Quick Book Now</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </Link>
+          <Link
+            href={preferredCity ? `/search?city=${encodeURIComponent(preferredCity)}` : '/search'}
+            className="px-3.5 py-2.5 bg-white/10 hover:bg-white/20 text-white text-xs font-semibold rounded-control transition-colors"
+          >
+            Schedule Later
+          </Link>
+        </div>
+      </div>
+
       {/* Active / Next Booking Spotlight */}
       {nextBooking ? (
         <div className="bg-gradient-to-r from-primary-soft/80 to-surface rounded-card p-6 border border-primary/20 shadow-sm space-y-4">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold uppercase tracking-wider text-primary flex items-center gap-1.5">
-              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-              Confirmed Reservation
-            </span>
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-bold uppercase tracking-wider text-primary flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+                Confirmed Reservation
+              </span>
+              {nextBooking.source === 'quick_book' || nextBooking.booking_type === 'instant' ? (
+                <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 inline-flex items-center gap-1">
+                  <Zap className="w-3 h-3" /> Quick Book
+                </span>
+              ) : (
+                <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200">
+                  Scheduled
+                </span>
+              )}
+            </div>
             <span className="font-mono text-xs font-bold text-foreground">{nextBooking.booking_reference}</span>
           </div>
 
@@ -140,7 +187,7 @@ export default async function CustomerDashboardPage() {
                 <div key={v.id} className="p-3 bg-surface-muted rounded-control flex items-center justify-between text-xs">
                   <div>
                     <span className="font-mono font-bold text-foreground">{v.registration_number}</span>
-                    <span className="text-muted-foreground ml-2 capitalize">({v.vehicle_type.replace(/_/g, ' ')})</span>
+                    <span className="text-muted-foreground ml-2 capitalize">({(v.vehicle_type || 'car').replace(/_/g, ' ')})</span>
                   </div>
                   {v.is_default && (
                     <span className="text-[10px] font-semibold bg-emerald-50 text-emerald-700 px-2 py-0.5 rounded-full">
@@ -180,19 +227,19 @@ export default async function CustomerDashboardPage() {
                   <div>
                     <div className="font-semibold text-foreground">{b.space?.title || 'Parking Space'}</div>
                     <div className="text-muted-foreground">
-                      {new Date(b.created_at).toLocaleDateString()} • ₹{b.total_amount.toFixed(2)}
+                      {new Date(b.created_at).toLocaleDateString()} • ₹{Number(b.total_amount ?? 0).toFixed(2)}
                     </div>
                   </div>
                   <span
                     className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full ${
                       b.status === 'confirmed'
                         ? 'bg-emerald-50 text-emerald-700'
-                        : b.status.includes('cancelled')
+                        : (b.status || '').includes('cancelled')
                           ? 'bg-red-50 text-red-700'
                           : 'bg-slate-100 text-slate-700'
                     }`}
                   >
-                    {b.status.replace(/_/g, ' ')}
+                    {(b.status || 'pending').replace(/_/g, ' ')}
                   </span>
                 </Link>
               ))}

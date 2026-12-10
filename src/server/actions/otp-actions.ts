@@ -6,6 +6,7 @@ import { getLocalStore } from '@/lib/store/marketplace-store';
 import { repository } from '@/lib/db/supabase-repository';
 import { getSupabaseServerClient } from '@/lib/supabase/server';
 import { getSupabaseServiceRoleClient } from '@/lib/supabase/service-role';
+import { getSupabaseConfigStatus } from '@/lib/supabase/config';
 import { getServerSession } from '@/lib/auth/session';
 import { signSessionToken, hashOtp, verifyOtpHash } from '@/lib/auth/session-token';
 import { generateCustomerPublicId } from '@/lib/privacy/customer-privacy';
@@ -54,6 +55,7 @@ export async function checkMobileIdentityAction(phone: string) {
  * Sends a 6-digit cryptographic verification code to the mobile number
  */
 export async function sendOtpAction(phone: string) {
+  try {
   if (!phone || !isValidIndianPhone(phone)) {
     return { error: 'Please enter a valid 10-digit Indian mobile number.' };
   }
@@ -112,6 +114,10 @@ export async function sendOtpAction(phone: string) {
     // Exposed in non-production for smooth local testing
     devCode: isDev ? rawOtp : undefined,
   };
+  } catch (err: any) {
+    console.error('[OTP Auth] sendOtpAction error:', err);
+    return { error: err?.message || 'Unable to send OTP right now. Please try again.' };
+  }
 }
 
 /**
@@ -125,6 +131,7 @@ export async function verifyOtpAction(params: {
     email?: string;
   };
 }) {
+  try {
   const { phone, otp, customerDetails } = params;
 
   if (!phone || !isValidIndianPhone(phone)) {
@@ -236,6 +243,9 @@ export async function verifyOtpAction(params: {
     }
 
     if (!userId) {
+      if (getSupabaseConfigStatus().isConfigured && process.env.NODE_ENV !== 'test') {
+        return { error: 'Unable to link your mobile verification account right now. Please try again.' };
+      }
       userId = crypto.randomUUID();
     }
 
@@ -319,6 +329,10 @@ export async function verifyOtpAction(params: {
     isNewCustomer,
     profile: finalProfile,
   };
+  } catch (err: any) {
+    console.error('[OTP Auth] verifyOtpAction unexpected error:', err);
+    return { error: err?.message || 'Verification failed unexpectedly. Please try again.' };
+  }
 }
 
 /**
@@ -335,8 +349,7 @@ export async function getCustomerMemoryAction() {
     };
   }
 
-  const store = getLocalStore();
-  const vehicles = store.getVehiclesByCustomer(session.user.id);
+  const vehicles = await repository.getVehiclesByCustomer(session.user.id);
   const preferredVehicle = vehicles.find(v => v.is_default) || vehicles[0] || null;
 
   return {

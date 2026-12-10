@@ -4,6 +4,8 @@ import { overstayRepo } from '@/lib/overstay/overstay-repository';
 import { getSupabaseConfigStatus } from '@/lib/supabase/config';
 import { getSupabaseServiceRoleClient } from '@/lib/supabase/service-role';
 import { cancellationRepo } from '@/lib/cancellation/cancellation-repository';
+import { quickBookService } from '@/lib/quick-book/quick-book-service';
+import { notificationService } from '@/lib/notifications/notification-service';
 
 const processedWebhookIds = new Set<string>();
 
@@ -106,6 +108,9 @@ export async function processRazorpayWebhookEvent(payload: any): Promise<{
         }
 
         if (booking.status !== 'confirmed') {
+          const isQuickBook = booking.source === 'quick_book' || booking.booking_type === 'instant';
+          const capturedInr = Number(payment.amount ? Number(payment.amount) / 100 : booking.total_amount);
+
           const policyAcceptance = await cancellationRepo.getPolicyAcceptanceForBooking(
             bookingId,
             booking.customer_id
@@ -122,6 +127,17 @@ export async function processRazorpayWebhookEvent(payload: any): Promise<{
             return { status: 'policy_acceptance_missing' };
           }
 
+          const holdCheck = await quickBookService.validateActiveHoldForBooking(booking);
+          if (!holdCheck.valid) {
+            await quickBookService.handleLatePaymentAfterHoldExpiry({
+              booking,
+              paymentId: payment.id,
+              amountInr: capturedInr,
+              reason: holdCheck.reason || 'Hold expired before Razorpay webhook capture',
+            });
+            return { status: 'hold_expired_refund_queued' };
+          }
+
           const recheck = await availabilityRepo.evaluateSpace(
             booking.space_id,
             booking.start_time,
@@ -129,14 +145,16 @@ export async function processRazorpayWebhookEvent(payload: any): Promise<{
             {
               excludingCustomerId: booking.customer_id,
               enforceLeadTime: false,
+              isQuickBook,
             }
           );
           if (!recheck.available) {
-            await repository.updateBookingStatus(
-              bookingId,
-              'payment_failed',
-              'Slot unavailable at webhook confirmation'
-            );
+            await quickBookService.handleLatePaymentAfterHoldExpiry({
+              booking,
+              paymentId: payment.id,
+              amountInr: capturedInr,
+              reason: `Slot unavailable at webhook confirmation (${recheck.reasonCode || 'CONFLICT'})`,
+            });
             await repository.releaseHold(booking.space_id, booking.customer_id);
             await repository.recordAuditLog({
               operator_email: 'webhook-razorpay',
@@ -144,7 +162,7 @@ export async function processRazorpayWebhookEvent(payload: any): Promise<{
               category: 'booking',
               target_id: bookingId,
               target_name: booking.booking_reference,
-              details: `Payment ${payment.id} rejected from confirmation due to unavailability (${recheck.reasonCode}).`,
+              details: `Payment ${payment.id} rejected from confirmation due to unavailability (${recheck.reasonCode}). Refund/reconciliation queued.`,
             });
             return { status: 'conflict_blocked' };
           }
@@ -218,7 +236,43 @@ export async function processRazorpayWebhookEvent(payload: any): Promise<{
             reference_id: booking.id,
           });
 
+          if (booking.hold_id) {
+            await quickBookService.markHoldConverted(booking.hold_id, bookingId, payment.id);
+          }
           await repository.releaseHold(booking.space_id, booking.customer_id);
+
+          const confirmedBooking = (await repository.getBookingById(bookingId)) || {
+            ...booking,
+            status: 'confirmed' as const,
+            checkout_status: 'CONFIRMED' as const,
+          };
+          const policy = await overstayRepo.getOwnerOverstayPolicy(confirmedBooking.provider_id);
+          await notificationService.scheduleCheckoutJobsForBooking(
+            confirmedBooking,
+            policy.overstay_grace_minutes
+          );
+          await notificationService.sendNotification({
+            userId: confirmedBooking.customer_id,
+            recipientRole: 'customer',
+            eventType: 'BOOKING_CONFIRMED',
+            title: isQuickBook ? 'Quick Book Confirmed & Gate Pass Ready' : 'Booking Confirmed & Gate Pass Ready',
+            message: `Your parking reservation ${confirmedBooking.booking_reference} is confirmed via verified payment.`,
+            bookingId: confirmedBooking.id,
+            link: `/account/bookings/${confirmedBooking.id}`,
+            idempotencyKey: `cust_booking_confirmed:${confirmedBooking.id}`,
+            skipPush: isQuickBook,
+          });
+          await notificationService.sendNotification({
+            userId: confirmedBooking.provider_id,
+            recipientRole: 'provider',
+            eventType: 'NEW_BOOKING',
+            title: `${isQuickBook ? 'New Quick Book' : 'New Confirmed Booking'} (${confirmedBooking.booking_reference})`,
+            message: `A new verified ${isQuickBook ? 'instant Park Now ' : ''}booking (${confirmedBooking.booking_customer_reference || confirmedBooking.booking_reference}) has been confirmed.`,
+            bookingId: confirmedBooking.id,
+            link: '/host/bookings',
+            idempotencyKey: `owner_new_booking:${confirmedBooking.id}`,
+            skipPush: isQuickBook,
+          });
 
           await repository.recordAuditLog({
             operator_email: 'webhook-razorpay',

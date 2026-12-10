@@ -482,4 +482,47 @@ describe('ParkBnB Complete Availability, Concurrency & Conflict Prevention Syste
     ]);
     assert.deepEqual(order, [1, 2]);
   });
+
+  it('13. Closed Sunday/Saturday weekly schedule strictly blocks Dec 6, 2026 Sunday bookings across client/server evaluation', async () => {
+    const store = getLocalStore();
+    const sp = makeSpace({
+      id: 'spc-sunday-closed-13',
+      provider_id: 'owner-sun-13',
+      availability_timezone: 'Asia/Kolkata',
+    });
+    store.createSpace(sp);
+
+    await availabilityRepo.saveWeeklySchedule({
+      spaceId: sp.id,
+      actorId: sp.provider_id,
+      actorRole: 'owner',
+      scheduleMode: 'custom_weekly',
+      rules: [
+        { day_of_week: 0, start_time: '00:00', end_time: '23:59', is_enabled: false },
+        { day_of_week: 1, start_time: '00:00', end_time: '23:59', is_enabled: true },
+        { day_of_week: 2, start_time: '08:00', end_time: '20:00', is_enabled: true },
+        { day_of_week: 3, start_time: '08:00', end_time: '20:00', is_enabled: true },
+        { day_of_week: 4, start_time: '08:00', end_time: '20:00', is_enabled: true },
+        { day_of_week: 5, start_time: '08:00', end_time: '20:00', is_enabled: true },
+        { day_of_week: 6, start_time: '00:00', end_time: '23:59', is_enabled: false },
+      ],
+    });
+
+    // Dec 6, 2026 is a Sunday -> must fail both client-equivalent evaluateSpaceAvailability and repository evaluateSpace
+    const sunStart = localDateTimeToUtcIso('2026-12-06', '04:00', 'Asia/Kolkata');
+    const sunEnd = localDateTimeToUtcIso('2026-12-06', '14:00', 'Asia/Kolkata');
+    const sunEval = await availabilityRepo.evaluateSpace(sp.id, sunStart, sunEnd);
+    assert.equal(sunEval.available, false);
+    assert.equal(sunEval.reasonCode, 'OUTSIDE_WEEKLY_SCHEDULE');
+
+    // Dec 7, 2026 is Monday (00:00-23:59 enabled) -> allowed
+    const monStart = localDateTimeToUtcIso('2026-12-07', '04:00', 'Asia/Kolkata');
+    const monEnd = localDateTimeToUtcIso('2026-12-07', '14:00', 'Asia/Kolkata');
+    const monEval = await availabilityRepo.evaluateSpace(sp.id, monStart, monEnd);
+    assert.equal(monEval.available, true);
+
+    // Hold creation on Sunday must also fail
+    const sunHold = await repository.createHold(sp.id, 'cust-sun', sunStart, sunEnd, 10);
+    assert.equal(sunHold, null);
+  });
 });

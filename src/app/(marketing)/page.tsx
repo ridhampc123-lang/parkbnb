@@ -3,6 +3,7 @@ import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { ArrowRight, CheckCircle2, Building, PlayCircle } from 'lucide-react';
 import { getPortalHomePath, getServerSession } from '@/lib/auth/session';
+import { hasVerifiedSession } from '@/lib/auth/rbac';
 import { locationRepo } from '@/lib/location/location-repository';
 import { HomeDiscoveryClient } from './home-discovery-client';
 import { FaqAccordion } from '@/components/ui/faq-accordion';
@@ -13,7 +14,7 @@ export const fetchCache = 'force-no-store';
 
 export default async function HomePage() {
   const session = await getServerSession();
-  if (session.isAuthenticated && (session.role === 'provider' || session.role === 'customer')) {
+  if (hasVerifiedSession(session) && (session.role === 'provider' || session.role === 'customer')) {
     redirect(getPortalHomePath(session.role));
   }
 

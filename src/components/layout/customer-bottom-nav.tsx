@@ -3,17 +3,20 @@
 import { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Home, Search, Calendar, Bell, User } from 'lucide-react';
+import { Home, Search, Calendar, Bell, User, Zap, LogIn, UserPlus, ShieldCheck } from 'lucide-react';
 import { subscribePortalRealtimeEvents } from '@/lib/realtime/use-portal-sync';
+import { isStaffRole } from '@/lib/auth/rbac';
 
 interface CustomerBottomNavProps {
   unreadAlertsCount?: number;
   isAuthenticated?: boolean;
+  userRole?: string;
 }
 
 export function CustomerBottomNav({
   unreadAlertsCount = 0,
   isAuthenticated = false,
+  userRole,
 }: CustomerBottomNavProps) {
   const pathname = usePathname();
   const [unreadCount, setUnreadCount] = useState(unreadAlertsCount);
@@ -48,50 +51,120 @@ export function CustomerBottomNav({
     }, ['notification', 'booking']);
   }, [isAuthenticated, syncUnreadCount]);
 
-  const tabs = [
-    {
-      label: isAuthenticated ? 'Overview' : 'Home',
-      href: isAuthenticated ? '/account' : '/',
-      icon: Home,
-      isActive: isAuthenticated ? pathname === '/account' : pathname === '/' || pathname === '/how-it-works',
-    },
-    {
-      label: 'Search',
-      href: '/search',
-      icon: Search,
-      isActive: pathname.startsWith('/search') || pathname.startsWith('/parking'),
-    },
-    {
-      label: 'Passes',
-      href: '/account/bookings',
-      icon: Calendar,
-      isActive: pathname.startsWith('/account/bookings'),
-    },
-    {
-      label: 'Alerts',
-      href: '/account/notifications',
-      icon: Bell,
-      isActive: pathname === '/account/notifications',
-      badge: unreadCount > 0 ? unreadCount : undefined,
-    },
-    {
-      label: 'Profile',
-      href: '/account/profile',
-      icon: User,
-      isActive:
-        pathname.startsWith('/account/profile') ||
-        pathname.startsWith('/account/vehicles') ||
-        pathname.startsWith('/account/payments') ||
-        pathname.startsWith('/account/support'),
-    },
-  ];
+  const isStaff = isAuthenticated && isStaffRole(userRole);
+
+  const tabs: Array<{
+    label: string;
+    href: string;
+    icon: typeof Home;
+    isActive: boolean;
+    badge?: number;
+  }> = !isAuthenticated
+    ? [
+        {
+          label: 'Home',
+          href: '/',
+          icon: Home,
+          isActive: pathname === '/' || pathname === '/how-it-works',
+        },
+        {
+          label: 'Park Now',
+          href: '/quick-book',
+          icon: Zap,
+          isActive: pathname.startsWith('/quick-book'),
+        },
+        {
+          label: 'Search',
+          href: '/search',
+          icon: Search,
+          isActive: pathname.startsWith('/search') || pathname.startsWith('/parking'),
+        },
+        {
+          label: 'Sign In',
+          href: '/login',
+          icon: LogIn,
+          isActive: pathname.startsWith('/login'),
+        },
+        {
+          label: 'Register',
+          href: '/register',
+          icon: UserPlus,
+          isActive: pathname.startsWith('/register'),
+        },
+      ]
+    : isStaff
+      ? [
+          {
+            label: 'Home',
+            href: '/',
+            icon: Home,
+            isActive: pathname === '/',
+          },
+          {
+            label: 'Park Now',
+            href: '/quick-book',
+            icon: Zap,
+            isActive: pathname.startsWith('/quick-book'),
+          },
+          {
+            label: 'Search',
+            href: '/search',
+            icon: Search,
+            isActive: pathname.startsWith('/search') || pathname.startsWith('/parking'),
+          },
+          {
+            label: 'Admin',
+            href: '/admin',
+            icon: ShieldCheck,
+            isActive: pathname.startsWith('/admin'),
+          },
+        ]
+      : [
+          {
+            label: 'Overview',
+            href: '/account',
+            icon: Home,
+            isActive: pathname === '/account',
+          },
+          {
+            label: 'Park Now',
+            href: '/quick-book',
+            icon: Zap,
+            isActive: pathname.startsWith('/quick-book'),
+          },
+          {
+            label: 'Passes',
+            href: '/account/bookings',
+            icon: Calendar,
+            isActive: pathname.startsWith('/account/bookings'),
+          },
+          {
+            label: 'Alerts',
+            href: '/account/notifications',
+            icon: Bell,
+            isActive: pathname === '/account/notifications',
+            badge: unreadCount > 0 ? unreadCount : undefined,
+          },
+          {
+            label: 'Profile',
+            href: '/account/profile',
+            icon: User,
+            isActive:
+              pathname.startsWith('/account/profile') ||
+              pathname.startsWith('/account/vehicles') ||
+              pathname.startsWith('/account/payments') ||
+              pathname.startsWith('/account/support'),
+          },
+        ];
+
+  const gridColsClass = tabs.length === 4 ? 'grid-cols-4' : 'grid-cols-5';
 
   return (
     <nav
       aria-label="Mobile Bottom Navigation"
       className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-sm border-t border-border shadow-[0_-4px_14px_rgba(0,0,0,0.05)] pb-[max(0.35rem,env(safe-area-inset-bottom))] mobile-gpu-bar"
     >
-      <div className="grid grid-cols-5 h-14 max-w-lg mx-auto px-1 items-center">
+      <div className={`grid ${gridColsClass} h-14 max-w-lg mx-auto px-1 items-center`}>
         {tabs.map((tab) => {
           const Icon = tab.icon;
           const active = tab.isActive || pendingHref === tab.href;

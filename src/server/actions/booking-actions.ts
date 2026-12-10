@@ -16,6 +16,8 @@ import {
   getRazorpayServerCredentials,
   verifyRazorpayPaymentSignature,
 } from '@/lib/cancellation/razorpay-gateway';
+import { quickBookService } from '@/lib/quick-book/quick-book-service';
+import { DEFAULT_PARKING_TIMEZONE, getLocalPartsInTimezone } from '@/lib/availability/timezone';
 
 export async function initiateBookingHoldAction(params: {
   spaceId: string;
@@ -318,17 +320,44 @@ export async function confirmBookingPaymentAction(params: {
     return { success: true, booking };
   }
 
+  const isQuickBook = booking.source === 'quick_book' || booking.booking_type === 'instant';
+
+  // Authoritative hold validation (especially critical for 5-minute Quick Book holds)
+  const holdCheck = await quickBookService.validateActiveHoldForBooking(booking);
+  if (!holdCheck.valid) {
+    await quickBookService.handleLatePaymentAfterHoldExpiry({
+      booking,
+      paymentId: params.paymentId,
+      amountInr: booking.total_amount,
+      reason: holdCheck.reason || 'Hold expired before payment confirmation',
+    });
+    return {
+      error:
+        holdCheck.reason ||
+        'Your reservation hold expired before payment confirmation. No booking was created and payment reconciliation has been logged.',
+      code: 'HOLD_EXPIRED',
+      refundQueued: true,
+    };
+  }
+
   // Re-validate availability right before confirmation (prevents confirming after listing closure, blocks, or expired hold race)
   const recheck = await availabilityRepo.evaluateSpace(booking.space_id, booking.start_time, booking.end_time, {
     excludingCustomerId: booking.customer_id,
     enforceLeadTime: false,
+    isQuickBook,
   });
   if (!recheck.available) {
-    await repository.updateBookingStatus(booking.id, 'payment_failed', 'Slot became unavailable before confirmation');
+    await quickBookService.handleLatePaymentAfterHoldExpiry({
+      booking,
+      paymentId: params.paymentId,
+      amountInr: booking.total_amount,
+      reason: recheck.customerMessage || 'Space became unavailable before payment confirmation',
+    });
     await repository.releaseHold(booking.space_id, booking.customer_id);
     return {
       error: recheck.customerMessage || 'This parking space is no longer available for confirmation. No reservation was finalized.',
       reasonCode: recheck.reasonCode,
+      refundQueued: true,
     };
   }
 
@@ -403,7 +432,10 @@ export async function confirmBookingPaymentAction(params: {
     reference_id: booking.id,
   });
 
-  // Release temporary hold
+  // Convert or release temporary hold
+  if (booking.hold_id) {
+    await quickBookService.markHoldConverted(booking.hold_id, booking.id, params.paymentId);
+  }
   await repository.releaseHold(booking.space_id, booking.customer_id);
 
   await repository.recordAuditLog({
@@ -428,7 +460,7 @@ export async function confirmBookingPaymentAction(params: {
     checkout_status: 'CONFIRMED' as const,
   };
 
-  // Notify customer & owner (In-App Realtime + Firebase FCM Push) and schedule checkout lifecycle jobs
+  // Notify customer & owner (Supabase-only In-App + Realtime for Quick Book; In-App + FCM Push for Scheduled)
   const policy = await overstayRepo.getOwnerOverstayPolicy(confirmedBooking.provider_id);
   await notificationService.scheduleCheckoutJobsForBooking(
     confirmedBooking,
@@ -439,22 +471,24 @@ export async function confirmBookingPaymentAction(params: {
     userId: confirmedBooking.customer_id,
     recipientRole: 'customer',
     eventType: 'BOOKING_CONFIRMED',
-    title: 'Booking Confirmed & Gate Pass Ready',
+    title: isQuickBook ? 'Quick Book Confirmed & Gate Pass Ready' : 'Booking Confirmed & Gate Pass Ready',
     message: `Your parking reservation ${confirmedBooking.booking_reference} is confirmed. Open your digital pass for bay access instructions.`,
     bookingId: confirmedBooking.id,
     link: `/account/bookings/${confirmedBooking.id}`,
     idempotencyKey: `cust_booking_confirmed:${confirmedBooking.id}`,
+    skipPush: isQuickBook,
   });
 
   await notificationService.sendNotification({
     userId: confirmedBooking.provider_id,
     recipientRole: 'provider',
     eventType: 'NEW_BOOKING',
-    title: `New Confirmed Booking (${confirmedBooking.booking_reference})`,
-    message: `A new verified booking (${confirmedBooking.booking_customer_reference || confirmedBooking.booking_reference}) has been confirmed for your parking slot.`,
+    title: `${isQuickBook ? 'New Quick Book' : 'New Confirmed Booking'} (${confirmedBooking.booking_reference})`,
+    message: `A new verified ${isQuickBook ? 'instant Park Now ' : ''}booking (${confirmedBooking.booking_customer_reference || confirmedBooking.booking_reference}) has been confirmed for your parking slot.`,
     bookingId: confirmedBooking.id,
     link: '/host/bookings',
     idempotencyKey: `owner_new_booking:${confirmedBooking.id}`,
+    skipPush: isQuickBook,
   });
 
   return { success: true, booking: confirmedBooking };
@@ -686,7 +720,8 @@ export async function checkSpaceAvailabilityAction(params: {
     excludingCustomerId: customerId,
     vehicleType,
   });
-  const intervals = await availabilityRepo.getPublicBusyIntervals(spaceId, startTime.slice(0, 10));
+  const localDateStr = getLocalPartsInTimezone(startMs, evaluation.timezone || DEFAULT_PARKING_TIMEZONE).dateStr;
+  const intervals = await availabilityRepo.getPublicBusyIntervals(spaceId, localDateStr);
 
   return {
     available: evaluation.available,

@@ -1,6 +1,6 @@
 import { getServerSession } from '@/lib/auth/session';
 import { redirect } from 'next/navigation';
-import { isStaffRole } from '@/lib/auth/rbac';
+import { hasVerifiedSession, isStaffRole } from '@/lib/auth/rbac';
 import { repository } from '@/lib/db/supabase-repository';
 import { getLocalStore } from '@/lib/store/marketplace-store';
 import { getSupabaseConfigStatus } from '@/lib/supabase/config';
@@ -17,7 +17,7 @@ export default async function AdminLayout({
   const session = await getServerSession();
 
   // Strict Server-Side Security Guard: Redirect directly to Dedicated Admin Login
-  if (!session.isAuthenticated || !isStaffRole(session.role)) {
+  if (!hasVerifiedSession(session) || !isStaffRole(session.role)) {
     redirect('/admin/login');
   }
 
@@ -27,8 +27,8 @@ export default async function AdminLayout({
   const dbStatus = getSupabaseConfigStatus();
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col md:flex-row antialiased selection:bg-purple-600 selection:text-white">
-      {/* Responsive Admin Sidebar (Desktop sidebar + Mobile drawer) */}
+    <div className="min-h-screen md:h-screen md:overflow-hidden bg-slate-950 text-slate-100 flex flex-col md:flex-row antialiased selection:bg-purple-600 selection:text-white">
+      {/* Responsive Admin Sidebar (Desktop sticky viewport sidebar + Mobile drawer) */}
       <AdminSidebar
         operator={{
           id: session.user?.id || '',
@@ -44,8 +44,8 @@ export default async function AdminLayout({
         maintenanceMode={settings.emergencyMaintenanceMode}
       />
 
-      {/* Main Content Area */}
-      <div className="flex-1 flex flex-col min-w-0">
+      {/* Main Content Area (scrolls independently from sidebar on desktop) */}
+      <div className="flex-1 flex flex-col min-w-0 md:h-full md:overflow-hidden">
         {/* Top System Health Bar */}
         <header className="h-14 border-b border-slate-800 bg-slate-900/60 backdrop-blur px-4 sm:px-6 flex items-center justify-between text-xs shrink-0 sticky top-0 md:static z-20">
           <div className="flex items-center gap-3">
@@ -79,8 +79,8 @@ export default async function AdminLayout({
           </div>
         </header>
 
-        {/* Page Children with responsive padding */}
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 overflow-y-auto">
+        {/* Page Children with independent vertical scrolling on desktop */}
+        <main className="flex-1 p-4 sm:p-6 lg:p-8 md:overflow-y-auto overscroll-contain">
           {children}
         </main>
       </div>

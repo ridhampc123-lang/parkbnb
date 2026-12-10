@@ -152,13 +152,14 @@ export function calculateOverstayFee(params: {
  */
 export function doesBookingProtectPostEndOccupancy(
   booking: Booking,
-  policy: OwnerOverstayPolicy = DEFAULT_OVERSTAY_POLICY,
-  nowMs: number = Date.now()
+  _policy: OwnerOverstayPolicy = DEFAULT_OVERSTAY_POLICY,
+  _nowMs: number = Date.now()
 ): { protected: boolean; reasonCode?: 'OVERSTAY_OCCUPIED' | 'UNCONFIRMED_DEPARTURE'; message?: string } {
   if (
     booking.status === 'cancelled_by_customer' ||
     booking.status === 'cancelled_by_provider' ||
     booking.status === 'cancelled_by_admin' ||
+    booking.status === 'completed' ||
     booking.status === 'expired' ||
     booking.status === 'payment_failed' ||
     booking.status === 'hold_pending'
@@ -174,7 +175,7 @@ export function doesBookingProtectPostEndOccupancy(
     return { protected: false };
   }
 
-  // Confirmed overstay ALWAYS protects all future availability until owner confirms vehicle left
+  // Confirmed physical overstay flagged explicitly by owner protects availability until resolved
   if (
     booking.occupancy_status === 'overstay_confirmed' ||
     booking.checkout_status === 'OVERSTAY_CONFIRMED'
@@ -186,44 +187,7 @@ export function doesBookingProtectPostEndOccupancy(
     };
   }
 
-  // Unconfirmed overdue state ALWAYS protects availability
-  if (
-    booking.occupancy_status === 'departure_unconfirmed' ||
-    booking.checkout_status === 'OVERDUE_UNCONFIRMED'
-  ) {
-    return {
-      protected: true,
-      reasonCode: 'UNCONFIRMED_DEPARTURE',
-      message: 'This parking space is awaiting departure confirmation for the current vehicle.',
-    };
-  }
-
-  // Customer declared "I've Left" but owner has not yet confirmed physical vacancy
-  if (
-    booking.occupancy_status === 'departure_declared' ||
-    booking.checkout_status === 'DEPARTURE_DECLARED'
-  ) {
-    if (policy.allow_new_booking_on_unconfirmed_departure && policy.overstay_policy_acknowledged_at) {
-      return { protected: false };
-    }
-    return {
-      protected: true,
-      reasonCode: 'UNCONFIRMED_DEPARTURE',
-      message: 'This parking space is awaiting owner departure verification before accepting new bookings.',
-    };
-  }
-
-  // Active vehicle currently parked whose scheduled end_time has arrived or passed without departure confirmation
-  const endMs = new Date(booking.end_time).getTime();
-  if (booking.status === 'active' && !isNaN(endMs) && nowMs >= endMs) {
-    return {
-      protected: true,
-      reasonCode: 'UNCONFIRMED_DEPARTURE',
-      message: 'Current parking session has not confirmed vehicle departure yet.',
-    };
-  }
-
-  // Disputed active booking protects occupancy
+  // Disputed active booking protects occupancy during review
   if (booking.status === 'disputed' || booking.checkout_status === 'DISPUTED') {
     return {
       protected: true,
@@ -232,5 +196,7 @@ export function doesBookingProtectPostEndOccupancy(
     };
   }
 
+  // Otherwise, once scheduled end_time passes without manual response/checkout,
+  // auto-checkout releases the space for subsequent bookings without locking future dates.
   return { protected: false };
 }

@@ -17,6 +17,11 @@ import {
 } from 'lucide-react';
 import { logoutAction } from '@/server/actions/auth-actions';
 import { useLocationContext } from '@/components/location/location-provider';
+import {
+  getProfileDisplayName,
+  getProfilePagePath,
+  isStaffRole,
+} from '@/lib/auth/rbac';
 
 interface NavbarClientProps {
   session: {
@@ -37,6 +42,15 @@ export function NavbarClient({ session }: NavbarClientProps) {
   const cityLabel = selectedCity
     ? `${selectedCity.name}, ${selectedCity.stateName}`
     : 'Select City';
+
+  const isVerifiedAuth = Boolean(session.isAuthenticated && session.profile);
+  const isStaff = isVerifiedAuth && isStaffRole(session.role);
+  const profileHref = getProfilePagePath(session.role);
+  const profileLabel = getProfileDisplayName(
+    session.profile?.full_name,
+    session.profile?.email,
+    session.role
+  );
 
   const navLinkClass = (href: string, emphasize = false) => {
     const active = pathname === href || (href !== '/' && pathname?.startsWith(href));
@@ -96,10 +110,10 @@ export function NavbarClient({ session }: NavbarClientProps) {
 
           {/* Right Action Menu (Desktop) */}
           <div className="hidden md:flex items-center space-x-3">
-            {session.isAuthenticated ? (
+            {isVerifiedAuth ? (
               <div className="flex items-center gap-3">
                 {/* Admin Console Shortcut */}
-                {session.role === 'admin' && (
+                {isStaff && (
                   <Link
                     href="/admin"
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-control bg-purple-50 text-purple-700 hover:bg-purple-100 border border-purple-200 transition-colors"
@@ -120,13 +134,13 @@ export function NavbarClient({ session }: NavbarClientProps) {
                   </Link>
                 )}
 
-                {/* Account / User Portal Shortcut */}
+                {/* Role-Safe Profile / Portal Shortcut */}
                 <Link
-                  href="/account"
+                  href={profileHref}
                   className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-control border border-border hover:bg-surface-muted text-foreground transition-colors"
                 >
                   <User className="w-3.5 h-3.5 text-muted-foreground" />
-                  <span>{session.profile?.full_name?.split(' ')[0] || 'My Account'}</span>
+                  <span>{profileLabel}</span>
                 </Link>
 
                 <form action={logoutAction} className="inline-flex items-center">
@@ -206,9 +220,9 @@ export function NavbarClient({ session }: NavbarClientProps) {
           </div>
 
           <div className="pt-2 border-t border-border space-y-2">
-            {session.isAuthenticated ? (
+            {isVerifiedAuth ? (
               <>
-                {session.role === 'admin' && (
+                {isStaff && (
                   <Link
                     href="/admin"
                     onClick={() => setMobileMenuOpen(false)}
@@ -229,12 +243,18 @@ export function NavbarClient({ session }: NavbarClientProps) {
                   </Link>
                 )}
                 <Link
-                  href="/account"
+                  href={profileHref}
                   onClick={() => setMobileMenuOpen(false)}
                   className="flex items-center gap-2 px-3 py-2 text-xs font-semibold text-foreground hover:bg-surface-muted rounded-control"
                 >
                   <User className="w-4 h-4 text-muted-foreground" />
-                  <span>My Account ({session.profile?.full_name})</span>
+                  <span>
+                    {isStaff
+                      ? `Admin Profile (${profileLabel})`
+                      : session.role === 'provider'
+                        ? `Host Settings (${profileLabel})`
+                        : `My Profile (${profileLabel})`}
+                  </span>
                 </Link>
                 <form action={logoutAction}>
                   <button

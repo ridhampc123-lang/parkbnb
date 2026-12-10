@@ -184,6 +184,8 @@ export interface ParkingSpace {
   availability_updated_by?: string | null;
   admin_availability_override?: 'force_closed' | null;
   min_lead_time_minutes?: number;
+  total_capacity?: number;
+  quick_book_settings?: QuickBookingSettings | null;
   created_at: string;
   updated_at: string;
   property?: Property;
@@ -215,10 +217,62 @@ export interface BookingHold {
   id: string;
   space_id: string;
   customer_id: string;
+  vehicle_id?: string | null;
   start_time: string;
   end_time: string;
   expires_at: string;
   is_active: boolean;
+  status?: HoldStatus;
+  booking_type?: BookingType;
+  source?: BookingSource;
+  idempotency_key?: string | null;
+  booking_id?: string | null;
+  payment_reference?: string | null;
+  quoted_pricing_json?: Record<string, unknown> | null;
+  created_at: string;
+  updated_at?: string;
+}
+
+export interface QuickBookingSettings {
+  id: string;
+  listing_id: string;
+  is_enabled: boolean;
+  admin_disabled?: boolean;
+  minimum_duration_minutes: number;
+  maximum_duration_minutes: number;
+  duration_increment_minutes: number;
+  minimum_notice_minutes: number;
+  buffer_minutes: number;
+  max_advance_days?: number;
+  operating_hours_start?: string | null;
+  operating_hours_end?: string | null;
+  available_days?: number[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface BookingPriceQuote {
+  id: string;
+  customer_id: string;
+  listing_id: string;
+  start_at: string;
+  end_at: string;
+  duration_minutes: number;
+  pricing_breakdown: {
+    durationMinutes: number;
+    totalHours: number;
+    baseAmount: number;
+    platformFee: number;
+    taxAmount: number;
+    totalAmount: number;
+    providerPayoutAmount: number;
+    commissionRateUsed: number;
+    gstRateUsed: number;
+    currency: string;
+  };
+  total_amount: number;
+  currency: string;
+  expires_at: string;
   created_at: string;
 }
 
@@ -278,6 +332,13 @@ export interface Booking {
   accepted_policy_id?: string | null;
   accepted_policy_version?: string | null;
   policy_accepted_at?: string | null;
+  booking_type?: BookingType;
+  source?: BookingSource;
+  hold_id?: string | null;
+  quote_id?: string | null;
+  duration_minutes?: number | null;
+  assigned_slot_number?: number;
+  pricing_snapshot_json?: Record<string, unknown> | null;
   created_at: string;
   updated_at: string;
   space?: ParkingSpace;
@@ -557,6 +618,12 @@ export interface PlatformSettings {
   supportEmail: string;
   activeZones: string[];
   listingTitleOptions?: string[];
+  quickBookEnabled?: boolean;
+  quickBookHoldMinutes?: number;
+  quickBookMinDurationMinutes?: number;
+  quickBookMaxDurationMinutes?: number;
+  quickBookAllowedDurations?: number[];
+  quickBookRadiusStepsKm?: number[];
 }
 
 export interface DashboardMetrics {
@@ -690,6 +757,12 @@ export interface HowItWorksGuide {
   created_at: string;
   updated_at: string;
 }
+
+export type HoldStatus = 'active' | 'converted' | 'expired' | 'released' | 'cancelled';
+
+export type BookingType = 'instant' | 'scheduled';
+
+export type BookingSource = 'quick_book' | 'scheduled';
 
 export type NotificationPlatform = 'web' | 'android' | 'ios';
 export type NotificationJobStatus = 'pending' | 'processing' | 'completed' | 'failed' | 'cancelled';

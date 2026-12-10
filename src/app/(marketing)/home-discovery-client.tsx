@@ -19,6 +19,7 @@ import {
   ShieldCheck,
   Clock3,
   Lock,
+  Zap,
 } from 'lucide-react';
 import { ParkingSpace, Locality } from '@/types/database';
 import { useLocationContext } from '@/components/location/location-provider';
@@ -234,8 +235,38 @@ export function HomeDiscoveryClient({ initialSpaces, initialCityName }: HomeDisc
             </span>
           </div>
 
-          {/* Search Module */}
-          <div className="animate-fade-up stagger-3 max-w-4xl mx-auto mt-6 sm:mt-8 bg-white/95 backdrop-blur-md p-4 sm:p-6 rounded-card shadow-[0_18px_45px_-14px_rgba(15,61,52,0.16)] border border-border/90 text-left space-y-3.5 transition-shadow duration-300 hover:shadow-[0_22px_50px_-14px_rgba(15,61,52,0.20)]">
+          {/* Prominent Quick Book vs Schedule Parking Switcher */}
+          <div className="animate-fade-up stagger-3 max-w-4xl mx-auto mt-6 sm:mt-8 bg-gradient-to-r from-emerald-950 via-primary to-emerald-900 text-white rounded-card p-4 sm:p-5 shadow-lg border border-emerald-700/40 flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-left">
+            <div className="space-y-1">
+              <div className="inline-flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-wider text-amber-300">
+                <Zap className="w-3.5 h-3.5" />
+                <span>Need Parking Right Now?</span>
+              </div>
+              <h2 className="text-base sm:text-lg font-extrabold text-white">
+                Quick Book — Find &amp; Reserve Nearby Parking in Seconds
+              </h2>
+              <p className="text-xs text-emerald-100/90">
+                Live GPS 1–5 km discovery • Prorated instant pricing • 5-min hold guarantee
+              </p>
+            </div>
+            <div className="flex items-center gap-2.5 shrink-0">
+              <Link
+                href={
+                  selectedCity
+                    ? `/quick-book?city=${encodeURIComponent(selectedCity.name)}&cityId=${encodeURIComponent(selectedCity.id)}`
+                    : '/quick-book'
+                }
+                className="px-4 py-2.5 bg-white text-primary hover:bg-emerald-50 text-xs font-extrabold rounded-control shadow-sm transition-colors flex items-center gap-1.5"
+              >
+                <Zap className="w-3.5 h-3.5 text-amber-600" />
+                <span>Quick Book Now</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </Link>
+            </div>
+          </div>
+
+          {/* Search Module (Schedule Parking) */}
+          <div className="animate-fade-up stagger-3 max-w-4xl mx-auto mt-4 bg-white/95 backdrop-blur-md p-4 sm:p-6 rounded-card shadow-[0_18px_45px_-14px_rgba(15,61,52,0.16)] border border-border/90 text-left space-y-3.5 transition-shadow duration-300 hover:shadow-[0_22px_50px_-14px_rgba(15,61,52,0.20)]">
             {/* Active City Bar inside Search Card */}
             <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-border/60">
               <div className="flex items-center gap-2 text-xs">

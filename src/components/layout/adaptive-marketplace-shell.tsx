@@ -1,5 +1,6 @@
 import { cookies } from 'next/headers';
 import { getServerSession } from '@/lib/auth/session';
+import { hasVerifiedSession } from '@/lib/auth/rbac';
 import { repository } from '@/lib/db/supabase-repository';
 import { notificationService } from '@/lib/notifications/notification-service';
 import { Navbar } from '@/components/ui/navbar';
@@ -22,8 +23,9 @@ export async function AdaptiveMarketplaceShell({
   children: React.ReactNode;
 }) {
   const session = await getServerSession();
+  const isVerified = hasVerifiedSession(session);
 
-  if (session.isAuthenticated && session.user) {
+  if (isVerified && session.user && session.profile) {
     if (session.role === 'provider') {
       const provider = await repository.getProviderProfile(session.user.id);
       return (
@@ -31,8 +33,8 @@ export async function AdaptiveMarketplaceShell({
           <HostNavbar
             user={{
               id: session.user.id,
-              fullName: session.profile?.full_name || 'Host',
-              email: session.profile?.email || '',
+              fullName: session.profile.full_name || 'Host',
+              email: session.profile.email || '',
               role: session.role,
               verificationStatus: provider?.verification_status,
             }}
@@ -82,7 +84,10 @@ export async function AdaptiveMarketplaceShell({
       <div className="hidden md:block">
         <Footer />
       </div>
-      <CustomerBottomNav />
+      <CustomerBottomNav
+        isAuthenticated={isVerified}
+        userRole={isVerified ? session.role : undefined}
+      />
     </div>
   );
 }

@@ -12,10 +12,12 @@ import { getLocalStore } from '@/lib/store/marketplace-store';
 import { repository } from '@/lib/db/supabase-repository';
 import { Profile, ProviderProfile, CustomerVehicle, VehicleType } from '@/types/database';
 import { signSessionToken, hashPassword, verifyPassword } from '@/lib/auth/session-token';
+import { getSupabaseConfigStatus } from '@/lib/supabase/config';
 import { generateCustomerPublicId, generateOwnerPublicId } from '@/lib/privacy/customer-privacy';
 import { verifyOtpAction } from './otp-actions';
 
 export async function loginAction(formData: FormData) {
+  try {
   const email = (formData.get('email') as string)?.trim().toLowerCase();
   const password = formData.get('password') as string;
 
@@ -125,13 +127,18 @@ export async function loginAction(formData: FormData) {
   });
 
   return { success: true, role: authenticatedProfile.role };
+  } catch (err: any) {
+    console.error('[Auth] loginAction unexpected error:', err);
+    return { error: err?.message || 'Unable to sign in right now. Please try again.' };
+  }
 }
 
 export async function registerAction(formData: FormData) {
+  try {
   const full_name = (formData.get('full_name') as string)?.trim();
   const email = (formData.get('email') as string)?.trim().toLowerCase();
   const password = formData.get('password') as string;
-  const phone = ((formData.get('phone') as string) || '').trim();
+  const phone = ((formData.get('phone') as string) || '').replace(/\D/g, '').slice(-10);
   const role = ((formData.get('role') as string) || 'customer') as 'customer' | 'provider';
 
   const validation = registerSchema.safeParse({ full_name, email, password, phone, role });
@@ -143,6 +150,15 @@ export async function registerAction(formData: FormData) {
   const existing = store.getProfileByEmail(email) || (await repository.getProfileByEmail(email));
   if (existing) {
     return { error: 'An account with this email address already exists. Please sign in.' };
+  }
+
+  if (phone) {
+    const existingPhone = store.getProfileByPhone(phone) || (await repository.getProfileByPhone(phone));
+    if (existingPhone) {
+      return {
+        error: 'An account with this mobile number already exists. Please sign in with Mobile OTP or email.',
+      };
+    }
   }
 
   // Payout validation if host registration
@@ -191,16 +207,21 @@ export async function registerAction(formData: FormData) {
         supabaseUserId = adminCreated.user.id;
       } else if (adminErr) {
         console.info('[Auth] Service role admin createUser note:', adminErr.message);
-        // If already in auth.users, update password and mark confirmed
-        const { data: userList } = await adminClient.auth.admin.listUsers();
-        const existingAuthUser = userList?.users?.find(u => u.email?.toLowerCase() === email);
-        if (existingAuthUser) {
-          await adminClient.auth.admin.updateUserById(existingAuthUser.id, {
-            password,
-            email_confirm: true,
-            user_metadata: { full_name, role },
-          });
-          supabaseUserId = existingAuthUser.id;
+        // Paginate auth.users cleanly so existing users past page 1 are always found
+        for (let page = 1; page <= 5 && !supabaseUserId; page++) {
+          const { data: userList } = await adminClient.auth.admin.listUsers({ page, perPage: 1000 });
+          const users = userList?.users || [];
+          const existingAuthUser = users.find((u) => u.email?.toLowerCase() === email);
+          if (existingAuthUser) {
+            await adminClient.auth.admin.updateUserById(existingAuthUser.id, {
+              password,
+              email_confirm: true,
+              user_metadata: { full_name, role },
+            });
+            supabaseUserId = existingAuthUser.id;
+            break;
+          }
+          if (users.length < 1000) break;
         }
       }
     } catch (err) {
@@ -226,6 +247,13 @@ export async function registerAction(formData: FormData) {
         console.warn('[Auth] Supabase signUp non-blocking notice:', err);
       }
     }
+  }
+
+  // Prevent orphan profile cookie when live Supabase is active (profiles.id references auth.users.id)
+  if (!supabaseUserId && getSupabaseConfigStatus().isConfigured && process.env.NODE_ENV !== 'test') {
+    return {
+      error: 'Unable to provision your authentication account right now. If you already registered, please sign in instead.',
+    };
   }
 
   // 2. Consistent UUID identifier
@@ -260,8 +288,9 @@ export async function registerAction(formData: FormData) {
     created_at: new Date().toISOString(),
     updated_at: new Date().toISOString(),
   };
-  await repository.upsertProfile(newProfile);
+  const savedProfile = await repository.upsertProfile(newProfile);
 
+  let savedProvider: ProviderProfile | null = null;
   if (role === 'provider') {
     const newProvider: ProviderProfile = {
       id: userId,
@@ -278,7 +307,7 @@ export async function registerAction(formData: FormData) {
       created_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
     };
-    await repository.upsertProviderProfile(newProvider);
+    savedProvider = await repository.upsertProviderProfile(newProvider);
   }
 
   // 5. Issue persistent 30-day session token cookie
@@ -298,7 +327,22 @@ export async function registerAction(formData: FormData) {
     path: '/',
   });
 
-  return { success: true, role, userId };
+  return {
+    success: true,
+    role,
+    userId,
+    profile: {
+      full_name: savedProfile.full_name,
+      email: savedProfile.email,
+      phone: savedProfile.phone,
+      customer_public_id: savedProfile.customer_public_id,
+      owner_public_id: savedProvider?.owner_public_id || null,
+    },
+  };
+  } catch (err: any) {
+    console.error('[Auth] registerAction unexpected error:', err);
+    return { error: err?.message || 'Registration could not be completed. Please try again.' };
+  }
 }
 
 export async function logoutAction() {

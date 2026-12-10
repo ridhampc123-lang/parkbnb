@@ -17,6 +17,22 @@ ALTER TABLE IF EXISTS public.refund_entities REPLICA IDENTITY FULL;
 
 -- 2. Idempotently add tables to the supabase_realtime publication
 DO $$
+
+1/1
+
+Next.js 15.5.29 (outdated)
+Webpack
+Runtime Error
+
+
+ENOENT: no such file or directory, open 'D:\parkbnb\.next\required-server-files.json'
+
+Call Stack
+19
+
+Show 18 ignore-listed frame(s)
+async N
+.next\server\app\(marketing)\page.js (1:19215)
 DECLARE
   tbl text;
   tables_to_publish text[] := ARRAY[

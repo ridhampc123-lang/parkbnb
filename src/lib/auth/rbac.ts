@@ -129,7 +129,7 @@ export function hasPermission(session: UserSession | null, permission: Permissio
 /**
  * Checks whether user has any administrative or staff privilege.
  */
-export function isStaffRole(role?: UserRole): boolean {
+export function isStaffRole(role?: UserRole | string | null): boolean {
   if (!role) return false;
   return [
     'admin',
@@ -139,6 +139,77 @@ export function isStaffRole(role?: UserRole): boolean {
     'finance_manager',
     'verification_manager',
   ].includes(role);
+}
+
+/**
+ * Verifies that a session has both an authenticated user identity and an active database profile.
+ * Prevents orphaned cookies or missing profiles from exposing profile/logout controls.
+ */
+export function hasVerifiedSession(
+  session?: {
+    isAuthenticated?: boolean;
+    user?: { id?: string | null } | null;
+    profile?: { id?: string | null; status?: string | null } | null;
+  } | null
+): boolean {
+  return Boolean(
+    session?.isAuthenticated &&
+      session?.user?.id &&
+      session?.profile?.id &&
+      session.profile.status !== 'suspended'
+  );
+}
+
+/**
+ * Resolves the authoritative portal home route for an authenticated user's role.
+ */
+export function getPortalHomePath(role?: string | null): '/admin' | '/host' | '/account' {
+  if (isStaffRole(role)) {
+    return '/admin';
+  }
+  if (role === 'provider') {
+    return '/host';
+  }
+  return '/account';
+}
+
+/**
+ * Resolves the safe profile/settings destination for an authenticated user's role.
+ */
+export function getProfilePagePath(
+  role?: string | null
+): '/admin' | '/host/settings' | '/account/profile' {
+  if (isStaffRole(role)) {
+    return '/admin';
+  }
+  if (role === 'provider') {
+    return '/host/settings';
+  }
+  return '/account/profile';
+}
+
+/**
+ * Formats a concise, role-appropriate display label for navbar profile buttons.
+ * Avoids displaying generic brand prefix "ParkBnB" for default admin accounts.
+ */
+export function getProfileDisplayName(
+  fullName?: string | null,
+  email?: string | null,
+  role?: string | null
+): string {
+  const trimmed = (fullName || '').trim();
+  if (isStaffRole(role)) {
+    if (!trimmed) return 'Admin';
+    const withoutBrand = trimmed.replace(/^ParkBnB\s+/i, '').trim();
+    return withoutBrand ? withoutBrand.split(/\s+/)[0] : 'Admin';
+  }
+  if (trimmed) {
+    return trimmed.split(/\s+/)[0];
+  }
+  if (email && email.includes('@')) {
+    return email.split('@')[0];
+  }
+  return 'My Account';
 }
 
 /**

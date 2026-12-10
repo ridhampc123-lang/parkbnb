@@ -1625,6 +1625,13 @@ export class SupabaseRepository {
           total_amount: normalizedBooking.total_amount,
           provider_payout_amount: normalizedBooking.provider_payout_amount,
           gate_status: normalizedBooking.gate_status || 'booked',
+          booking_type: normalizedBooking.booking_type || 'scheduled',
+          source: normalizedBooking.source || 'scheduled',
+          hold_id: normalizedBooking.hold_id ? ensureValidUuid(normalizedBooking.hold_id) : null,
+          quote_id: normalizedBooking.quote_id ? ensureValidUuid(normalizedBooking.quote_id) : null,
+          duration_minutes: normalizedBooking.duration_minutes ?? Math.round((normalizedBooking.total_hours || 1) * 60),
+          assigned_slot_number: normalizedBooking.assigned_slot_number ?? 1,
+          pricing_snapshot_json: normalizedBooking.pricing_snapshot_json ?? null,
         };
 
         const { data, error } = await supabase
@@ -1634,7 +1641,7 @@ export class SupabaseRepository {
           .single();
 
         if (error) {
-          // If gate_status or booking_customer_reference not in DB, retry without them
+          // If post-migration columns are not yet in DB, retry with baseline schema
           if (error.code === 'PGRST204') {
             const fallbackPayload = {
               id: validBookingId,
@@ -1655,7 +1662,10 @@ export class SupabaseRepository {
               provider_payout_amount: normalizedBooking.provider_payout_amount,
             };
 
-            await supabase.from('bookings').insert(fallbackPayload);
+            const { data: fbData } = await supabase.from('bookings').insert(fallbackPayload).select().single();
+            if (fbData) {
+              return { ...normalizedBooking, ...fbData };
+            }
           } else {
             console.warn('[Repository] createBooking error:', error.message);
           }
@@ -1997,12 +2007,36 @@ export class SupabaseRepository {
     customerId: string,
     startTime: string,
     endTime: string,
-    holdMinutes = 10
+    holdMinutes = 10,
+    opts?: {
+      vehicleId?: string | null;
+      bookingType?: 'instant' | 'scheduled';
+      source?: 'quick_book' | 'scheduled';
+      idempotencyKey?: string | null;
+      quotedPricingJson?: Record<string, unknown> | null;
+      isQuickBook?: boolean;
+    }
   ): Promise<BookingHold | null> {
     return withSpaceConcurrencyLock(spaceId, async () => {
+      // 0. Check existing active idempotency hold if provided
+      if (opts?.idempotencyKey) {
+        const localExisting = getLocalStore()
+          .getAllHolds()
+          .find(
+            (h) =>
+              h.idempotency_key === opts.idempotencyKey &&
+              h.customer_id === customerId &&
+              h.is_active &&
+              (h.status || 'active') === 'active' &&
+              new Date(h.expires_at).getTime() > Date.now()
+          );
+        if (localExisting) return localExisting;
+      }
+
       // 1. Central Availability Engine verification (listing status, weekly rules, blocks, bookings, holds, timezone)
       const evalResult = await availabilityRepo.evaluateSpace(spaceId, startTime, endTime, {
         excludingCustomerId: customerId,
+        isQuickBook: opts?.isQuickBook ?? opts?.source === 'quick_book',
       });
       if (!evalResult.available) {
         return null;
@@ -2010,18 +2044,37 @@ export class SupabaseRepository {
 
       const validSpaceId = ensureValidUuid(spaceId);
       const validCustomerId = ensureValidUuid(customerId);
+      const validVehicleId = opts?.vehicleId ? ensureValidUuid(opts.vehicleId) : null;
       const expiresAtIso = new Date(Date.now() + holdMinutes * 60_000).toISOString();
 
       const supabase = await this.getClient();
       if (supabase) {
         try {
-          const { data, error } = await supabase.rpc('create_booking_hold', {
+          let { data, error } = await supabase.rpc('create_booking_hold', {
             p_space_id: validSpaceId,
             p_customer_id: validCustomerId,
             p_start_time: startTime,
             p_end_time: endTime,
             p_hold_minutes: holdMinutes,
+            p_vehicle_id: validVehicleId,
+            p_booking_type: opts?.bookingType || (opts?.source === 'quick_book' ? 'instant' : 'scheduled'),
+            p_source: opts?.source || 'scheduled',
+            p_idempotency_key: opts?.idempotencyKey || null,
+            p_quoted_pricing_json: opts?.quotedPricingJson || null,
           });
+
+          // Pre-migration 5-arg RPC signature fallback
+          if (error && (error.code === 'PGRST202' || error.message?.includes('Could not find the function'))) {
+            const legacy = await supabase.rpc('create_booking_hold', {
+              p_space_id: validSpaceId,
+              p_customer_id: validCustomerId,
+              p_start_time: startTime,
+              p_end_time: endTime,
+              p_hold_minutes: holdMinutes,
+            });
+            data = legacy.data;
+            error = legacy.error;
+          }
 
           if (!error && data && data.length > 0) {
             if (!data[0].success) {
@@ -2031,49 +2084,85 @@ export class SupabaseRepository {
               id: data[0].hold_id,
               space_id: spaceId,
               customer_id: customerId,
+              vehicle_id: opts?.vehicleId ?? null,
               start_time: startTime,
               end_time: endTime,
               expires_at: data[0].expires_at,
               is_active: true,
+              status: 'active',
+              booking_type: opts?.bookingType || (opts?.source === 'quick_book' ? 'instant' : 'scheduled'),
+              source: opts?.source || 'scheduled',
+              idempotency_key: opts?.idempotencyKey || null,
+              quoted_pricing_json: opts?.quotedPricingJson || null,
               created_at: new Date().toISOString(),
+              updated_at: new Date().toISOString(),
             };
-            getLocalStore().createHold(spaceId, customerId, startTime, endTime, holdMinutes);
+            getLocalStore().createHold(spaceId, customerId, startTime, endTime, holdMinutes, opts);
             return hold;
           }
 
-          // Fallback direct atomic table insert if RPC signature is pre-migration
-          const { data: inserted, error: insErr } = await supabase
+          // Fallback direct atomic table insert if RPC failed
+          let { data: inserted, error: insErr } = await supabase
             .from('booking_holds')
             .insert({
               space_id: validSpaceId,
               customer_id: validCustomerId,
+              vehicle_id: validVehicleId,
               start_time: startTime,
               end_time: endTime,
               expires_at: expiresAtIso,
               is_active: true,
+              status: 'active',
+              booking_type: opts?.bookingType || (opts?.source === 'quick_book' ? 'instant' : 'scheduled'),
+              source: opts?.source || 'scheduled',
+              idempotency_key: opts?.idempotencyKey || null,
+              quoted_pricing_json: opts?.quotedPricingJson || null,
             })
             .select()
             .single();
+
+          if (insErr && insErr.code === 'PGRST204') {
+            const fallback = await supabase
+              .from('booking_holds')
+              .insert({
+                space_id: validSpaceId,
+                customer_id: validCustomerId,
+                start_time: startTime,
+                end_time: endTime,
+                expires_at: expiresAtIso,
+                is_active: true,
+              })
+              .select()
+              .single();
+            inserted = fallback.data;
+            insErr = fallback.error;
+          }
 
           if (!insErr && inserted) {
             const hold: BookingHold = {
               id: inserted.id,
               space_id: spaceId,
               customer_id: customerId,
+              vehicle_id: opts?.vehicleId ?? null,
               start_time: startTime,
               end_time: endTime,
               expires_at: inserted.expires_at,
               is_active: true,
+              status: inserted.status || 'active',
+              booking_type: opts?.bookingType || (opts?.source === 'quick_book' ? 'instant' : 'scheduled'),
+              source: opts?.source || 'scheduled',
+              idempotency_key: opts?.idempotencyKey || null,
+              quoted_pricing_json: opts?.quotedPricingJson || null,
               created_at: inserted.created_at,
             };
-            getLocalStore().createHold(spaceId, customerId, startTime, endTime, holdMinutes);
+            getLocalStore().createHold(spaceId, customerId, startTime, endTime, holdMinutes, opts);
             return hold;
           }
         } catch (e) {
           console.warn('[Repository] createHold notice:', e);
         }
       }
-      return getLocalStore().createHold(spaceId, customerId, startTime, endTime, holdMinutes);
+      return getLocalStore().createHold(spaceId, customerId, startTime, endTime, holdMinutes, opts);
     });
   }
 
@@ -2086,11 +2175,20 @@ export class SupabaseRepository {
     const supabase = await this.getClient();
     if (supabase) {
       try {
-        await supabase
+        const { error } = await supabase
           .from('booking_holds')
-          .update({ is_active: false })
+          .update({ is_active: false, status: 'released', updated_at: new Date().toISOString() })
           .eq('space_id', validSpaceId)
-          .eq('customer_id', validCustomerId);
+          .eq('customer_id', validCustomerId)
+          .eq('is_active', true);
+
+        if (error && error.code === 'PGRST204') {
+          await supabase
+            .from('booking_holds')
+            .update({ is_active: false })
+            .eq('space_id', validSpaceId)
+            .eq('customer_id', validCustomerId);
+        }
       } catch (e) {
         console.warn('[Repository] releaseHold error:', e);
       }
@@ -2105,6 +2203,11 @@ export class SupabaseRepository {
       } catch (e) {
         console.warn('[Repository] cleanupExpiredHoldsAndOtps rpc error:', e);
       }
+      try {
+        await supabase.rpc('expire_stale_quick_book_holds');
+      } catch {
+        // Ignore if pre-migration
+      }
     }
     return getLocalStore().cleanupExpiredHoldsAndOtps();
   }
@@ -2116,11 +2219,22 @@ export class SupabaseRepository {
     return evaluation.available;
   }
 
-  calculatePricing(space: ParkingSpace, startTime: string, endTime: string, customCommissionRate?: number | null) {
-    return getLocalStore().calculatePricing(space, startTime, endTime, customCommissionRate);
+  calculatePricing(
+    space: ParkingSpace,
+    startTime: string,
+    endTime: string,
+    customCommissionRate?: number | null,
+    opts?: { instantProrate?: boolean }
+  ) {
+    return getLocalStore().calculatePricing(space, startTime, endTime, customCommissionRate, opts);
   }
 
-  async calculatePricingWithPolicy(space: ParkingSpace, startTime: string, endTime: string) {
+  async calculatePricingWithPolicy(
+    space: ParkingSpace,
+    startTime: string,
+    endTime: string,
+    opts?: { instantProrate?: boolean }
+  ) {
     const [provider, rule] = await Promise.all([
       this.getProviderProfile(space.provider_id),
       this.getActiveCommissionRule(),
@@ -2129,7 +2243,7 @@ export class SupabaseRepository {
       typeof provider?.commission_rate === 'number' && !isNaN(provider.commission_rate) && provider.commission_rate >= 0
         ? provider.commission_rate
         : rule.commissionRate;
-    return getLocalStore().calculatePricing(space, startTime, endTime, effectiveRate);
+    return getLocalStore().calculatePricing(space, startTime, endTime, effectiveRate, opts);
   }
 
   async getAllBookings(limit = 200): Promise<Booking[]> {

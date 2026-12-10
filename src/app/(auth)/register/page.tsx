@@ -50,12 +50,13 @@ function RegisterForm() {
 
   function handleCelebrationProceed() {
     setShowCelebration(false);
-    if (role === 'provider') {
-      router.push('/host');
+    const destination = role === 'provider' ? '/host' : '/account';
+    if (typeof window !== 'undefined') {
+      window.location.assign(destination);
     } else {
-      router.push('/account');
+      router.push(destination);
+      router.refresh();
     }
-    router.refresh();
   }
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
@@ -97,22 +98,30 @@ function RegisterForm() {
       formData.set('payout_preference', payoutPref);
     }
 
-    const result = await registerAction(formData);
+    try {
+      const result = await registerAction(formData);
 
-    if (result?.error) {
-      setError(result.error);
+      if (result?.error) {
+        setError(result.error);
+        setLoading(false);
+      } else if (result?.success) {
+        setLoading(false);
+        const userProfile = (result as any).profile;
+        setCreatedUserData({
+          fullName: userProfile?.full_name || (formData.get('full_name') as string) || 'Valued User',
+          email: userProfile?.email || (formData.get('email') as string) || '',
+          phone: userProfile?.phone || (formData.get('phone') as string) || null,
+          role: result.role || role,
+          publicId: userProfile?.owner_public_id || userProfile?.customer_public_id,
+        });
+        setShowCelebration(true);
+      } else {
+        setError('Unexpected registration response. Please try again or sign in.');
+        setLoading(false);
+      }
+    } catch (err: any) {
+      setError(err?.message || 'Unable to register right now. Please try again.');
       setLoading(false);
-    } else if (result?.success) {
-      setLoading(false);
-      const userProfile = (result as any).profile;
-      setCreatedUserData({
-        fullName: userProfile?.full_name || (formData.get('full_name') as string) || 'Valued User',
-        email: userProfile?.email || (formData.get('email') as string) || '',
-        phone: userProfile?.phone || (formData.get('phone') as string) || null,
-        role: result.role || role,
-        publicId: userProfile?.owner_public_id || userProfile?.customer_public_id,
-      });
-      setShowCelebration(true);
     }
   }
 

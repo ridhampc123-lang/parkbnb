@@ -226,6 +226,7 @@ export default {
       link?: string | null;
       idempotencyKey: string;
       jobId?: string | null;
+      skipPush?: boolean;
     }) {
       const { data: prefs } = await admin
         .from('notification_preferences')
@@ -234,7 +235,7 @@ export default {
         .maybeSingle();
 
       const inAppEnabled = prefs ? prefs.in_app_enabled : true;
-      const pushEnabled = prefs ? prefs.push_enabled : true;
+      const pushEnabled = !params.skipPush && (prefs ? prefs.push_enabled : true);
 
       let notificationId: string | null = null;
 
@@ -276,7 +277,9 @@ export default {
         }
       }
 
-      if (!pushEnabled) {
+      if (params.skipPush) {
+        // Quick Book uses Supabase PostgreSQL + Realtime only (no push channels)
+      } else if (!pushEnabled) {
         await admin.from('notification_deliveries').insert({
           notification_id: notificationId,
           job_id: params.jobId || null,
@@ -350,6 +353,32 @@ export default {
       return { duplicate: false };
     }
 
+    // 0. Expire stale Quick Book holds & auto-complete past unextended bookings
+    try {
+      await admin.rpc('expire_stale_quick_book_holds');
+    } catch {
+      // Safe if SQL migration has not yet added expire_stale_quick_book_holds
+    }
+    try {
+      await admin.rpc('auto_checkout_expired_bookings');
+    } catch {
+      // Safe fallback direct update when RPC not yet migrated
+      await admin
+        .from('bookings')
+        .update({
+          status: 'completed',
+          booking_state: 'completed',
+          checkout_status: 'CHECKOUT_COMPLETED',
+          occupancy_status: 'vacant_confirmed',
+          gate_status: 'checked_out',
+          departure_confirmed_at: nowIso,
+          updated_at: nowIso,
+        })
+        .in('status', ['confirmed', 'active'])
+        .lte('end_time', nowIso)
+        .neq('checkout_status', 'OVERSTAY_CONFIRMED');
+    }
+
     // 1. Atomically claim due pending scheduled jobs using PostgreSQL FOR UPDATE SKIP LOCKED
     const { data: dueJobs, error: jobsErr } = await admin.rpc('claim_due_notification_jobs', {
       p_limit: 100,
@@ -397,7 +426,7 @@ export default {
             continue;
           }
 
-          if (job.job_type === 'reminder_10m' && booking.customer_response_status !== 'left') {
+          if ((job.job_type === 'reminder_15m' || job.job_type === 'reminder_10m') && booking.customer_response_status !== 'left') {
             await admin
               .from('bookings')
               .update({
@@ -407,92 +436,76 @@ export default {
               })
               .eq('id', booking.id);
 
+            const isQuickBook = booking.source === 'quick_book' || booking.booking_type === 'instant';
             await dispatchUserAlert({
               userId: booking.customer_id,
               recipientRole: 'customer',
-              notificationType: 'CHECKOUT_REMINDER_10M',
-              title: 'Parking Checkout in 10 Minutes',
-              message: `Your reservation ${booking.booking_reference} ends in 10 minutes. Confirm departure or request an extension.`,
+              notificationType: 'CHECKOUT_REMINDER_15M',
+              title: '15 Minutes Left in Your ParkBnB Session',
+              message: `Your reservation ${booking.booking_reference} ends in 15 minutes. Pay to extend extra time if needed, otherwise it will auto-checkout when your time finishes.`,
               bookingId: booking.id,
               link: `/account/bookings/${booking.id}`,
               idempotencyKey: `job_exec:${job.id}:cust`,
               jobId: job.id,
+              skipPush: isQuickBook,
             });
 
             await dispatchUserAlert({
               userId: booking.provider_id,
               recipientRole: 'provider',
               notificationType: 'OWNER_UPCOMING_CHECKOUT',
-              title: `Upcoming Checkout (${booking.booking_reference})`,
-              message: `Scheduled checkout for your parking bay is in 10 minutes.`,
+              title: `Upcoming Checkout in 15m (${booking.booking_reference})`,
+              message: `Scheduled checkout for your parking bay is in 15 minutes.`,
               bookingId: booking.id,
               link: '/host/bookings',
               idempotencyKey: `job_exec:${job.id}:owner`,
               jobId: job.id,
+              skipPush: isQuickBook,
             });
-          } else if (job.job_type === 'checkout_due' && booking.customer_response_status !== 'left') {
-            const graceEnds = new Date(new Date(booking.end_time).getTime() + 10 * 60_000).toISOString();
-            await admin
-              .from('bookings')
-              .update({
-                checkout_due_notice_sent_at: nowIso,
-                grace_period_ends_at: graceEnds,
-                checkout_status: 'BOOKING_TIME_COMPLETED',
-                occupancy_status: booking.occupancy_status === 'reserved' ? 'occupied' : booking.occupancy_status,
-                updated_at: nowIso,
-              })
-              .eq('id', booking.id);
+          } else if (job.job_type === 'checkout_due') {
+            const isQuickBook = booking.source === 'quick_book' || booking.booking_type === 'instant';
+            if (booking.occupancy_status !== 'overstay_confirmed' && booking.checkout_status !== 'OVERSTAY_CONFIRMED') {
+              await admin
+                .from('bookings')
+                .update({
+                  status: 'completed',
+                  booking_state: 'completed',
+                  checkout_due_notice_sent_at: booking.checkout_due_notice_sent_at || nowIso,
+                  checkout_status: 'CHECKOUT_COMPLETED',
+                  occupancy_status: 'vacant_confirmed',
+                  departure_confirmed_at: nowIso,
+                  check_out_at: booking.check_out_at || booking.end_time,
+                  gate_status: 'checked_out',
+                  updated_at: nowIso,
+                })
+                .eq('id', booking.id);
 
-            await dispatchUserAlert({
-              userId: booking.customer_id,
-              recipientRole: 'customer',
-              notificationType: 'CHECKOUT_TIME_ENDED',
-              title: 'Scheduled Checkout Reached',
-              message: `Your parking time for ${booking.booking_reference} has ended. Tap "I've Left" or request an extension within the 10-minute grace period.`,
-              bookingId: booking.id,
-              link: `/account/bookings/${booking.id}`,
-              idempotencyKey: `job_exec:${job.id}:cust`,
-              jobId: job.id,
-            });
-          } else if (
-            job.job_type === 'grace_expired_overdue' &&
-            booking.checkout_status !== 'OVERDUE_UNCONFIRMED' &&
-            booking.checkout_status !== 'OVERSTAY_CONFIRMED'
-          ) {
-            await admin
-              .from('bookings')
-              .update({
-                checkout_status: 'OVERDUE_UNCONFIRMED',
-                occupancy_status: 'departure_unconfirmed',
-                overstay_started_at: booking.overstay_started_at || nowIso,
-                gate_status: 'overstay',
-                updated_at: nowIso,
-              })
-              .eq('id', booking.id);
+              await dispatchUserAlert({
+                userId: booking.customer_id,
+                recipientRole: 'customer',
+                notificationType: 'CHECKOUT_COMPLETED',
+                title: 'Parking Time Ended — Auto Checked Out',
+                message: `Your session ${booking.booking_reference} has ended and was automatically checked out.`,
+                bookingId: booking.id,
+                link: `/account/bookings/${booking.id}`,
+                idempotencyKey: `job_exec:${job.id}:cust`,
+                jobId: job.id,
+                skipPush: isQuickBook,
+              });
 
-            await dispatchUserAlert({
-              userId: booking.customer_id,
-              recipientRole: 'customer',
-              notificationType: 'GRACE_PERIOD_EXPIRED_OVERDUE',
-              title: 'Overdue Checkout — Action Required',
-              message: `Your grace period for ${booking.booking_reference} has expired. Confirm departure or extend parking immediately.`,
-              bookingId: booking.id,
-              link: `/account/bookings/${booking.id}`,
-              idempotencyKey: `job_exec:${job.id}:cust`,
-              jobId: job.id,
-            });
-
-            await dispatchUserAlert({
-              userId: booking.provider_id,
-              recipientRole: 'provider',
-              notificationType: 'OWNER_BOOKING_OVERDUE',
-              title: `Overdue Booking Alert (${booking.booking_reference})`,
-              message: `Driver has not confirmed departure after the grace period. Your slot remains protected against double bookings.`,
-              bookingId: booking.id,
-              link: '/host/bookings',
-              idempotencyKey: `job_exec:${job.id}:owner`,
-              jobId: job.id,
-            });
+              await dispatchUserAlert({
+                userId: booking.provider_id,
+                recipientRole: 'provider',
+                notificationType: 'SPACE_VACANCY_CONFIRMED',
+                title: `Auto Checkout Complete (${booking.booking_reference})`,
+                message: `Reservation ${booking.booking_reference} finished on schedule and auto-checked out. Your space is now open for new bookings.`,
+                bookingId: booking.id,
+                link: '/host/bookings',
+                idempotencyKey: `job_exec:${job.id}:owner`,
+                jobId: job.id,
+                skipPush: isQuickBook,
+              });
+            }
           }
         }
 

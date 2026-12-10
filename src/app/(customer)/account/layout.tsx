@@ -1,5 +1,6 @@
 import { cookies } from 'next/headers';
 import { getServerSession } from '@/lib/auth/session';
+import { hasVerifiedSession, isStaffRole } from '@/lib/auth/rbac';
 import { redirect } from 'next/navigation';
 import { UserNavbar } from '@/components/layout/user-navbar';
 import { UserFooter } from '@/components/layout/user-footer';
@@ -15,8 +16,11 @@ export default async function CustomerLayout({
   children: React.ReactNode;
 }) {
   const session = await getServerSession();
-  if (!session.isAuthenticated) {
+  if (!hasVerifiedSession(session) || !session.user || !session.profile) {
     redirect('/login');
+  }
+  if (isStaffRole(session.role)) {
+    redirect('/admin');
   }
   if (session.role === 'provider') {
     redirect('/host');
@@ -25,14 +29,17 @@ export default async function CustomerLayout({
   const cookieStore = await cookies();
   const initialCityName =
     cookieStore.get('parkbnb_city_name')?.value ||
-    session.profile?.preferred_city ||
+    session.profile.preferred_city ||
     null;
 
-  const inbox = session.user?.id
-    ? await notificationService.getUserNotifications(session.user.id, 30)
-    : { unreadCount: 0 };
-  const unreadAlerts = inbox.unreadCount;
-  const firstName = session.profile?.full_name?.split(' ')[0] || 'Driver';
+  let unreadAlerts = 0;
+  try {
+    const inbox = await notificationService.getUserNotifications(session.user.id, 30);
+    unreadAlerts = inbox.unreadCount;
+  } catch {
+    unreadAlerts = 0;
+  }
+  const firstName = session.profile.full_name?.split(' ')[0] || 'Driver';
 
   return (
     <div className="min-h-screen flex flex-col bg-background text-foreground pb-20 md:pb-0">
@@ -61,7 +68,11 @@ export default async function CustomerLayout({
       </div>
 
       {/* Mobile-First Persistent Bottom Navigation */}
-      <CustomerBottomNav isAuthenticated unreadAlertsCount={unreadAlerts} />
+      <CustomerBottomNav
+        isAuthenticated
+        unreadAlertsCount={unreadAlerts}
+        userRole={session.role}
+      />
     </div>
   );
 }

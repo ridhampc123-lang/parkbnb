@@ -322,6 +322,9 @@ class OverstayRepository {
     const store = getLocalStore();
     const nowIso = new Date().toISOString();
 
+    const linkedBooking = params.bookingId ? await repository.getBookingById(params.bookingId) : undefined;
+    const isQuickBook = Boolean(linkedBooking && (linkedBooking.source === 'quick_book' || linkedBooking.booking_type === 'instant'));
+
     const dispatchRes = await notificationService.sendNotification({
       bookingId: params.bookingId || null,
       userId: params.recipientId,
@@ -333,6 +336,7 @@ class OverstayRepository {
       actions: params.actions || null,
       idempotencyKey: params.idempotencyKey,
       pushTransport: params.pushTransport,
+      skipPush: isQuickBook,
     });
 
     const pushHadFailure = dispatchRes.pushAttempted > 0 && dispatchRes.pushFailed === dispatchRes.pushAttempted;
@@ -1403,25 +1407,27 @@ class OverstayRepository {
         const endMs = new Date(b.end_time).getTime();
         if (isNaN(endMs)) continue;
 
-        const policy = await this.getOwnerOverstayPolicy(b.provider_id);
-        const graceMs = policy.overstay_grace_minutes * 60_000;
-        const tenMinBeforeMs = endMs - 10 * 60_000;
-        const graceEndMs = b.grace_period_ends_at
-          ? new Date(b.grace_period_ends_at).getTime()
-          : endMs + graceMs;
+        const isExplicitOverstayOrDispute =
+          b.status === 'disputed' ||
+          b.checkout_status === 'DISPUTED' ||
+          b.checkout_status === 'OVERSTAY_CONFIRMED' ||
+          b.occupancy_status === 'overstay_confirmed';
 
-        // A. 10 minutes BEFORE scheduled checkout
+        const policy = await this.getOwnerOverstayPolicy(b.provider_id);
+        const fifteenMinBeforeMs = endMs - 15 * 60_000;
+
+        // A. 15 minutes BEFORE scheduled checkout -> send reminder with Pay & Extend option
         if (
-          referenceNowMs >= tenMinBeforeMs &&
+          referenceNowMs >= fifteenMinBeforeMs &&
           referenceNowMs < endMs &&
           !b.checkout_reminder_sent_at &&
           b.customer_response_status !== 'left' &&
           b.customer_response_status !== 'leaving'
         ) {
-          const eventKey = `reminder_10m:${b.id}:${b.end_time}`;
+          const eventKey = `reminder_15m:${b.id}:${b.end_time}`;
           const recorded = await this.recordCheckoutEvent({
             bookingId: b.id,
-            eventType: 'reminder_10m',
+            eventType: 'reminder_15m',
             eventKey,
             actorRole: 'system',
           });
@@ -1436,7 +1442,7 @@ class OverstayRepository {
               {
                 previousBooking: b,
                 actorRole: 'system',
-                reason: 'Automated 10-minute pre-checkout reminder dispatched',
+                reason: 'Automated 15-minute pre-checkout reminder dispatched',
               }
             );
 
@@ -1445,13 +1451,13 @@ class OverstayRepository {
               recipientId: b.customer_id,
               recipientRole: 'customer',
               channel: 'push',
-              eventType: 'CHECKOUT_REMINDER_10M',
-              title: 'Your ParkBnB booking ends in 10 minutes',
-              message: `Your parking session at ${b.space?.title || 'ParkBnB Space'} (${b.space?.identifier || ''}) ends at ${formatUtcForParkingTimezone(b.end_time)}. Are you leaving on time, or do you need additional parking time?`,
+              eventType: 'CHECKOUT_REMINDER_15M',
+              title: '15 Minutes Left in Your ParkBnB Session',
+              message: `Your parking at ${b.space?.title || 'ParkBnB Space'} (${b.space?.identifier || ''}) ends at ${formatUtcForParkingTimezone(b.end_time)}. Need extra time? Pay & extend now — otherwise it will auto-checkout when your time finishes.`,
               link: `/account/bookings/${b.id}`,
               actions: [
+                { label: 'Pay & Extend Time', action: 'extend' },
                 { label: "I'm Leaving", action: 'leaving' },
-                { label: 'Extend Parking', action: 'extend' },
               ],
               idempotencyKey: eventKey,
               pushTransport,
@@ -1463,52 +1469,48 @@ class OverstayRepository {
               recipientRole: 'provider',
               channel: 'push',
               eventType: 'OWNER_UPCOMING_CHECKOUT',
-              title: `Upcoming Checkout in 10m (${b.space?.identifier || 'Slot'})`,
-              message: `Driver (${b.customer_public_id || b.booking_reference}) is scheduled to check out at ${formatUtcForParkingTimezone(b.end_time)}.`,
+              title: `Upcoming Checkout in 15m (${b.space?.identifier || 'Slot'})`,
+              message: `Driver (${b.customer_public_id || b.booking_reference}) is scheduled to finish at ${formatUtcForParkingTimezone(b.end_time)}.`,
               link: '/host/bookings',
-              idempotencyKey: `owner_rem_10m:${b.id}:${b.end_time}`,
+              idempotencyKey: `owner_rem_15m:${b.id}:${b.end_time}`,
               pushTransport,
             });
 
+            await notificationService.completeMatchingCheckoutJob(b.id, 'reminder_15m');
             await notificationService.completeMatchingCheckoutJob(b.id, 'reminder_10m');
             reminders10mSent++;
           }
           continue;
         }
 
-        // B. Scheduled checkout reached -> start 10-minute grace period
-        if (
-          referenceNowMs >= endMs &&
-          referenceNowMs < graceEndMs &&
-          !b.checkout_due_notice_sent_at &&
-          b.customer_response_status !== 'left'
-        ) {
-          const eventKey = `checkout_due:${b.id}:${b.end_time}`;
+        // B. Scheduled end_time finished -> Automatic Checkout & Immediate Space Release
+        if (referenceNowMs >= endMs && !isExplicitOverstayOrDispute) {
+          const eventKey = `auto_checkout:${b.id}:${b.end_time}`;
           const recorded = await this.recordCheckoutEvent({
             bookingId: b.id,
-            eventType: 'checkout_due',
+            eventType: 'checkout_completed',
             eventKey,
             actorRole: 'system',
+            payload: { autoCheckout: true, completedAt: nowIso },
           });
 
           if (recorded) {
-            const graceEndsIso = new Date(endMs + graceMs).toISOString();
             await this.updateBookingOverstayState(
               b.id,
               {
-                checkout_due_notice_sent_at: nowIso,
-                grace_period_ends_at: graceEndsIso,
-                checkout_status:
-                  b.customer_response_status === 'leaving'
-                    ? 'CHECKOUT_EXPECTED'
-                    : 'BOOKING_TIME_COMPLETED',
-                occupancy_status:
-                  b.occupancy_status === 'reserved' ? 'occupied' : b.occupancy_status,
+                status: 'completed',
+                booking_state: 'completed',
+                checkout_due_notice_sent_at: b.checkout_due_notice_sent_at || nowIso,
+                checkout_status: 'CHECKOUT_COMPLETED',
+                occupancy_status: 'vacant_confirmed',
+                check_out_at: b.check_out_at || b.end_time,
+                departure_confirmed_at: nowIso,
+                gate_status: 'checked_out',
               },
               {
                 previousBooking: b,
                 actorRole: 'system',
-                reason: `Scheduled checkout reached; ${policy.overstay_grace_minutes}-minute grace period started`,
+                reason: 'Scheduled booking time ended — automatic checkout completed and space released',
               }
             );
 
@@ -1517,75 +1519,9 @@ class OverstayRepository {
               recipientId: b.customer_id,
               recipientRole: 'customer',
               channel: 'push',
-              eventType: 'CHECKOUT_TIME_ENDED',
-              title: 'Scheduled parking time has ended',
-              message: `Your scheduled parking time (${formatUtcForParkingTimezone(b.end_time)}) has ended. Please confirm whether you have left or request an extension within your ${policy.overstay_grace_minutes}-minute grace period.`,
-              link: `/account/bookings/${b.id}`,
-              actions: [
-                { label: "I've Left", action: 'left' },
-                { label: 'Request Extension', action: 'extend' },
-              ],
-              idempotencyKey: eventKey,
-              pushTransport,
-            });
-
-            await notificationService.completeMatchingCheckoutJob(b.id, 'checkout_due');
-            checkoutDueSent++;
-          }
-          continue;
-        }
-
-        // C. Grace period expired with NO confirmed vacancy -> OVERDUE_UNCONFIRMED (space remains PROTECTED!)
-        if (
-          referenceNowMs >= graceEndMs &&
-          b.checkout_status !== 'OVERDUE_UNCONFIRMED' &&
-          b.checkout_status !== 'OVERSTAY_CONFIRMED' &&
-          b.occupancy_status !== 'overstay_confirmed'
-        ) {
-          const eventKey = `overdue_unconfirmed:${b.id}:${b.end_time}`;
-          const recorded = await this.recordCheckoutEvent({
-            bookingId: b.id,
-            eventType: 'overdue_unconfirmed',
-            eventKey,
-            actorRole: 'system',
-            payload: { missedResponse: b.customer_response_status || 'none' },
-          });
-
-          if (recorded) {
-            const feeCalc = calculateOverstayFee({
-              space: b.space,
-              scheduledEndIso: b.scheduled_end_at || b.end_time,
-              referenceTimeMs: referenceNowMs,
-              graceMinutes: policy.overstay_grace_minutes,
-              hourlyMultiplier: policy.overstay_hourly_multiplier,
-            });
-
-            await this.updateBookingOverstayState(
-              b.id,
-              {
-                checkout_status: 'OVERDUE_UNCONFIRMED',
-                occupancy_status: 'departure_unconfirmed',
-                grace_period_ends_at: new Date(graceEndMs).toISOString(),
-                overstay_started_at: b.overstay_started_at || nowIso,
-                overstay_minutes: feeCalc.overdueMinutes,
-                overstay_amount: feeCalc.estimatedFee,
-                gate_status: 'overstay',
-              },
-              {
-                previousBooking: b,
-                actorRole: 'system',
-                reason: 'Grace period expired without confirmed vacancy; listing protected as OVERDUE_UNCONFIRMED',
-              }
-            );
-
-            await this.dispatchNotification({
-              bookingId: b.id,
-              recipientId: b.customer_id,
-              recipientRole: 'customer',
-              channel: 'push',
-              eventType: 'GRACE_PERIOD_EXPIRED_OVERDUE',
-              title: 'Overdue Checkout — Confirm Departure Immediately',
-              message: `Your scheduled parking time and grace period ended at ${formatUtcForParkingTimezone(new Date(graceEndMs).toISOString())}. Your vehicle departure is unconfirmed. Please confirm that you have left or request an extension.`,
+              eventType: 'CHECKOUT_COMPLETED',
+              title: 'Parking Time Ended — Auto Checked Out',
+              message: `Your session ${b.booking_reference} ended at ${formatUtcForParkingTimezone(b.end_time)} and was automatically checked out. Thank you for parking with ParkBnB!`,
               link: `/account/bookings/${b.id}`,
               idempotencyKey: `cust_${eventKey}`,
               pushTransport,
@@ -1596,31 +1532,19 @@ class OverstayRepository {
               recipientId: b.provider_id,
               recipientRole: 'provider',
               channel: 'push',
-              eventType: 'OWNER_BOOKING_OVERDUE',
-              title: `Overdue Booking Alert (${b.space?.identifier || 'Slot'})`,
-              message: `Driver (${b.customer_public_id || b.booking_reference}) has not confirmed departure past grace period. Your listing remains protected against double bookings. Please verify remotely if the vehicle has left or is still parked.`,
+              eventType: 'SPACE_VACANCY_CONFIRMED',
+              title: `Auto Checkout Complete — Spot Free (${b.space?.identifier || 'Slot'})`,
+              message: `Booking ${b.booking_reference} finished at ${formatUtcForParkingTimezone(b.end_time)} and auto-checked out. Your space is now free for upcoming bookings.`,
               link: '/host/bookings',
-              actions: [
-                { label: 'Vehicle Has Left', action: 'vehicle_left' },
-                { label: 'Vehicle Still Parked', action: 'still_parked' },
-              ],
               idempotencyKey: `owner_${eventKey}`,
               pushTransport,
             });
 
-            await notificationService.notifyAdmins({
-              eventType: 'ADMIN_OVERDUE_BOOKING_ALERT',
-              title: `Overdue Booking Escalation (${b.booking_reference})`,
-              message: `Booking ${b.booking_reference} entered OVERDUE_UNCONFIRMED after grace period expiry. Listing occupancy remains protected.`,
-              bookingId: b.id,
-              link: '/admin/bookings',
-              idempotencyKey: `admin_${eventKey}`,
-              pushTransport,
-            });
-
+            await notificationService.completeMatchingCheckoutJob(b.id, 'checkout_due');
             await notificationService.completeMatchingCheckoutJob(b.id, 'grace_expired_overdue');
-            markedOverdue++;
+            checkoutDueSent++;
           }
+          continue;
         }
       } catch (err: any) {
         errors.push(`Booking ${b.id} reconciliation error: ${err?.message || 'unknown'}`);

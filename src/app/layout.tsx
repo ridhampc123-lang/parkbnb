@@ -4,6 +4,7 @@ import "@/styles/globals.css";
 import { ServiceWorkerAndInstallPrompt } from "@/components/pwa/sw-register";
 import { LocationProvider } from "@/components/location/location-provider";
 import { LocationSelectionModal } from "@/components/location/location-selection-modal";
+import { ModalScrollLock } from "@/components/layout/modal-scroll-lock";
 
 export const viewport: Viewport = {
   width: "device-width",
@@ -39,6 +40,7 @@ export default function RootLayout({
       <body className="min-h-screen flex flex-col bg-background text-foreground antialiased selection:bg-primary-soft selection:text-primary">
         <ServiceWorkerAndInstallPrompt />
         <Suspense fallback={null}>
+          <ModalScrollLock />
           <LocationProvider>
             {children}
             <LocationSelectionModal />

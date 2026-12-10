@@ -25,7 +25,8 @@ import {
   LogOut,
   Navigation,
   Check,
-  Sparkles
+  Sparkles,
+  Zap,
 } from 'lucide-react';
 import {
   customerCheckInAction,
@@ -442,13 +443,29 @@ export function BookingDetailClient({
 
   return (
     <div className="max-w-4xl mx-auto space-y-6 pb-24 md:pb-6">
-      <div>
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <Link
           href="/account/bookings"
           className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary hover:underline"
         >
           <ArrowLeft className="w-4 h-4" /> Back to My Bookings
         </Link>
+        <div className="flex items-center gap-2">
+          {currentBooking.source === 'quick_book' || currentBooking.booking_type === 'instant' ? (
+            <span className="inline-flex items-center gap-1 text-[11px] font-extrabold uppercase px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300">
+              <Zap className="w-3.5 h-3.5" /> Quick Book Pass
+            </span>
+          ) : (
+            <span className="inline-flex items-center gap-1 text-[11px] font-bold uppercase px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200">
+              <Calendar className="w-3.5 h-3.5" /> Scheduled Booking
+            </span>
+          )}
+          {!isFinalized && (
+            <span className="text-[11px] font-mono font-bold px-2.5 py-0.5 rounded-full bg-primary-soft text-primary">
+              {remainingMinutes} min remaining
+            </span>
+          )}
+        </div>
       </div>
 
       {cancelError && (
@@ -707,8 +724,8 @@ export function BookingDetailClient({
                   })}
                 </strong>{' '}
                 {isPastScheduledEnd
-                  ? `• ${overstayMinutes} min past deadline`
-                  : `• ${Math.floor(remainingMinutes / 60)}h ${remainingMinutes % 60}m remaining`}
+                  ? `• ${overstayMinutes} min past scheduled end`
+                  : `• ${Math.floor(remainingMinutes / 60)}h ${remainingMinutes % 60}m remaining (15m reminder & auto-checkout on finish)`}
               </p>
             </div>
             <span className="text-[10px] font-mono font-bold uppercase px-2.5 py-1 rounded-full bg-surface-muted border border-border text-foreground w-fit">

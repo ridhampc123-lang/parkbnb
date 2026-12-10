@@ -777,32 +777,25 @@ class NotificationService {
     const versionKey = `${booking.end_time}:v${scheduleVersion}:ext${booking.extension_count || 0}`;
 
     const jobSpecs: Array<{
-      jobType: 'reminder_10m' | 'checkout_due' | 'grace_expired_overdue';
+      jobType: 'reminder_15m' | 'checkout_due';
       eventType: string;
       scheduledAt: string;
       userId: string;
       recipientRole: 'customer' | 'provider';
     }> = [
       {
-        jobType: 'reminder_10m',
-        eventType: 'CHECKOUT_REMINDER_10M',
-        scheduledAt: new Date(endMs - 10 * 60_000).toISOString(),
+        jobType: 'reminder_15m',
+        eventType: 'CHECKOUT_REMINDER_15M',
+        scheduledAt: new Date(endMs - 15 * 60_000).toISOString(),
         userId: booking.customer_id,
         recipientRole: 'customer',
       },
       {
         jobType: 'checkout_due',
-        eventType: 'CHECKOUT_TIME_ENDED',
+        eventType: 'CHECKOUT_AUTO_COMPLETED',
         scheduledAt: new Date(endMs).toISOString(),
         userId: booking.customer_id,
         recipientRole: 'customer',
-      },
-      {
-        jobType: 'grace_expired_overdue',
-        eventType: 'GRACE_PERIOD_EXPIRED_OVERDUE',
-        scheduledAt: new Date(endMs + graceMinutes * 60_000).toISOString(),
-        userId: booking.provider_id,
-        recipientRole: 'provider',
       },
     ];
 
@@ -903,7 +896,7 @@ class NotificationService {
 
   async completeMatchingCheckoutJob(
     bookingId: string,
-    jobType: 'reminder_10m' | 'checkout_due' | 'grace_expired_overdue'
+    jobType: 'reminder_15m' | 'reminder_10m' | 'checkout_due' | 'grace_expired_overdue'
   ): Promise<void> {
     const nowIso = new Date().toISOString();
     const store = getLocalStore();

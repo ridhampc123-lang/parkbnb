@@ -23,6 +23,10 @@ import {
 } from '@/types/database';
 import { getSupabaseBrowserClient } from '@/lib/supabase/client';
 import {
+  createUniqueRealtimeChannel,
+  removeRealtimeChannelSafely,
+} from '@/lib/supabase/realtime-channel';
+import {
   enableBrowserPushNotifications,
   revokeCurrentBrowserPushToken,
   subscribeForegroundPush,
@@ -80,33 +84,38 @@ export function NotificationCenter({
     const supabase = getSupabaseBrowserClient();
     if (!supabase) return;
 
-    const channel = supabase
-      .channel(`notif-center-${userId}`)
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'notifications',
-          filter: `user_id=eq.${userId}`,
-        },
-        () => {
-          refreshAll();
-        }
-      )
-      .subscribe();
+    let channel: ReturnType<typeof createUniqueRealtimeChannel> | null = null;
+    try {
+      channel = createUniqueRealtimeChannel(supabase, `notif-center-${userId}`)
+        .on(
+          'postgres_changes',
+          {
+            event: '*',
+            schema: 'public',
+            table: 'notifications',
+            filter: `user_id=eq.${userId}`,
+          },
+          () => {
+            refreshAll();
+          }
+        )
+        .subscribe();
+    } catch {
+      // Non-blocking fallback
+    }
 
-    const { data: authListener } = supabase.auth.onAuthStateChange((event) => {
+    const { data: authListener } = supabase.auth.onAuthStateChange((event: string) => {
       if (event === 'SIGNED_OUT') {
         setNotifications([]);
         setDevices([]);
-        supabase.removeChannel(channel);
+        removeRealtimeChannelSafely(supabase, channel);
+        channel = null;
       }
     });
 
     return () => {
       authListener?.subscription?.unsubscribe();
-      supabase.removeChannel(channel);
+      removeRealtimeChannelSafely(supabase, channel);
     };
   }, [userId, refreshAll]);
 

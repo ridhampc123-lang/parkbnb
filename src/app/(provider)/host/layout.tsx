@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { getServerSession } from '@/lib/auth/session';
+import { hasVerifiedSession, isStaffRole } from '@/lib/auth/rbac';
 import { redirect } from 'next/navigation';
 import { Building, PlusCircle, Search, ShieldCheck, Clock } from 'lucide-react';
 import { getLocalStore } from '@/lib/store/marketplace-store';
@@ -16,8 +17,11 @@ export default async function HostLayout({
   children: React.ReactNode;
 }) {
   const session = await getServerSession();
-  if (!session.isAuthenticated) {
+  if (!hasVerifiedSession(session) || !session.user || !session.profile) {
     redirect('/login');
+  }
+  if (isStaffRole(session.role)) {
+    redirect('/admin');
   }
   if (session.role === 'customer') {
     redirect('/account');

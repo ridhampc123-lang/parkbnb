@@ -225,3 +225,32 @@ body {
     transform: none !important;
   }
 }
+
+/* Global Modal / Popup Background Scroll Lock & Scroll-Chaining Prevention */
+html.parkbnb-scroll-locked,
+body.parkbnb-scroll-locked,
+html:has(
+    .fixed.inset-0:not(.hidden):not([hidden]):not(.pointer-events-none),
+    [role="dialog"][aria-modal="true"]:not(.hidden):not([hidden]):not(.pointer-events-none),
+    [data-modal-open="true"]:not(.hidden):not([hidden])
+  ),
+html:has(
+    .fixed.inset-0:not(.hidden):not([hidden]):not(.pointer-events-none),
+    [role="dialog"][aria-modal="true"]:not(.hidden):not([hidden]):not(.pointer-events-none),
+    [data-modal-open="true"]:not(.hidden):not([hidden])
+  )
+  body {
+  overflow: hidden !important;
+  overscroll-behavior: none !important;
+}
+
+.fixed.inset-0,
+[role="dialog"][aria-modal="true"] {
+  overscroll-behavior: contain;
+}
+
+.fixed.inset-0 [class*="overflow-y-auto"],
+[role="dialog"][aria-modal="true"] [class*="overflow-y-auto"] {
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}

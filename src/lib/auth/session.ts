@@ -6,6 +6,9 @@ import { getLocalStore } from '../store/marketplace-store';
 import { repository } from '../db/supabase-repository';
 import { generateCustomerPublicId } from '../privacy/customer-privacy';
 import { verifySessionToken } from './session-token';
+import { getPortalHomePath } from './rbac';
+
+export { getPortalHomePath };
 
 export interface UserSession {
   user: {
@@ -16,23 +19,6 @@ export interface UserSession {
   profile: Profile | null;
   role: UserRole;
   isAuthenticated: boolean;
-}
-
-export function getPortalHomePath(role?: string | null): '/admin' | '/host' | '/account' {
-  if (
-    role === 'admin' ||
-    role === 'super_admin' ||
-    role === 'operations_manager' ||
-    role === 'finance_manager' ||
-    role === 'support_agent' ||
-    role === 'verification_manager'
-  ) {
-    return '/admin';
-  }
-  if (role === 'provider') {
-    return '/host';
-  }
-  return '/account';
 }
 
 const getServerSessionImpl = async (): Promise<UserSession> => {
@@ -100,9 +86,8 @@ const getServerSessionImpl = async (): Promise<UserSession> => {
           }
         }
 
-        const effectiveRole = profile?.role || (user.user_metadata?.role as UserRole) || 'customer';
-
-        if (profile && profile.status === 'suspended') {
+        // Strictly require an active database profile; never expose an authenticated session without a valid profile.
+        if (!profile || profile.status === 'suspended') {
           return {
             user: null,
             profile: null,
@@ -111,13 +96,15 @@ const getServerSessionImpl = async (): Promise<UserSession> => {
           };
         }
 
+        const effectiveRole = profile.role || (user.user_metadata?.role as UserRole) || 'customer';
+
         return {
           user: {
-            id: user.id,
-            email: user.email || '',
-            phone: profile?.phone || user.phone || null,
+            id: profile.id,
+            email: profile.email || user.email || '',
+            phone: profile.phone || user.phone || null,
           },
-          profile: profile || null,
+          profile,
           role: effectiveRole,
           isAuthenticated: true,
         };

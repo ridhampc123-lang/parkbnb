@@ -40,7 +40,15 @@ import {
   acceptCancellationPolicyAction,
   initiateBookingPaymentOrderAction,
 } from '@/server/actions/cancellation-actions';
-import { DEFAULT_PARKING_TIMEZONE, localDateTimeToUtcIso } from '@/lib/availability/timezone';
+import {
+  DEFAULT_PARKING_TIMEZONE,
+  getLocalPartsInTimezone,
+  localDateTimeToUtcIso,
+} from '@/lib/availability/timezone';
+import {
+  evaluateSpaceAvailability,
+  AvailabilityRejectionReason,
+} from '@/lib/availability/availability-engine';
 import { subscribePortalRealtimeEvents, usePortalRealtimeSync } from '@/lib/realtime/use-portal-sync';
 import { completeCustomerOnboardingAction } from '@/server/actions/auth-actions';
 import {
@@ -77,23 +85,31 @@ export function SpaceDetailClient({
   // -------------------------------------------------------------
   // 1. Public Discovery & Time Selection State (No auth required)
   // -------------------------------------------------------------
-  const now = new Date();
-  const todayStr = now.toISOString().split('T')[0];
+  const todayStr = useMemo(
+    () => getLocalPartsInTimezone(Date.now(), listingTimezone).dateStr,
+    [listingTimezone]
+  );
 
   const paramStartDate = searchParams?.get('start_date');
   const paramStartTime = searchParams?.get('start_time');
   const paramEndDate = searchParams?.get('end_date');
   const paramEndTime = searchParams?.get('end_time');
 
-  const [startDate, setStartDate] = useState(paramStartDate || todayStr);
+  const initialStartDate = paramStartDate || todayStr;
+  const initialEndDate =
+    paramEndDate && paramEndDate >= initialStartDate ? paramEndDate : initialStartDate;
+
+  const [startDate, setStartDate] = useState(initialStartDate);
   const [startTime, setStartTime] = useState(paramStartTime || '10:00');
-  const [endDate, setEndDate] = useState(paramEndDate || todayStr);
+  const [endDate, setEndDate] = useState(initialEndDate);
   const [endTime, setEndTime] = useState(paramEndTime || '14:00');
   const [vehicleType, setVehicleType] = useState<VehicleType>('car_sedan');
 
   // Real-time Slot Availability Check State
   const [isCheckingAvailability, setIsCheckingAvailability] = useState(false);
   const [isSlotAvailable, setIsSlotAvailable] = useState<boolean | null>(null);
+  const [availabilityReasonCode, setAvailabilityReasonCode] =
+    useState<AvailabilityRejectionReason | null>(null);
   const [availabilityMessage, setAvailabilityMessage] = useState<string | null>(null);
   const [bookedIntervals, setBookedIntervals] = useState<Array<{ startTime: string; endTime: string; status: string }>>([]);
 
@@ -272,40 +288,188 @@ export function SpaceDetailClient({
     );
   }, [space.id]);
 
+  const clientScheduleCheck = useMemo<{
+    available: boolean;
+    reasonCode?: AvailabilityRejectionReason;
+    message?: string;
+  }>(() => {
+    const weekdayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+    if (space.status !== 'approved' || !space.is_active) {
+      return {
+        available: false,
+        reasonCode: 'LISTING_UNPUBLISHED',
+        message: 'This parking space is currently unavailable.',
+      };
+    }
+    if (space.admin_availability_override === 'force_closed') {
+      return {
+        available: false,
+        reasonCode: 'ADMIN_FORCE_CLOSED',
+        message: 'This listing is temporarily closed by platform operations.',
+      };
+    }
+    if (space.availability_status === 'closed') {
+      return {
+        available: false,
+        reasonCode: 'CLOSED_BY_OWNER',
+        message: 'The host has temporarily closed this parking space for new bookings.',
+      };
+    }
+
+    const scheduleMode = space.availability_schedule_mode || 'every_day';
+    if (scheduleMode === 'custom_weekly') {
+      const checkDateClosed = (dStr: string): { closed: boolean; dayName?: string } => {
+        if (!dStr) return { closed: false };
+        const probeMs = new Date(localDateTimeToUtcIso(dStr, '12:00', listingTimezone)).getTime();
+        if (isNaN(probeMs)) return { closed: false };
+        const parts = getLocalPartsInTimezone(probeMs, listingTimezone);
+        const dayRules = weeklyRules.filter(
+          (r) => r.day_of_week === parts.dayOfWeek && r.is_enabled !== false
+        );
+        return {
+          closed: dayRules.length === 0,
+          dayName: weekdayNames[parts.dayOfWeek] || 'this day',
+        };
+      };
+
+      const startDayStatus = checkDateClosed(startDate);
+      if (startDayStatus.closed) {
+        return {
+          available: false,
+          reasonCode: 'OUTSIDE_WEEKLY_SCHEDULE',
+          message: `This parking space is closed on ${startDayStatus.dayName} (${startDate}) per the host's operating schedule.`,
+        };
+      }
+      if (endDate && endDate !== startDate) {
+        const endDayStatus = checkDateClosed(endDate);
+        if (endDayStatus.closed) {
+          return {
+            available: false,
+            reasonCode: 'OUTSIDE_WEEKLY_SCHEDULE',
+            message: `This parking space is closed on ${endDayStatus.dayName} (${endDate}) per the host's operating schedule.`,
+          };
+        }
+      }
+    }
+
+    const startIso = localDateTimeToUtcIso(startDate, startTime, listingTimezone);
+    const endIso = localDateTimeToUtcIso(endDate, endTime, listingTimezone);
+    const startMs = new Date(startIso).getTime();
+    const endMs = new Date(endIso).getTime();
+
+    if (isNaN(startMs) || isNaN(endMs) || endMs <= startMs) {
+      return {
+        available: false,
+        reasonCode: 'INVALID_TIME_RANGE',
+        message: 'Departure date and time must be strictly after arrival date and time.',
+      };
+    }
+
+    const evalRes = evaluateSpaceAvailability({
+      space,
+      startTime: startIso,
+      endTime: endIso,
+      vehicleType,
+      rules: weeklyRules,
+    });
+
+    if (!evalRes.available) {
+      return {
+        available: false,
+        reasonCode: evalRes.reasonCode,
+        message: evalRes.customerMessage,
+      };
+    }
+
+    return { available: true };
+  }, [space, weeklyRules, startDate, startTime, endDate, endTime, vehicleType, listingTimezone]);
+
   useEffect(() => {
     let cancelled = false;
 
     async function checkSlot() {
-      const startIso = localDateTimeToUtcIso(startDate, startTime, listingTimezone);
-      const endIso = localDateTimeToUtcIso(endDate, endTime, listingTimezone);
-      const startMs = new Date(startIso).getTime();
-      const endMs = new Date(endIso).getTime();
-
-      if (isNaN(startMs) || isNaN(endMs) || endMs <= startMs) {
-        setIsSlotAvailable(null);
-        setAvailabilityMessage(null);
+      if (!clientScheduleCheck.available) {
+        setIsSlotAvailable(false);
+        setAvailabilityReasonCode(clientScheduleCheck.reasonCode || null);
+        setAvailabilityMessage(clientScheduleCheck.message || null);
+        setBookedIntervals([]);
+        setIsCheckingAvailability(false);
         return;
       }
 
+      const startIso = localDateTimeToUtcIso(startDate, startTime, listingTimezone);
+      const endIso = localDateTimeToUtcIso(endDate, endTime, listingTimezone);
+
+      setBookedIntervals([]);
       setIsCheckingAvailability(true);
       try {
-        const result = await checkSpaceAvailabilityAction({
-          spaceId: space.id,
-          startTime: startIso,
-          endTime: endIso,
-          vehicleType,
-        });
+        let result: {
+          available: boolean;
+          reasonCode?: AvailabilityRejectionReason;
+          intervals?: Array<{ startTime: string; endTime: string; status: string }>;
+          error?: string;
+        } | null = null;
 
-        if (!cancelled) {
-          setIsSlotAvailable(result.available);
-          setAvailabilityMessage(result.error || null);
-          if (result.intervals) {
-            setBookedIntervals(result.intervals);
+        try {
+          const actionRes = await checkSpaceAvailabilityAction({
+            spaceId: space.id,
+            startTime: startIso,
+            endTime: endIso,
+            vehicleType,
+          });
+          if (actionRes && typeof actionRes.available === 'boolean') {
+            result = {
+              available: actionRes.available,
+              reasonCode: actionRes.reasonCode as AvailabilityRejectionReason | undefined,
+              intervals: actionRes.intervals,
+              error: actionRes.error,
+            };
+          }
+        } catch {
+          // Fall back cleanly to HTTP route if server action transport fails
+        }
+
+        if (!result) {
+          const qs = new URLSearchParams({
+            spaceId: space.id,
+            startTime: startIso,
+            endTime: endIso,
+            vehicleType,
+          });
+          const res = await fetch(`/api/availability/check?${qs.toString()}`, { cache: 'no-store' });
+          if (res.ok) {
+            const json = await res.json();
+            if (typeof json?.available === 'boolean') {
+              result = {
+                available: json.available,
+                reasonCode: json.reasonCode,
+                intervals: json.busyIntervals,
+                error: json.message || json.error,
+              };
+            }
           }
         }
-      } catch (err) {
+
         if (!cancelled) {
-          setIsSlotAvailable(true); // Don't permanently block on transient network glitch
+          if (result) {
+            setIsSlotAvailable(result.available);
+            setAvailabilityReasonCode(result.reasonCode || null);
+            setAvailabilityMessage(result.error || null);
+            if (result.intervals) {
+              setBookedIntervals(result.intervals);
+            }
+          } else {
+            setIsSlotAvailable(null);
+            setAvailabilityReasonCode(null);
+            setAvailabilityMessage('Unable to verify real-time slot availability. Please refresh and try again.');
+          }
+        }
+      } catch {
+        if (!cancelled) {
+          setIsSlotAvailable(null);
+          setAvailabilityReasonCode(null);
+          setAvailabilityMessage('Unable to verify real-time slot availability. Please try again.');
         }
       } finally {
         if (!cancelled) {
@@ -319,13 +483,42 @@ export function SpaceDetailClient({
     return () => {
       cancelled = true;
     };
-  }, [space.id, startDate, startTime, endDate, endTime, vehicleType, listingTimezone, realtimeAvailabilityTick]);
+  }, [
+    space.id,
+    startDate,
+    startTime,
+    endDate,
+    endTime,
+    vehicleType,
+    listingTimezone,
+    realtimeAvailabilityTick,
+    clientScheduleCheck,
+  ]);
+
+  const isEffectivelyAvailable =
+    clientScheduleCheck.available && isSlotAvailable === true && !isCheckingAvailability;
+  const isExplicitlyUnavailable =
+    !clientScheduleCheck.available || isSlotAvailable === false;
+  const effectiveReasonCode =
+    (!clientScheduleCheck.available ? clientScheduleCheck.reasonCode : null) ||
+    availabilityReasonCode;
+  const effectiveUnavailableMessage =
+    (!clientScheduleCheck.available ? clientScheduleCheck.message : null) ||
+    availabilityMessage ||
+    'This parking spot is unavailable for your selected date or time. Please choose another window.';
 
   // -------------------------------------------------------------
   // 6. Step 2 -> Step 3 Action: Customer Clicks "Book Now"
   // -------------------------------------------------------------
   async function handleBookNowClick() {
     setErrorMessage(null);
+
+    if (!clientScheduleCheck.available) {
+      setErrorMessage(
+        clientScheduleCheck.message || 'This parking space is unavailable for the selected date and time.'
+      );
+      return;
+    }
 
     const startIso = localDateTimeToUtcIso(startDate, startTime, listingTimezone);
     const endIso = localDateTimeToUtcIso(endDate, endTime, listingTimezone);
@@ -336,12 +529,44 @@ export function SpaceDetailClient({
     }
 
     if (isSlotAvailable === false) {
-      setErrorMessage(
-        availabilityMessage ||
-          'This parking spot is reserved by another driver for your chosen time. Please choose another arrival or departure time.'
-      );
+      setErrorMessage(effectiveUnavailableMessage);
       return;
     }
+
+    // Authoritative server check immediately prior to opening checkout
+    setIsCheckingAvailability(true);
+    try {
+      const qs = new URLSearchParams({
+        spaceId: space.id,
+        startTime: startIso,
+        endTime: endIso,
+        vehicleType,
+      });
+      const res = await fetch(`/api/availability/check?${qs.toString()}`, { cache: 'no-store' });
+      if (res.ok) {
+        const latest = await res.json();
+        if (!latest?.available) {
+          setIsSlotAvailable(false);
+          setAvailabilityReasonCode(latest?.reasonCode || null);
+          setAvailabilityMessage(latest?.message || effectiveUnavailableMessage);
+          setErrorMessage(latest?.message || effectiveUnavailableMessage);
+          setIsCheckingAvailability(false);
+          return;
+        }
+        setIsSlotAvailable(true);
+      } else if (isSlotAvailable !== true) {
+        setErrorMessage('Unable to confirm slot availability right now. Please try again.');
+        setIsCheckingAvailability(false);
+        return;
+      }
+    } catch {
+      if (isSlotAvailable !== true) {
+        setErrorMessage('Unable to confirm slot availability right now. Please try again.');
+        setIsCheckingAvailability(false);
+        return;
+      }
+    }
+    setIsCheckingAvailability(false);
 
     // Check if customer already has a valid persistent session
     const mem = await getCustomerMemoryAction();
@@ -841,7 +1066,7 @@ export function SpaceDetailClient({
                   : 'Open for Reservations'}
               </span>
             </div>
-            {(space.availability_schedule_mode || 'every_day') === 'every_day' || weeklyRules.length === 0 ? (
+            {(space.availability_schedule_mode || 'every_day') === 'every_day' ? (
               <p className="text-xs text-muted-foreground">
                 Open every day (00:00 – 23:59 {listingTimezone}), subject to active reservations and owner maintenance schedules.
               </p>
@@ -849,10 +1074,18 @@ export function SpaceDetailClient({
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
                 {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((dayLabel, idx) => {
                   const dayRules = weeklyRules.filter((r) => r.day_of_week === idx && r.is_enabled);
+                  const isClosed = dayRules.length === 0;
                   return (
-                    <div key={dayLabel} className="p-2 rounded-control bg-surface-muted/70 border border-border/60">
+                    <div
+                      key={dayLabel}
+                      className={`p-2 rounded-control border ${
+                        isClosed
+                          ? 'bg-red-50/70 border-red-200/80'
+                          : 'bg-surface-muted/70 border-border/60'
+                      }`}
+                    >
                       <span className="font-bold text-foreground block">{dayLabel}</span>
-                      <span className="text-muted-foreground">
+                      <span className={isClosed ? 'text-red-700 font-semibold' : 'text-muted-foreground'}>
                         {dayRules.length > 0
                           ? dayRules.map((r) => `${r.start_time.slice(0, 5)}–${r.end_time.slice(0, 5)}`).join(', ')
                           : 'Closed'}
@@ -940,7 +1173,13 @@ export function SpaceDetailClient({
                   <input
                     type="date"
                     value={startDate}
-                    onChange={(e) => setStartDate(e.target.value)}
+                    onChange={(e) => {
+                      const nextStart = e.target.value;
+                      setStartDate(nextStart);
+                      if (nextStart && (!endDate || nextStart > endDate)) {
+                        setEndDate(nextStart);
+                      }
+                    }}
                     required
                     min={todayStr}
                     className="w-full px-2.5 py-1.5 text-xs bg-surface-muted border border-border rounded-control focus:outline-none focus:border-primary text-foreground"
@@ -1022,24 +1261,45 @@ export function SpaceDetailClient({
               )}
 
               {/* Real-Time Availability Conflict Warning Banner */}
-              {isCheckingAvailability ? (
+              {isCheckingAvailability && clientScheduleCheck.available ? (
                 <div className="p-3 bg-surface-muted border border-border rounded-control text-xs flex items-center gap-2 text-muted-foreground animate-pulse">
                   <Loader2 className="w-4 h-4 animate-spin text-primary shrink-0" />
                   <span>Checking slot availability for selected hours...</span>
                 </div>
-              ) : isSlotAvailable === false ? (
+              ) : isExplicitlyUnavailable ? (
                 <div className="p-3.5 bg-red-50 border border-red-300 text-red-900 rounded-control text-xs space-y-2 animate-in fade-in">
                   <div className="flex items-start gap-2">
                     <AlertCircle className="w-4 h-4 mt-0.5 text-red-600 shrink-0" />
                     <div>
-                      <strong className="block font-bold text-red-800 text-[12px]">⚠️ Slot Already Booked for this Time</strong>
+                      <strong className="block font-bold text-red-800 text-[12px]">
+                        {effectiveReasonCode === 'OUTSIDE_WEEKLY_SCHEDULE'
+                          ? '⚠️ Closed on Selected Day / Operating Hours'
+                          : effectiveReasonCode === 'CLOSED_BY_OWNER' ||
+                              effectiveReasonCode === 'ADMIN_FORCE_CLOSED' ||
+                              effectiveReasonCode === 'LISTING_UNPUBLISHED'
+                            ? '⚠️ Listing Not Accepting Bookings'
+                            : effectiveReasonCode === 'INVALID_TIME_RANGE'
+                              ? '⚠️ Invalid Arrival / Departure Range'
+                              : effectiveReasonCode === 'DURATION_OUT_OF_RANGE'
+                                ? '⚠️ Booking Duration Out of Range'
+                                : effectiveReasonCode === 'VEHICLE_INCOMPATIBLE'
+                                  ? '⚠️ Vehicle Type Not Supported'
+                                  : effectiveReasonCode === 'LEAD_TIME_NOT_MET'
+                                    ? '⚠️ Advance Notice Required'
+                                    : effectiveReasonCode === 'ACTIVE_HOLD_CONFLICT'
+                                      ? '⏳ Temporarily Held by Another Driver'
+                                      : effectiveReasonCode === 'OVERSTAY_OCCUPIED' || effectiveReasonCode === 'UNCONFIRMED_DEPARTURE'
+                                        ? '⚠️ Ongoing Occupancy Protection'
+                                        : effectiveReasonCode === 'BLOCKED_BY_OWNER'
+                                          ? '⚠️ Space Blocked by Host for Selected Time'
+                                          : '⚠️ Slot Already Booked for this Time'}
+                      </strong>
                       <span className="text-[11px] text-red-700 leading-tight block mt-0.5">
-                        {availabilityMessage ||
-                          'Another user has booked or reserved this parking bay during these hours. Please choose another arrival or departure time.'}
+                        {effectiveUnavailableMessage}
                       </span>
                     </div>
                   </div>
-                  {bookedIntervals.length > 0 && (
+                  {bookedIntervals.length > 0 && effectiveReasonCode === 'BOOKED_CONFLICT' && (
                     <div className="pt-2 border-t border-red-200/80 text-[10px] text-red-700">
                       <span className="font-semibold">Occupied windows on {startDate}:</span>
                       <div className="flex flex-wrap gap-1.5 mt-1">
@@ -1048,17 +1308,34 @@ export function SpaceDetailClient({
                             key={i}
                             className="px-2 py-0.5 rounded bg-red-100 text-red-800 font-mono font-medium border border-red-200"
                           >
-                            {int.startTime.slice(11, 16)} – {int.endTime.slice(11, 16)}
+                            {new Date(int.startTime).toLocaleTimeString('en-IN', {
+                              timeZone: listingTimezone,
+                              hour: '2-digit',
+                              minute: '2-digit',
+                              hour12: true,
+                            })}{' '}
+                            –{' '}
+                            {new Date(int.endTime).toLocaleTimeString('en-IN', {
+                              timeZone: listingTimezone,
+                              hour: '2-digit',
+                              minute: '2-digit',
+                              hour12: true,
+                            })}
                           </span>
                         ))}
                       </div>
                     </div>
                   )}
                 </div>
-              ) : isSlotAvailable === true ? (
+              ) : isEffectivelyAvailable ? (
                 <div className="p-2.5 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-control text-xs flex items-center gap-2 font-medium">
                   <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
                   <span>Slot is available for these hours!</span>
+                </div>
+              ) : availabilityMessage ? (
+                <div className="p-2.5 bg-amber-50 border border-amber-200 text-amber-800 rounded-control text-xs flex items-center gap-2 font-medium">
+                  <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
+                  <span>{availabilityMessage}</span>
                 </div>
               ) : null}
 
@@ -1066,23 +1343,14 @@ export function SpaceDetailClient({
               <button
                 type="button"
                 onClick={handleBookNowClick}
-                disabled={
-                  space.status !== 'approved' ||
-                  !space.is_active ||
-                  space.availability_status === 'closed' ||
-                  space.admin_availability_override === 'force_closed' ||
-                  isSlotAvailable === false ||
-                  isCheckingAvailability
-                }
+                disabled={!isEffectivelyAvailable}
                 className={`w-full py-3 px-4 text-white text-sm font-bold rounded-control shadow-md transition-all flex items-center justify-center gap-2 ${
-                  space.availability_status === 'closed' ||
-                  space.admin_availability_override === 'force_closed' ||
-                  isSlotAvailable === false
+                  isExplicitlyUnavailable
                     ? 'bg-red-600/85 cursor-not-allowed hover:bg-red-600'
-                    : 'bg-primary hover:bg-primary-hover disabled:opacity-60'
+                    : 'bg-primary hover:bg-primary-hover disabled:opacity-60 disabled:cursor-not-allowed'
                 }`}
               >
-                {isCheckingAvailability ? (
+                {isCheckingAvailability && clientScheduleCheck.available ? (
                   <>
                     <Loader2 className="w-4 h-4 animate-spin" />
                     <span>Verifying Slot...</span>
@@ -1092,10 +1360,20 @@ export function SpaceDetailClient({
                     <AlertCircle className="w-4 h-4" />
                     <span>Currently Not Accepting Bookings</span>
                   </>
-                ) : isSlotAvailable === false ? (
+                ) : effectiveReasonCode === 'OUTSIDE_WEEKLY_SCHEDULE' ? (
+                  <>
+                    <AlertCircle className="w-4 h-4" />
+                    <span>Closed on Selected Day / Hours</span>
+                  </>
+                ) : isExplicitlyUnavailable ? (
                   <>
                     <AlertCircle className="w-4 h-4" />
                     <span>Unavailable for Selected Time</span>
+                  </>
+                ) : !isEffectivelyAvailable ? (
+                  <>
+                    <AlertCircle className="w-4 h-4" />
+                    <span>Select Available Time</span>
                   </>
                 ) : (
                   <>
@@ -1122,44 +1400,47 @@ export function SpaceDetailClient({
             <span className="text-lg font-black text-foreground">₹{space.hourly_rate}</span>
             <span className="text-xs text-muted-foreground">/ hr</span>
           </div>
-          {isSlotAvailable === false ? (
-            <div className="text-[11px] font-bold text-red-600">Occupied for selected hours</div>
+          {isExplicitlyUnavailable ? (
+            <div className="text-[11px] font-bold text-red-600">
+              {effectiveReasonCode === 'OUTSIDE_WEEKLY_SCHEDULE'
+                ? 'Closed on selected day'
+                : 'Unavailable for selected hours'}
+            </div>
           ) : livePricing ? (
             <div className="text-[11px] font-semibold text-primary">
               Est. ₹{livePricing.totalAmount.toFixed(0)} ({livePricing.totalHours} hr{livePricing.totalHours > 1 ? 's' : ''})
             </div>
           ) : (
-            <div className="text-[10px] text-muted-foreground">Select date & time</div>
+            <div className="text-[10px] text-muted-foreground">Select valid date &amp; time</div>
           )}
         </div>
 
         <button
           type="button"
           onClick={handleBookNowClick}
-          disabled={
-            space.status !== 'approved' ||
-            !space.is_active ||
-            space.availability_status === 'closed' ||
-            space.admin_availability_override === 'force_closed' ||
-            isSlotAvailable === false ||
-            isCheckingAvailability
-          }
+          disabled={!isEffectivelyAvailable}
           className={`py-2.5 px-6 text-white text-xs font-bold rounded-control shadow-md flex items-center gap-1.5 min-h-[44px] ${
-            space.availability_status === 'closed' ||
-            space.admin_availability_override === 'force_closed' ||
-            isSlotAvailable === false
+            isExplicitlyUnavailable
               ? 'bg-red-600/85 cursor-not-allowed'
-              : 'bg-primary hover:bg-primary-hover disabled:opacity-50'
+              : 'bg-primary hover:bg-primary-hover disabled:opacity-50 disabled:cursor-not-allowed'
           }`}
         >
-          {isCheckingAvailability ? (
+          {isCheckingAvailability && clientScheduleCheck.available ? (
             <Loader2 className="w-3.5 h-3.5 animate-spin" />
-          ) : isSlotAvailable === false ? (
+          ) : isExplicitlyUnavailable ? (
             <AlertCircle className="w-3.5 h-3.5" />
           ) : (
             <ChevronRight className="w-4 h-4" />
           )}
-          <span>{isSlotAvailable === false ? 'Slot Booked' : 'Book Slot'}</span>
+          <span>
+            {effectiveReasonCode === 'OUTSIDE_WEEKLY_SCHEDULE'
+              ? 'Closed'
+              : isExplicitlyUnavailable
+                ? 'Unavailable'
+                : isEffectivelyAvailable
+                  ? 'Book Slot'
+                  : 'Select Time'}
+          </span>
         </button>
       </div>
 

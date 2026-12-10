@@ -9,6 +9,7 @@ import {
   setAccountPasswordWithOtpAction,
 } from '@/server/actions/auth-actions';
 import { sendOtpAction } from '@/server/actions/otp-actions';
+import { isStaffRole } from '@/lib/auth/rbac';
 import {
   Car,
   Mail,
@@ -61,6 +62,19 @@ export default function LoginPage() {
     return () => clearInterval(timer);
   }, [otpCooldown]);
 
+  function resolvePostLoginUrl(role?: string): string {
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      const target = params.get('redirect') || params.get('next');
+      if (target && target.startsWith('/') && !target.startsWith('//')) {
+        return target;
+      }
+    }
+    if (isStaffRole(role)) return '/admin';
+    if (role === 'provider') return '/host';
+    return '/account';
+  }
+
   // -------------------------------------------------------------
   // Handler 1: Email & Password Sign In
   // -------------------------------------------------------------
@@ -75,29 +89,27 @@ export default function LoginPage() {
     formData.append('email', email);
     formData.append('password', password);
 
-    const result = await loginAction(formData);
+    try {
+      const result = await loginAction(formData);
 
-    if (result?.error) {
-      setError(result.error);
-      if ((result as any).code) {
-        setErrorCode((result as any).code);
-      }
-      if ((result as any).phone) {
-        setErrorPhone((result as any).phone);
-      }
-      setLoading(false);
-    } else if (result?.success) {
-      const params = new URLSearchParams(window.location.search);
-      const redirectTarget = params.get('redirect');
-      if (redirectTarget && redirectTarget.startsWith('/')) {
-        window.location.href = redirectTarget;
-      } else if (result.role === 'admin' || result.role === 'super_admin') {
-        window.location.href = '/admin';
-      } else if (result.role === 'provider') {
-        window.location.href = '/host';
+      if (result?.error) {
+        setError(result.error);
+        if ((result as any).code) {
+          setErrorCode((result as any).code);
+        }
+        if ((result as any).phone) {
+          setErrorPhone((result as any).phone);
+        }
+        setLoading(false);
+      } else if (result?.success) {
+        window.location.assign(resolvePostLoginUrl(result.role));
       } else {
-        window.location.href = '/account';
+        setError('Unable to sign in right now. Please try again.');
+        setLoading(false);
       }
+    } catch (err: any) {
+      setError(err?.message || 'Sign in failed unexpectedly. Please try again.');
+      setLoading(false);
     }
   }
 
@@ -115,16 +127,21 @@ export default function LoginPage() {
     }
 
     setLoading(true);
-    const result = await sendOtpAction(cleanPhone);
-    setLoading(false);
+    try {
+      const result = await sendOtpAction(cleanPhone);
+      setLoading(false);
 
-    if (result.error) {
-      setError(result.error);
-    } else if (result.success) {
-      setOtpSent(true);
-      setOtpCooldown(result.cooldownSeconds || 60);
-      setDevCode(result.devCode || null);
-      setSuccessMessage(result.message || `Verification code sent to +91 ${cleanPhone}`);
+      if (result.error) {
+        setError(result.error);
+      } else if (result.success) {
+        setOtpSent(true);
+        setOtpCooldown(result.cooldownSeconds || 60);
+        setDevCode(result.devCode || null);
+        setSuccessMessage(result.message || `Verification code sent to +91 ${cleanPhone}`);
+      }
+    } catch (err: any) {
+      setLoading(false);
+      setError(err?.message || 'Unable to send OTP right now. Please try again.');
     }
   }
 
@@ -142,26 +159,24 @@ export default function LoginPage() {
     }
 
     setLoading(true);
-    const result = await customerLoginWithOtpAction({
-      phone: cleanPhone,
-      otp: otp.trim(),
-    });
-    setLoading(false);
+    try {
+      const result = await customerLoginWithOtpAction({
+        phone: cleanPhone,
+        otp: otp.trim(),
+      });
 
-    if (result.error) {
-      setError(result.error);
-    } else if (result.success) {
-      const params = new URLSearchParams(window.location.search);
-      const redirectTarget = params.get('redirect');
-      if (redirectTarget && redirectTarget.startsWith('/')) {
-        window.location.href = redirectTarget;
-      } else if (result.role === 'admin' || result.role === 'super_admin') {
-        window.location.href = '/admin';
-      } else if (result.role === 'provider') {
-        window.location.href = '/host';
+      if (result.error) {
+        setLoading(false);
+        setError(result.error);
+      } else if (result.success) {
+        window.location.assign(resolvePostLoginUrl(result.role));
       } else {
-        window.location.href = '/account';
+        setLoading(false);
+        setError('Unable to verify OTP right now. Please try again.');
       }
+    } catch (err: any) {
+      setLoading(false);
+      setError(err?.message || 'OTP verification failed unexpectedly. Please try again.');
     }
   }
 
@@ -194,27 +209,26 @@ export default function LoginPage() {
     }
 
     setLoading(true);
-    const result = await setAccountPasswordWithOtpAction({
-      phone: cleanPhone,
-      otp: otp.trim(),
-      newPassword,
-      email: email || undefined,
-    });
-    setLoading(false);
+    try {
+      const result = await setAccountPasswordWithOtpAction({
+        phone: cleanPhone,
+        otp: otp.trim(),
+        newPassword,
+        email: email || undefined,
+      });
+      setLoading(false);
 
-    if (result.error) {
-      setError(result.error);
-    } else if (result.success) {
-      setSuccessMessage('Password saved successfully! Redirecting to your dashboard...');
-      setTimeout(() => {
-        if (result.role === 'admin' || result.role === 'super_admin') {
-          window.location.href = '/admin';
-        } else if (result.role === 'provider') {
-          window.location.href = '/host';
-        } else {
-          window.location.href = '/account';
-        }
-      }, 1000);
+      if (result.error) {
+        setError(result.error);
+      } else if (result.success) {
+        setSuccessMessage('Password saved successfully! Redirecting to your dashboard...');
+        setTimeout(() => {
+          window.location.assign(resolvePostLoginUrl(result.role));
+        }, 700);
+      }
+    } catch (err: any) {
+      setLoading(false);
+      setError(err?.message || 'Failed to update password. Please try again.');
     }
   }
 

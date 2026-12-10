@@ -28,6 +28,7 @@ import {
   LogOut,
   AlertTriangle,
   Send,
+  Zap,
   Loader2,
   X,
   PhoneCall,
@@ -530,6 +531,11 @@ export function HostBookingsClient({
                           <span className="font-mono text-[11px] font-semibold text-foreground">
                             {b.booking_customer_reference || b.booking_reference}
                           </span>
+                          {(b.source === 'quick_book' || b.booking_type === 'instant') && (
+                            <span className="inline-flex w-fit items-center gap-1 text-[10px] font-extrabold uppercase px-2 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-300">
+                              <Zap className="w-3 h-3" /> Quick Book
+                            </span>
+                          )}
                           <span className="text-[10px] text-muted-foreground">
                             {b.customer_display_name || 'Verified Parker'}
                           </span>

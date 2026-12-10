@@ -3,14 +3,18 @@ import fs from "node:fs";
 import path from "node:path";
 
 // Permanent root-cause safeguard:
-// Guarantee all required Next.js manifests exist on cold start so that
-// base-server and next-server never throw ENOENT or MODULE_NOT_FOUND during on-demand compilation.
-try {
-  const dotNext = path.resolve(process.cwd(), ".next");
-  const serverDir = path.join(dotNext, "server");
-  if (!fs.existsSync(serverDir)) {
-    fs.mkdirSync(serverDir, { recursive: true });
-  }
+// Guarantee all required Next.js manifests exist on dev/runtime cold start so that
+// base-server and next-server never throw ENOENT during on-demand compilation.
+const isBuildCommand = process.argv.some((arg) => arg === "build");
+const customDistDir = process.env.NEXT_DIST_DIR?.trim();
+
+if (!isBuildCommand) {
+  try {
+    const dotNext = path.resolve(process.cwd(), customDistDir || ".next");
+    const serverDir = path.join(dotNext, "server");
+    if (!fs.existsSync(serverDir)) {
+      fs.mkdirSync(serverDir, { recursive: true });
+    }
 
   const routesManifestPath = path.join(dotNext, "routes-manifest.json");
   if (!fs.existsSync(routesManifestPath)) {
@@ -58,15 +62,17 @@ try {
     fs.writeFileSync(pagesManifestPath, "{}", "utf8");
   }
 
-  const appPathsManifestPath = path.join(serverDir, "app-paths-manifest.json");
-  if (!fs.existsSync(appPathsManifestPath)) {
-    fs.writeFileSync(appPathsManifestPath, "{}", "utf8");
+    const appPathsManifestPath = path.join(serverDir, "app-paths-manifest.json");
+    if (!fs.existsSync(appPathsManifestPath)) {
+      fs.writeFileSync(appPathsManifestPath, "{}", "utf8");
+    }
+  } catch {
+    // Non-blocking fallback
   }
-} catch {
-  // Non-blocking fallback
 }
 
 const nextConfig: NextConfig = {
+  ...(customDistDir ? { distDir: customDistDir } : {}),
   reactStrictMode: true,
   // Treat all backend Supabase libraries as external server packages.
   // Instructs Next.js webpack to resolve them natively from node_modules,

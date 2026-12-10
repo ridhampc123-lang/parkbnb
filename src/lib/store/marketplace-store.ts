@@ -41,6 +41,8 @@ import {
   NotificationJob,
   NotificationDelivery,
   AdminCommissionSummary,
+  QuickBookingSettings,
+  BookingPriceQuote,
 } from '@/types/database';
 import { evaluateSpaceAvailability } from '@/lib/availability/availability-engine';
 import {
@@ -173,6 +175,8 @@ class MarketplaceStore {
   private localities: Map<string, Locality> = new Map();
   private guides: Map<string, HowItWorksGuide> = new Map();
   private guidesInitialized = false;
+  private quickBookingSettings: Map<string, QuickBookingSettings> = new Map();
+  private bookingPriceQuotes: Map<string, BookingPriceQuote> = new Map();
   private saveTimer: ReturnType<typeof setTimeout> | null = null;
   private diskWriteInFlight = false;
   private settings: PlatformSettings = {
@@ -201,6 +205,12 @@ class MarketplaceStore {
       'Private Driveway Parking Space',
       'Open-Air Visitor Parking Bay',
     ],
+    quickBookEnabled: true,
+    quickBookHoldMinutes: 5,
+    quickBookMinDurationMinutes: 30,
+    quickBookMaxDurationMinutes: 480,
+    quickBookAllowedDurations: [30, 60, 120, 180, 240],
+    quickBookRadiusStepsKm: [1, 2, 3, 5],
   };
 
   constructor() {
@@ -273,6 +283,8 @@ class MarketplaceStore {
       localities: Array.from(this.localities.entries()),
       guides: Array.from(this.guides.entries()),
       guidesInitialized: this.guidesInitialized,
+      quickBookingSettings: Array.from(this.quickBookingSettings.entries()),
+      bookingPriceQuotes: Array.from(this.bookingPriceQuotes.entries()),
       ledger: this.ledger,
       reviews: this.reviews,
       tickets: this.tickets,
@@ -498,6 +510,16 @@ class MarketplaceStore {
       if (Array.isArray(data.deletionRequests)) {
         for (const [k, v] of data.deletionRequests) {
           this.deletionRequests.set(k, v);
+        }
+      }
+      if (Array.isArray(data.quickBookingSettings)) {
+        for (const [k, v] of data.quickBookingSettings) {
+          this.quickBookingSettings.set(k, v);
+        }
+      }
+      if (Array.isArray(data.bookingPriceQuotes)) {
+        for (const [k, v] of data.bookingPriceQuotes) {
+          this.bookingPriceQuotes.set(k, v);
         }
       }
       if (Array.isArray(data.ledger) && data.ledger.length > 0) {
@@ -2481,7 +2503,8 @@ class MarketplaceStore {
     excludingCustomerId?: string,
     vehicleType?: VehicleType,
     excludingBookingId?: string,
-    isExtensionWindow?: boolean
+    isExtensionWindow?: boolean,
+    isQuickBook?: boolean
   ) {
     // Resolve space by id or public_id
     let space = this.spaces.get(spaceId);
@@ -2565,6 +2588,9 @@ class MarketplaceStore {
         }
       : undefined;
 
+    const quickBookSettings = this.getQuickBookingSettings(space.id);
+    const globalQuickBookEnabled = this.settings.quickBookEnabled !== false;
+
     return evaluateSpaceAvailability({
       space,
       startTime,
@@ -2580,6 +2606,9 @@ class MarketplaceStore {
       emergencyMaintenanceMode: this.settings.emergencyMaintenanceMode,
       ownerVerified,
       ownerPolicy,
+      isQuickBook,
+      quickBookSettings,
+      globalQuickBookEnabled,
     });
   }
 
@@ -2650,54 +2679,171 @@ class MarketplaceStore {
     return this.checkAvailability(spaceId, startTime, endTime, customerId);
   }
 
-  public createHold(spaceId: string, customerId: string, startTime: string, endTime: string, holdMinutes?: number): BookingHold | null {
-    const minutes = holdMinutes || this.settings.temporaryHoldMinutes || 10;
-    if (!this.checkAvailability(spaceId, startTime, endTime, customerId)) {
+  public createHold(
+    spaceId: string,
+    customerId: string,
+    startTime: string,
+    endTime: string,
+    holdMinutes?: number,
+    opts?: {
+      vehicleId?: string | null;
+      bookingType?: 'instant' | 'scheduled';
+      source?: 'quick_book' | 'scheduled';
+      idempotencyKey?: string | null;
+      quotedPricingJson?: Record<string, unknown> | null;
+      isQuickBook?: boolean;
+    }
+  ): BookingHold | null {
+    const minutes = holdMinutes || (opts?.source === 'quick_book' ? this.settings.quickBookHoldMinutes || 5 : this.settings.temporaryHoldMinutes || 10);
+
+    if (opts?.idempotencyKey) {
+      const existing = Array.from(this.holds.values()).find(
+        (h) =>
+          h.idempotency_key === opts.idempotencyKey &&
+          h.customer_id === customerId &&
+          h.is_active &&
+          (h.status || 'active') === 'active' &&
+          new Date(h.expires_at).getTime() > Date.now()
+      );
+      if (existing) {
+        return existing;
+      }
+    }
+
+    const evalRes = this.evaluateAvailability(
+      spaceId,
+      startTime,
+      endTime,
+      customerId,
+      undefined,
+      undefined,
+      false,
+      opts?.isQuickBook
+    );
+    if (!evalRes.available) {
       return null;
     }
 
-    const holdId = 'hld-' + Math.random().toString(36).substring(2, 9);
+    // Release prior active hold held by same customer on same space
+    for (const [id, h] of this.holds.entries()) {
+      if (h.space_id === spaceId && h.customer_id === customerId && h.is_active) {
+        this.holds.set(id, { ...h, is_active: false, status: 'released', updated_at: new Date().toISOString() });
+      }
+    }
+
+    const holdId = crypto.randomUUID();
+    const nowIso = new Date().toISOString();
     const hold: BookingHold = {
       id: holdId,
       space_id: spaceId,
       customer_id: customerId,
+      vehicle_id: opts?.vehicleId || null,
       start_time: startTime,
       end_time: endTime,
       expires_at: new Date(Date.now() + minutes * 60000).toISOString(),
       is_active: true,
-      created_at: new Date().toISOString(),
+      status: 'active',
+      booking_type: opts?.bookingType || 'scheduled',
+      source: opts?.source || 'scheduled',
+      idempotency_key: opts?.idempotencyKey || null,
+      quoted_pricing_json: opts?.quotedPricingJson || null,
+      created_at: nowIso,
+      updated_at: nowIso,
     };
     this.holds.set(holdId, hold);
+    this.saveToDisk();
     return hold;
   }
 
+  public getHoldById(holdId: string): BookingHold | undefined {
+    return this.holds.get(holdId);
+  }
+
+  public getAllHolds(): BookingHold[] {
+    return Array.from(this.holds.values());
+  }
+
+  public updateHoldRecord(holdId: string, updates: Partial<BookingHold>): BookingHold | null {
+    const existing = this.holds.get(holdId);
+    if (!existing) return null;
+    const updated: BookingHold = {
+      ...existing,
+      ...updates,
+      updated_at: new Date().toISOString(),
+    };
+    this.holds.set(holdId, updated);
+    this.saveToDisk();
+    return updated;
+  }
+
   public releaseHold(spaceId: string, customerId: string) {
+    let changed = false;
     for (const [id, h] of this.holds.entries()) {
-      if (h.space_id === spaceId && h.customer_id === customerId) {
-        this.holds.set(id, { ...h, is_active: false });
+      if (h.space_id === spaceId && h.customer_id === customerId && h.is_active) {
+        this.holds.set(id, { ...h, is_active: false, status: 'released', updated_at: new Date().toISOString() });
+        changed = true;
       }
     }
+    if (changed) this.saveToDisk();
+  }
+
+  public getQuickBookingSettings(listingId: string): QuickBookingSettings | undefined {
+    return this.quickBookingSettings.get(listingId);
+  }
+
+  public getAllQuickBookingSettings(): QuickBookingSettings[] {
+    return Array.from(this.quickBookingSettings.values());
+  }
+
+  public saveQuickBookingSettings(settings: QuickBookingSettings, persist = true): QuickBookingSettings {
+    this.quickBookingSettings.set(settings.listing_id, settings);
+    if (persist) this.saveToDisk();
+    return settings;
+  }
+
+  public saveBookingPriceQuote(quote: BookingPriceQuote): BookingPriceQuote {
+    this.bookingPriceQuotes.set(quote.id, quote);
+    this.saveToDisk();
+    return quote;
+  }
+
+  public getBookingPriceQuote(quoteId: string): BookingPriceQuote | undefined {
+    return this.bookingPriceQuotes.get(quoteId);
   }
 
   public cleanupExpiredHoldsAndOtps(): { expiredHolds: number; expiredBookings: number; expiredOtps: number } {
-    const now = new Date().toISOString();
+    const nowMs = Date.now();
+    const now = new Date(nowMs).toISOString();
     let expiredHolds = 0;
     let expiredBookings = 0;
     let expiredOtps = 0;
 
     for (const [id, h] of this.holds.entries()) {
-      if (h.is_active && h.expires_at < now) {
-        this.holds.set(id, { ...h, is_active: false });
+      if (h.is_active && new Date(h.expires_at).getTime() <= nowMs) {
+        this.holds.set(id, { ...h, is_active: false, status: 'expired', updated_at: now });
         expiredHolds++;
       }
     }
 
     for (const [id, b] of this.bookings.entries()) {
       if (b.status === 'hold_pending') {
+        const linkedHold = b.hold_id ? this.holds.get(b.hold_id) : undefined;
+        const timeoutMs =
+          b.source === 'quick_book' || b.booking_type === 'instant'
+            ? (this.settings.quickBookHoldMinutes || 5) * 60_000
+            : (this.settings.temporaryHoldMinutes || 10) * 60_000;
         const createdMs = new Date(b.created_at).getTime();
-        // 10 minutes past created_at
-        if (Date.now() - createdMs > 10 * 60 * 1000) {
-          this.bookings.set(id, { ...b, status: 'cancelled_by_admin', cancellation_reason: 'Hold reservation expired' });
+        const isExpired = linkedHold
+          ? !linkedHold.is_active || new Date(linkedHold.expires_at).getTime() <= nowMs
+          : nowMs - createdMs > timeoutMs;
+
+        if (isExpired) {
+          this.bookings.set(id, {
+            ...b,
+            status: 'cancelled_by_admin',
+            cancellation_reason: 'Hold reservation expired',
+            updated_at: now,
+          });
           expiredBookings++;
         }
       }
@@ -2707,6 +2853,10 @@ class MarketplaceStore {
       const active = list.filter(otp => otp.expires_at > now);
       expiredOtps += (list.length - active.length);
       this.otps.set(phone, active);
+    }
+
+    if (expiredHolds > 0 || expiredBookings > 0 || expiredOtps > 0) {
+      this.saveToDisk();
     }
 
     return { expiredHolds, expiredBookings, expiredOtps };
@@ -2730,19 +2880,24 @@ class MarketplaceStore {
     space: ParkingSpace,
     startTime: string,
     endTime: string,
-    customCommissionRate?: number | null
+    customCommissionRate?: number | null,
+    opts?: { instantProrate?: boolean }
   ) {
     const startMs = new Date(startTime).getTime();
     const endMs = new Date(endTime).getTime();
-    const diffHours = Math.max(1, Math.ceil((endMs - startMs) / (1000 * 60 * 60)));
+    const durationMinutes = Math.max(15, Math.round((endMs - startMs) / 60_000));
+    const exactHours = Math.max(0.25, Math.round((durationMinutes / 60) * 100) / 100);
+    const diffHours = opts?.instantProrate
+      ? exactHours
+      : Math.max(1, Math.ceil((endMs - startMs) / (1000 * 60 * 60)));
 
     let baseAmount = 0;
     if (diffHours >= 24 && space.daily_rate) {
       const days = Math.floor(diffHours / 24);
       const remainingHours = diffHours % 24;
-      baseAmount = (days * space.daily_rate) + (remainingHours * space.hourly_rate);
+      baseAmount = Math.round(((days * space.daily_rate) + (remainingHours * space.hourly_rate)) * 100) / 100;
     } else {
-      baseAmount = diffHours * space.hourly_rate;
+      baseAmount = Math.round(diffHours * space.hourly_rate * 100) / 100;
     }
 
     const hostCustomRate = this.providerProfiles.get(space.provider_id)?.commission_rate;

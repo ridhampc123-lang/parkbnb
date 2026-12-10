@@ -24,7 +24,8 @@ import {
   MapPin,
   Video,
   Bell,
-  RotateCcw
+  RotateCcw,
+  Zap,
 } from 'lucide-react';
 import { logoutAction } from '@/server/actions/auth-actions';
 import { PortalLiveSync } from '@/components/realtime/portal-live-sync';
@@ -63,6 +64,7 @@ export function AdminSidebar({
       badgeColor: 'bg-amber-500/20 text-amber-300 border-amber-500/30'
     },
     { href: '/admin/listings', label: 'All Parking Spaces', icon: Car },
+    { href: '/admin/quick-book', label: 'Quick Book Ops', icon: Zap },
     { href: '/admin/locations', label: 'Cities & Locations', icon: MapPin },
     { href: '/admin/bookings', label: 'Driver Manifest', icon: Calendar },
   ];
@@ -210,8 +212,8 @@ export function AdminSidebar({
         </div>
       )}
 
-      {/* Desktop Persistent Sidebar (Shown on >= md screens) */}
-      <aside className="hidden md:flex w-64 bg-slate-900 border-r border-slate-800 flex-col shrink-0 min-h-screen">
+      {/* Desktop Persistent Sidebar (Viewport-locked, never scrolls with main page) */}
+      <aside className="hidden md:flex w-64 bg-slate-900 border-r border-slate-800 flex-col shrink-0 md:h-screen md:sticky md:top-0 overflow-hidden">
         {/* Brand Header */}
         <div className="p-5 border-b border-slate-800 flex items-center justify-between shrink-0">
           <Link href="/admin" className="flex items-center gap-2.5 font-bold text-lg text-white tracking-tight">
@@ -226,7 +228,7 @@ export function AdminSidebar({
         </div>
 
         {/* Navigation Menu */}
-        <nav className="flex-1 p-3 space-y-4 overflow-y-auto">
+        <nav className="flex-1 p-3 space-y-4 overflow-y-auto overscroll-contain">
           {/* Main Controls */}
           <div className="space-y-1">
             <div className="px-3 text-[10px] uppercase font-mono font-bold text-slate-500 tracking-wider">

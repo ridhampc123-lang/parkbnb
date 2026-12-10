@@ -2,6 +2,7 @@ import { getServerSession } from '@/lib/auth/session';
 import { getLocalStore } from '@/lib/store/marketplace-store';
 import { repository } from '@/lib/db/supabase-repository';
 import { locationRepo } from '@/lib/location/location-repository';
+import { quickBookService } from '@/lib/quick-book/quick-book-service';
 import { redirect, notFound } from 'next/navigation';
 import { HostSpaceDetailClient } from './space-detail-client';
 
@@ -25,11 +26,12 @@ export default async function HostSpaceDetailPage({ params }: HostSpaceDetailPag
     notFound();
   }
 
-  const [allBookings, blocks, states, cities] = await Promise.all([
+  const [allBookings, blocks, states, cities, quickBookSettings] = await Promise.all([
     repository.getBookingsByProvider(session.user.id),
     Promise.resolve(store.getAvailabilityBlocks(id)),
     locationRepo.getStates({ activeOnly: true }),
     locationRepo.getCities({ activeOnly: true }),
+    quickBookService.getListingSettings(space),
   ]);
 
   const spaceBookings = allBookings.filter((b) => b.space_id === id);
@@ -43,6 +45,7 @@ export default async function HostSpaceDetailPage({ params }: HostSpaceDetailPag
       blocks={blocks}
       availableStates={states}
       availableCities={cities}
+      initialQuickBookSettings={quickBookSettings}
     />
   );
 }

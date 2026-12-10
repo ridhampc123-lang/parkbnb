@@ -23,7 +23,7 @@ export default async function AdminNotificationsPage() {
   ]);
 
   return (
-    <div className="bg-surface rounded-card p-5 sm:p-6 border border-border">
+    <div className="bg-surface text-foreground rounded-card p-5 sm:p-6 border border-border">
       <NotificationCenter
         userId={session.user.id}
         portalTitle="Admin Operations"

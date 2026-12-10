@@ -17,12 +17,13 @@ import {
   BookingHold,
   VehicleType,
   OwnerOverstayPolicy,
+  QuickBookingSettings,
 } from '@/types/database';
 import {
   evaluateSpaceAvailability,
   AvailabilityEvaluationResult,
 } from './availability-engine';
-import { DEFAULT_PARKING_TIMEZONE } from './timezone';
+import { DEFAULT_PARKING_TIMEZONE, localDateTimeToUtcIso } from './timezone';
 
 function isSchemaFallbackError(err: any): boolean {
   if (!err) return false;
@@ -278,6 +279,7 @@ export class AvailabilityRepository {
       isExtensionWindow?: boolean;
       vehicleType?: VehicleType;
       enforceLeadTime?: boolean;
+      isQuickBook?: boolean;
     }
   ): Promise<AvailabilityEvaluationResult> {
     const store = getLocalStore();
@@ -301,10 +303,12 @@ export class AvailabilityRepository {
     let holds: BookingHold[] = [];
     let ownerVerified = true;
     let ownerPolicy: OwnerOverstayPolicy = DEFAULT_OVERSTAY_POLICY;
+    let quickBookSettings: QuickBookingSettings | null = store.getQuickBookingSettings(space.id) || null;
+    let globalQuickBookEnabled = store.getPlatformSettings().quickBookEnabled !== false;
 
     if (supabase && this.isLivePostgres()) {
       try {
-        const [rulesRes, blocksRes, bookingsRes, holdsRes, provRes] = await Promise.all([
+        const [rulesRes, blocksRes, bookingsRes, holdsRes, provRes, qbRes, platRes] = await Promise.all([
           supabase.from('availability_rules').select('*').eq('space_id', validSpaceId),
           supabase.from('provider_blocks').select('*').eq('space_id', validSpaceId),
           supabase
@@ -321,6 +325,16 @@ export class AvailabilityRepository {
             .from('provider_profiles')
             .select('*')
             .eq('id', ensureValidUuid(space.provider_id))
+            .maybeSingle(),
+          supabase
+            .from('quick_booking_settings')
+            .select('*')
+            .eq('listing_id', validSpaceId)
+            .maybeSingle(),
+          supabase
+            .from('platform_settings')
+            .select('quick_book_enabled')
+            .eq('id', 'default')
             .maybeSingle(),
         ]);
 
@@ -355,6 +369,36 @@ export class AvailabilityRepository {
 
         if (!bookingsRes.error && bookingsRes.data) {
           bookings = bookingsRes.data as Booking[];
+
+          // Auto-heal & auto-complete past confirmed/active bookings whose end_time already passed
+          const nowMs = Date.now();
+          const nowIso = new Date(nowMs).toISOString();
+          const expiredPastIds = bookings
+            .filter(
+              (b) =>
+                (b.status === 'confirmed' || b.status === 'active') &&
+                b.checkout_status !== 'OVERSTAY_CONFIRMED' &&
+                b.occupancy_status !== 'overstay_confirmed' &&
+                !isNaN(new Date(b.end_time).getTime()) &&
+                new Date(b.end_time).getTime() <= nowMs
+            )
+            .map((b) => b.id);
+
+          if (expiredPastIds.length > 0 && supabase) {
+            void supabase
+              .from('bookings')
+              .update({
+                status: 'completed',
+                booking_state: 'completed',
+                checkout_status: 'CHECKOUT_COMPLETED',
+                occupancy_status: 'vacant_confirmed',
+                gate_status: 'checked_out',
+                departure_confirmed_at: nowIso,
+                updated_at: nowIso,
+              })
+              .in('id', expiredPastIds)
+              .in('status', ['confirmed', 'active']);
+          }
         }
         if (!holdsRes.error && holdsRes.data) {
           holds = holdsRes.data as BookingHold[];
@@ -364,6 +408,13 @@ export class AvailabilityRepository {
             provRes.data.verification_status !== 'suspended' &&
             provRes.data.verification_status !== 'rejected';
           ownerPolicy = resolveOwnerOverstayPolicy(provRes.data as any);
+        }
+        if (!qbRes.error && qbRes.data) {
+          quickBookSettings = qbRes.data as QuickBookingSettings;
+          store.saveQuickBookingSettings(quickBookSettings, false);
+        }
+        if (!platRes.error && platRes.data && typeof platRes.data.quick_book_enabled === 'boolean') {
+          globalQuickBookEnabled = platRes.data.quick_book_enabled;
         }
       } catch (e) {
         console.warn('[AvailabilityRepo] evaluateSpace DB lookup warning:', e);
@@ -384,7 +435,8 @@ export class AvailabilityRepository {
         options?.excludingCustomerId,
         options?.vehicleType,
         options?.excludingBookingId,
-        options?.isExtensionWindow
+        options?.isExtensionWindow,
+        options?.isQuickBook
       );
     }
 
@@ -406,6 +458,9 @@ export class AvailabilityRepository {
       ownerVerified,
       ownerPolicy,
       enforceLeadTime: options?.enforceLeadTime,
+      isQuickBook: options?.isQuickBook,
+      quickBookSettings,
+      globalQuickBookEnabled,
     });
   }
 
@@ -416,12 +471,13 @@ export class AvailabilityRepository {
     spaceIds: string[],
     startTime: string,
     endTime: string,
-    vehicleType?: VehicleType
+    vehicleType?: VehicleType,
+    isQuickBook = false
   ): Promise<Record<string, { available: boolean; reasonCode?: string; message?: string }>> {
     const result: Record<string, { available: boolean; reasonCode?: string; message?: string }> = {};
     await Promise.all(
       spaceIds.map(async (id) => {
-        const evalRes = await this.evaluateSpace(id, startTime, endTime, { vehicleType });
+        const evalRes = await this.evaluateSpace(id, startTime, endTime, { vehicleType, isQuickBook });
         result[id] = {
           available: evalRes.available,
           reasonCode: evalRes.reasonCode,
@@ -894,11 +950,28 @@ export class AvailabilityRepository {
     dateStr?: string
   ): Promise<Array<{ startTime: string; endTime: string; status: 'booked' | 'held' | 'unavailable' }>> {
     const store = getLocalStore();
+    const space = (await repository.getSpaceById(spaceId)) || store.getSpaceById(spaceId);
+    const timezone = space?.availability_timezone || DEFAULT_PARKING_TIMEZONE;
     const intervals: Array<{ startTime: string; endTime: string; status: 'booked' | 'held' | 'unavailable' }> = [];
+
+    let dayStartMs = -Infinity;
+    let dayEndMs = Infinity;
+    if (dateStr && /^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+      dayStartMs = new Date(localDateTimeToUtcIso(dateStr, '00:00', timezone)).getTime();
+      dayEndMs = dayStartMs + 24 * 60 * 60_000;
+    }
+
+    const overlapsSelectedDay = (startIso: string, endIso: string): boolean => {
+      const sMs = new Date(startIso).getTime();
+      const eMs = new Date(endIso).getTime();
+      if (isNaN(sMs) || isNaN(eMs)) return false;
+      return sMs < dayEndMs && eMs > dayStartMs;
+    };
 
     const blocks = await this.getSpaceBlocks(spaceId);
     for (const blk of blocks) {
-      if (!dateStr || blk.start_time.startsWith(dateStr) || blk.end_time.startsWith(dateStr)) {
+      if (blk.is_active === false) continue;
+      if (overlapsSelectedDay(blk.start_time, blk.end_time)) {
         // NEVER expose private owner note/reason to customers!
         intervals.push({
           startTime: blk.start_time,
@@ -908,13 +981,53 @@ export class AvailabilityRepository {
       }
     }
 
-    const storeBooked = store.getBookedIntervals(spaceId, dateStr);
+    const nowMs = Date.now();
+    const validSpaceId = ensureValidUuid(space?.id || spaceId);
+    const supabase = await this.getClient();
+
+    if (supabase && this.isLivePostgres()) {
+      try {
+        const { data: liveBookings } = await supabase
+          .from('bookings')
+          .select('start_time, end_time, status, created_at, checkout_status, occupancy_status')
+          .eq('space_id', validSpaceId)
+          .in('status', ['confirmed', 'active', 'hold_pending']);
+
+        for (const b of (liveBookings || []) as any[]) {
+          const bEndMs = new Date(b.end_time).getTime();
+          const isOverstay =
+            b.occupancy_status === 'overstay_confirmed' || b.checkout_status === 'OVERSTAY_CONFIRMED';
+          if (b.status === 'hold_pending') {
+            if (new Date(b.created_at).getTime() + 10 * 60_000 <= nowMs) continue;
+          } else if (!isOverstay && !isNaN(bEndMs) && bEndMs <= nowMs) {
+            continue;
+          }
+
+          if (overlapsSelectedDay(b.start_time, b.end_time)) {
+            intervals.push({
+              startTime: b.start_time,
+              endTime: b.end_time,
+              status: b.status === 'hold_pending' ? 'held' : 'booked',
+            });
+          }
+        }
+        return intervals;
+      } catch {
+        // Fall through safely to store intervals
+      }
+    }
+
+    const storeBooked = store.getBookedIntervals(spaceId);
     for (const item of storeBooked) {
-      intervals.push({
-        startTime: item.startTime,
-        endTime: item.endTime,
-        status: item.status === 'hold_pending' ? 'held' : 'booked',
-      });
+      const endMs = new Date(item.endTime).getTime();
+      if (!isNaN(endMs) && endMs <= nowMs) continue;
+      if (overlapsSelectedDay(item.startTime, item.endTime)) {
+        intervals.push({
+          startTime: item.startTime,
+          endTime: item.endTime,
+          status: item.status === 'hold_pending' ? 'held' : 'booked',
+        });
+      }
     }
 
     return intervals;

@@ -16,6 +16,7 @@ import {
   RotateCcw,
   LogIn,
   Loader2,
+  Zap,
 } from 'lucide-react';
 import { Booking } from '@/types/database';
 import { customerCheckInAction } from '@/server/actions/booking-actions';
@@ -316,6 +317,16 @@ export function BookingsClient({ initialBookings }: { initialBookings: Booking[]
                       <span className="font-mono text-xs font-bold text-foreground bg-surface-muted px-2 py-0.5 rounded border border-border">
                         {b.booking_reference}
                       </span>
+                      {b.source === 'quick_book' || b.booking_type === 'instant' ? (
+                        <span className="inline-flex items-center gap-1 text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300">
+                          <Zap className="w-3 h-3" />
+                          Quick Book
+                        </span>
+                      ) : (
+                        <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200">
+                          Scheduled
+                        </span>
+                      )}
                       {(b.owner_public_id || b.space?.owner_public_id) && (
                         <span className="font-mono text-[11px] font-bold text-purple-800 bg-purple-50 px-2 py-0.5 rounded border border-purple-200">
                           Owner ID: {b.owner_public_id || b.space?.owner_public_id}
