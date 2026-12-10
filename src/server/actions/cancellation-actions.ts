@@ -6,6 +6,7 @@ import { getServerSession } from '@/lib/auth/session';
 import { hasPermission } from '@/lib/auth/rbac';
 import { repository } from '@/lib/db/supabase-repository';
 import { cancellationRepo } from '@/lib/cancellation/cancellation-repository';
+import { legalRepository } from '@/lib/legal/legal-repository';
 import { createRazorpayOrder, getRazorpayServerCredentials } from '@/lib/cancellation/razorpay-gateway';
 import { calculateRefundEligibility } from '@/lib/cancellation/state-machine';
 import { realtimeBus } from '@/lib/realtime/event-bus';
@@ -73,6 +74,46 @@ export async function acceptCancellationPolicyAction(params: {
 
   if (!res.success) {
     return { error: res.error || 'Could not record policy acceptance.' };
+  }
+
+  // Record unified checkout consent in legal_acceptances (Terms & Cancellation/Refund)
+  try {
+    const publishedDocs = await legalRepository.getAllPublishedDocuments();
+    await legalRepository.recordBulkLegalAcceptances([
+      {
+        userId: session.user.id,
+        userPublicRef: session.profile?.customer_public_id || null,
+        documentId: publishedDocs.cancellation_refund.id,
+        documentType: 'cancellation_refund',
+        documentVersion: params.policyVersion || publishedDocs.cancellation_refund.version,
+        accepted: true,
+        acceptanceContext: 'checkout',
+        relatedBookingId: params.bookingId,
+        ipAddress,
+        userAgent,
+        metadata: {
+          checkoutSessionRef: params.checkoutSessionRef || null,
+          cancellationPolicyId: params.policyId,
+        },
+      },
+      {
+        userId: session.user.id,
+        userPublicRef: session.profile?.customer_public_id || null,
+        documentId: publishedDocs.terms_and_conditions.id,
+        documentType: 'terms_and_conditions',
+        documentVersion: publishedDocs.terms_and_conditions.version,
+        accepted: true,
+        acceptanceContext: 'checkout',
+        relatedBookingId: params.bookingId,
+        ipAddress,
+        userAgent,
+        metadata: {
+          checkoutSessionRef: params.checkoutSessionRef || null,
+        },
+      },
+    ]);
+  } catch (legalErr) {
+    console.warn('[Cancellation] Unified legal acceptance logging notice:', legalErr);
   }
 
   return { success: true, acceptance: res.acceptance };
@@ -593,6 +634,7 @@ export async function adminCreatePolicyVersionAction(params: {
   });
 
   revalidatePath('/admin/cancellations');
+  revalidatePath('/cancellation-refund');
   revalidatePath('/cancellation-policy');
   return res;
 }

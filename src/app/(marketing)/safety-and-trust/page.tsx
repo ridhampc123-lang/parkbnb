@@ -425,7 +425,7 @@ export default function SafetyAndTrustPage() {
                   <td className="p-3.5 sm:p-4 text-emerald-900 bg-emerald-50/30 font-medium">
                     <div className="flex items-start gap-1.5">
                       <Check className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                      <span><strong>Double-Entry Escrow Ledger:</strong> 100% automated refund on cancellation up to 2 hrs before arrival; host paid only upon verified completion.</span>
+                      <span><strong>Double-Entry Escrow Ledger:</strong> Payments are captured via Razorpay with verified refunds for owner unavailability or confirmed disputes per our Cancellation &amp; Refund Policy.</span>
                     </div>
                   </td>
                 </tr>
@@ -548,8 +548,8 @@ export default function SafetyAndTrustPage() {
         </div>
 
         <div className="pt-3 border-t border-border flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
-          <span>Official Safety & Legal Inquiries: <strong className="text-foreground font-mono">safety@parkbnb.in</strong></span>
-          <span>Emergency Security Hotline available 24/7 on all active passes</span>
+          <span>Official Safety, Privacy &amp; Legal Inquiries: <Link href="/contact" className="text-primary font-bold hover:underline">Contact Support &amp; Grievance Desk</Link></span>
+          <span>Use your active booking pass or Account Support for urgent assistance</span>
         </div>
       </section>
       </div>

@@ -11,6 +11,7 @@ import { HostNavbar } from '@/components/layout/host-navbar';
 import { HostFooter } from '@/components/layout/host-footer';
 import { HostBottomNav } from '@/components/layout/host-bottom-nav';
 import { CustomerBottomNav } from '@/components/layout/customer-bottom-nav';
+import { legalRepository } from '@/lib/legal/legal-repository';
 
 /**
  * Shared layout shell for shared marketplace/info routes:
@@ -22,7 +23,10 @@ export async function AdaptiveMarketplaceShell({
 }: {
   children: React.ReactNode;
 }) {
-  const session = await getServerSession();
+  const [session, legalSettings] = await Promise.all([
+    getServerSession(),
+    legalRepository.getBusinessSettings(),
+  ]);
   const isVerified = hasVerifiedSession(session);
 
   if (isVerified && session.user && session.profile) {
@@ -40,9 +44,7 @@ export async function AdaptiveMarketplaceShell({
             }}
           />
           <main className="flex-1 flex flex-col">{children}</main>
-          <div className="hidden md:block">
-            <HostFooter />
-          </div>
+          <HostFooter />
           <HostBottomNav />
         </div>
       );
@@ -68,9 +70,7 @@ export async function AdaptiveMarketplaceShell({
             }}
           />
           <main className="flex-1 flex flex-col">{children}</main>
-          <div className="hidden md:block">
-            <UserFooter initialCityLabel={cityLabel} />
-          </div>
+          <UserFooter initialCityLabel={cityLabel} />
           <CustomerBottomNav isAuthenticated unreadAlertsCount={unreadAlerts} />
         </div>
       );
@@ -81,9 +81,7 @@ export async function AdaptiveMarketplaceShell({
     <div className="min-h-screen flex flex-col pb-20 md:pb-0">
       <Navbar />
       <main className="flex-1 flex flex-col">{children}</main>
-      <div className="hidden md:block">
-        <Footer />
-      </div>
+      <Footer operatorName={legalSettings.legal_entity_name} />
       <CustomerBottomNav
         isAuthenticated={isVerified}
         userRole={isVerified ? session.role : undefined}

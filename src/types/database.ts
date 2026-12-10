@@ -97,6 +97,8 @@ export interface Profile {
     in_app_notifications?: boolean;
     data_retention_days?: number;
   };
+  deleted_at?: string | null;
+  anonymized_at?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -129,6 +131,8 @@ export interface ProviderProfile {
   booking_restriction_status?: OwnerRestrictionStatus;
   restriction_reason?: string | null;
   restricted_at?: string | null;
+  deleted_at?: string | null;
+  anonymized_at?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -247,6 +251,8 @@ export interface QuickBookingSettings {
   operating_hours_start?: string | null;
   operating_hours_end?: string | null;
   available_days?: number[];
+  deleted_at?: string | null;
+  anonymized_at?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -441,6 +447,8 @@ export interface BookingExtension {
   razorpay_signature?: string | null;
   idempotency_key: string;
   rejection_reason?: string | null;
+  deleted_at?: string | null;
+  anonymized_at?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -563,6 +571,8 @@ export interface RefundRecord {
   reason: string;
   status: 'requested' | 'processing' | 'completed' | 'rejected';
   transaction_reference?: string;
+  deleted_at?: string | null;
+  anonymized_at?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -579,6 +589,8 @@ export interface SupportTicket {
   internal_notes?: string | null;
   assigned_to?: string | null;
   messages?: any[];
+  deleted_at?: string | null;
+  anonymized_at?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -754,6 +766,8 @@ export interface HowItWorksGuide {
   display_order: number;
   is_published: boolean;
   created_by?: string | null;
+  deleted_at?: string | null;
+  anonymized_at?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -795,6 +809,8 @@ export interface NotificationDevice {
   is_active: boolean;
   last_seen_at: string;
   revoked_at?: string | null;
+  deleted_at?: string | null;
+  anonymized_at?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -808,6 +824,8 @@ export interface NotificationPreferencesRecord {
   booking_alerts_enabled: boolean;
   overstay_alerts_enabled: boolean;
   admin_alerts_enabled: boolean;
+  deleted_at?: string | null;
+  anonymized_at?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -828,6 +846,8 @@ export interface NotificationJob {
   payload: Record<string, unknown>;
   last_error?: string | null;
   processed_at?: string | null;
+  deleted_at?: string | null;
+  anonymized_at?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -859,6 +879,8 @@ export interface CancellationPolicy {
   is_active: boolean;
   effective_from: string;
   created_by?: string | null;
+  deleted_at?: string | null;
+  anonymized_at?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -1002,6 +1024,8 @@ export interface BookingConversation {
   last_message_preview?: string | null;
   customer_unread_count: number;
   provider_unread_count: number;
+  deleted_at?: string | null;
+  anonymized_at?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -1035,4 +1059,214 @@ export interface MessagingConversationView {
   counterpart_role: 'customer' | 'provider';
   unread_count: number;
   can_send: boolean;
+}
+
+// ============================================================================
+// LEGAL, POLICY VERSIONING, CONSENT & DATA DELETION TYPES
+// ============================================================================
+
+export type LegalDocumentType =
+  | 'privacy_policy'
+  | 'terms_and_conditions'
+  | 'cancellation_refund'
+  | 'data_deletion'
+  | 'contact'
+  | 'about';
+
+export type LegalDocumentStatus = 'draft' | 'published' | 'archived';
+
+export type LegalAcceptanceType =
+  | 'privacy_policy'
+  | 'terms_and_conditions'
+  | 'cancellation_refund'
+  | 'data_deletion'
+  | 'owner_responsibilities'
+  | 'marketing_communications';
+
+export type LegalAcceptanceContext =
+  | 'registration'
+  | 'checkout'
+  | 'owner_listing'
+  | 'policy_update';
+
+export type DeletionRequestStatus =
+  | 'pending'
+  | 'under_review'
+  | 'approved'
+  | 'rejected'
+  | 'processing'
+  | 'completed';
+
+export type ContactCategory =
+  | 'booking_support'
+  | 'owner_support'
+  | 'payment_refund'
+  | 'privacy_deletion'
+  | 'complaint_grievance'
+  | 'general';
+
+export interface LegalBusinessSettings {
+  id: string;
+  brand_name: string;
+  legal_entity_name?: string | null;
+  company_registration_cin?: string | null;
+  gstin?: string | null;
+  registered_address?: string | null;
+  support_email?: string | null;
+  support_phone?: string | null;
+  privacy_email?: string | null;
+  grievance_officer_name?: string | null;
+  grievance_officer_designation?: string | null;
+  grievance_officer_email?: string | null;
+  grievance_officer_phone?: string | null;
+  grievance_officer_address?: string | null;
+  governing_jurisdiction: string;
+  updated_by?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface LegalDocument {
+  id: string;
+  document_type: LegalDocumentType;
+  title: string;
+  slug: string;
+  version: string;
+  summary?: string | null;
+  content: string;
+  status: LegalDocumentStatus;
+  requires_reconsent: boolean;
+  effective_at?: string | null;
+  published_at?: string | null;
+  created_by?: string | null;
+  updated_by?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface LegalAcceptance {
+  id: string;
+  user_id?: string | null;
+  user_public_ref?: string | null;
+  document_id?: string | null;
+  document_type: LegalAcceptanceType;
+  document_version: string;
+  accepted: boolean;
+  accepted_at: string;
+  acceptance_context: LegalAcceptanceContext;
+  related_booking_id?: string | null;
+  marketing_consent: boolean;
+  ip_address?: string | null;
+  user_agent?: string | null;
+  metadata?: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface AccountDeletionObligationsSnapshot {
+  checkedAt: string;
+  userRole: string;
+  activeBookingsCount: number;
+  upcomingBookingsCount: number;
+  overdueBookingsCount: number;
+  unresolvedCancellationsCount: number;
+  openDisputesCount: number;
+  activeListingsCount: number;
+  outstandingOwnerPayoutInr: number;
+  historicalBookingsCount: number;
+  historicalPaymentsCount: number;
+  hasBlockingObligations: boolean;
+  blockingReasons: string[];
+  retentionRequired: boolean;
+  retentionReasons: string[];
+}
+
+export interface AccountDeletionRequest {
+  id: string;
+  request_reference: string;
+  user_id?: string | null;
+  user_public_ref?: string | null;
+  user_role: string;
+  reason: string;
+  status: DeletionRequestStatus;
+  reauthenticated_at?: string | null;
+  requested_at: string;
+  reviewed_at?: string | null;
+  reviewed_by?: string | null;
+  completed_at?: string | null;
+  rejection_reason?: string | null;
+  retention_reason?: string | null;
+  retention_review_date?: string | null;
+  obligations_snapshot?: AccountDeletionObligationsSnapshot | Record<string, unknown>;
+  processing_summary?: Record<string, unknown>;
+  created_at: string;
+  updated_at: string;
+  user_summary?: {
+    public_id?: string | null;
+    role: string;
+    status?: string;
+    masked_name?: string;
+  };
+}
+
+export interface AccountDeletionAdminNote {
+  id: string;
+  deletion_request_id: string;
+  author_id?: string | null;
+  author_role: string;
+  note: string;
+  created_at: string;
+}
+
+export interface DataRetentionRecord {
+  id: string;
+  deletion_request_id?: string | null;
+  subject_ref: string;
+  data_category:
+    | 'payment_transactions'
+    | 'tax_accounting'
+    | 'booking_records'
+    | 'consent_evidence'
+    | 'dispute_fraud';
+  legal_basis: string;
+  retention_review_date: string;
+  status: 'retained' | 'reviewed' | 'purged';
+  notes?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ContactSubmission {
+  id: string;
+  reference_number: string;
+  user_id?: string | null;
+  name: string;
+  email: string;
+  phone?: string | null;
+  category: ContactCategory;
+  booking_reference?: string | null;
+  subject: string;
+  message: string;
+  status: 'new' | 'in_progress' | 'resolved' | 'closed';
+  ip_hash?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface LegalAuditLog {
+  id: string;
+  actor_id?: string | null;
+  actor_role: string;
+  action: string;
+  entity_type:
+    | 'legal_document'
+    | 'legal_acceptance'
+    | 'deletion_request'
+    | 'business_settings'
+    | 'contact_submission'
+    | 'data_retention';
+  entity_id: string;
+  target_user_id?: string | null;
+  details: string;
+  metadata?: Record<string, unknown>;
+  created_at: string;
 }

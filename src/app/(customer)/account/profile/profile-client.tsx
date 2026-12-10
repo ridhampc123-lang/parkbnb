@@ -7,20 +7,16 @@ import {
   Copy,
   Check,
   Smartphone,
-  Mail,
   Car,
   Bell,
-  Trash2,
-  AlertTriangle,
   Loader2,
   CheckCircle2,
+  AlertTriangle,
   Lock,
 } from 'lucide-react';
 import { Profile, CustomerVehicle } from '@/types/database';
-import {
-  updateCustomerProfileAction,
-  requestAccountDeletionAction,
-} from '@/server/actions/profile-actions';
+import { updateCustomerProfileAction } from '@/server/actions/profile-actions';
+import { AccountDeletionPanel } from '@/components/legal/account-deletion-panel';
 
 interface ProfileClientProps {
   profile: Profile;
@@ -42,11 +38,6 @@ export function ProfileClient({ profile, vehicles }: ProfileClientProps) {
   const [inAppNotifications, setInAppNotifications] = useState(
     profile.privacy_settings?.in_app_notifications ?? true
   );
-
-  // Account Deletion State
-  const [showDeleteModal, setShowDeleteModal] = useState(false);
-  const [deletionReason, setDeletionReason] = useState('');
-  const [deleting, setDeleting] = useState(false);
 
   const customerId = profile.customer_public_id || 'PBN-C-PENDING';
 
@@ -76,25 +67,6 @@ export function ProfileClient({ profile, vehicles }: ProfileClientProps) {
     } else {
       setSuccessMessage('Profile and privacy preferences updated successfully.');
       setTimeout(() => setSuccessMessage(null), 4000);
-    }
-  };
-
-  const handleDeleteRequest = async () => {
-    if (!deletionReason || deletionReason.trim().length < 5) {
-      alert('Please provide a reason for the deletion request.');
-      return;
-    }
-
-    setDeleting(true);
-    const result = await requestAccountDeletionAction(deletionReason);
-    setDeleting(false);
-
-    if (result.error) {
-      alert(result.error);
-    } else {
-      alert(result.message);
-      setShowDeleteModal(false);
-      window.location.href = '/login';
     }
   };
 
@@ -273,75 +245,8 @@ export function ProfileClient({ profile, vehicles }: ProfileClientProps) {
         </div>
       </form>
 
-      {/* Account Deletion Section (DPDP Act Compliance) */}
-      <div className="bg-rose-50/50 rounded-card p-5 border border-rose-200">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <h3 className="text-sm font-bold text-rose-900 flex items-center gap-2">
-              <Trash2 className="w-4 h-4 text-rose-600" />
-              Request Account Deletion & Data Erasure
-            </h3>
-            <p className="text-xs text-rose-700 mt-1 max-w-xl">
-              Under India's Digital Personal Data Protection (DPDP) Act, you have the right to request erasure of your personal data.
-            </p>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => setShowDeleteModal(true)}
-            className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold rounded-control transition-colors shrink-0"
-          >
-            Request Deletion
-          </button>
-        </div>
-      </div>
-
-      {/* Delete Confirmation Modal */}
-      {showDeleteModal && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-surface rounded-card p-6 max-w-md w-full border border-border shadow-xl space-y-4">
-            <h3 className="text-base font-bold text-foreground flex items-center gap-2 text-rose-600">
-              <AlertTriangle className="w-5 h-5 text-rose-600" />
-              Confirm Account Deletion Request
-            </h3>
-            <p className="text-xs text-muted-foreground">
-              This action initiates the permanent purge of your customer profile, saved vehicles, and associated identifiers. Active bookings must be completed or cancelled first.
-            </p>
-
-            <div>
-              <label className="block text-xs font-semibold text-foreground mb-1">
-                Reason for deletion (Mandatory)
-              </label>
-              <textarea
-                value={deletionReason}
-                onChange={(e) => setDeletionReason(e.target.value)}
-                placeholder="Please state why you wish to delete your account..."
-                rows={3}
-                className="w-full px-3 py-2 text-xs rounded-control border border-border bg-background text-foreground"
-              />
-            </div>
-
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setShowDeleteModal(false)}
-                className="px-4 py-2 border border-border text-foreground rounded-control text-xs font-semibold hover:bg-surface-muted"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleDeleteRequest}
-                disabled={deleting}
-                className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-control text-xs font-bold flex items-center gap-1.5"
-              >
-                {deleting && <Loader2 className="w-3 h-3 animate-spin" />}
-                <span>Confirm Erasure</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Legal Policies, Consent History & Account Deletion Workflow */}
+      <AccountDeletionPanel role="customer" userPhone={profile.phone} />
     </div>
   );
 }

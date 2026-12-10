@@ -52,6 +52,11 @@ function RegisterForm() {
   const [upi, setUpi] = useState('');
   const [payoutPref, setPayoutPref] = useState<'bank_transfer' | 'upi'>('bank_transfer');
 
+  // Legal & Consent State (never pre-checked)
+  const [acceptLegal, setAcceptLegal] = useState(false);
+  const [acceptOwnerTerms, setAcceptOwnerTerms] = useState(false);
+  const [marketingConsent, setMarketingConsent] = useState(false);
+
   function resolvePostRegisterUrl(): string {
     const target = searchParams.get('redirect') || searchParams.get('next');
     if (target && target.startsWith('/') && !target.startsWith('//')) {
@@ -95,10 +100,23 @@ function RegisterForm() {
       }
     }
 
+    if (!acceptLegal) {
+      setError('You must read and accept the Privacy Policy and Terms & Conditions to create an account.');
+      return;
+    }
+
+    if (role === 'provider' && !acceptOwnerTerms) {
+      setError('Parking space hosts must acknowledge owner property authority and listing responsibilities.');
+      return;
+    }
+
     setLoading(true);
 
     const formData = new FormData(e.currentTarget);
     formData.set('role', role);
+    formData.set('accept_legal_policies', acceptLegal ? 'true' : 'false');
+    formData.set('accept_owner_responsibilities', acceptOwnerTerms ? 'true' : 'false');
+    formData.set('marketing_consent', marketingConsent ? 'true' : 'false');
 
     if (role === 'provider') {
       formData.set('bank_account_holder', bankHolder.trim());
@@ -393,9 +411,66 @@ function RegisterForm() {
           </div>
         )}
 
+        {/* Legal Consent & Responsibilities (Unchecked by default) */}
+        <div className="space-y-3 pt-2 border-t border-border/80">
+          {role === 'provider' && (
+            <div className="p-3 rounded-control bg-amber-50/70 border border-amber-200 text-[11px] text-amber-950 space-y-1.5">
+              <strong className="font-bold block">Parking Owner Responsibilities</strong>
+              <ul className="list-disc pl-4 space-y-0.5 text-amber-900">
+                <li>You confirm legal ownership, lease authority, or written society/association NOC for each listed space.</li>
+                <li>You must maintain accurate bay specifications, pricing, and operating availability.</li>
+                <li>You must honour confirmed driver bookings and comply with applicable Indian tax and payout rules.</li>
+              </ul>
+              <label className="flex items-start gap-2 pt-1 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={acceptOwnerTerms}
+                  onChange={(e) => setAcceptOwnerTerms(e.target.checked)}
+                  className="mt-0.5 rounded border-amber-400 text-primary focus:ring-primary"
+                />
+                <span className="font-semibold text-amber-950">
+                  I confirm that I hold lawful authority and understand my Parking Owner responsibilities.
+                </span>
+              </label>
+            </div>
+          )}
+
+          <label className="flex items-start gap-2.5 text-xs cursor-pointer">
+            <input
+              type="checkbox"
+              checked={acceptLegal}
+              onChange={(e) => setAcceptLegal(e.target.checked)}
+              className="mt-0.5 rounded border-border text-primary focus:ring-primary"
+            />
+            <span className="text-foreground leading-snug">
+              I have read and agree to ParkBnB&apos;s{' '}
+              <Link href="/privacy-policy" target="_blank" className="text-primary font-bold underline">
+                Privacy Policy
+              </Link>{' '}
+              and{' '}
+              <Link href="/terms-and-conditions" target="_blank" className="text-primary font-bold underline">
+                Terms &amp; Conditions
+              </Link>
+              . <span className="text-danger">*</span>
+            </span>
+          </label>
+
+          <label className="flex items-start gap-2.5 text-xs cursor-pointer">
+            <input
+              type="checkbox"
+              checked={marketingConsent}
+              onChange={(e) => setMarketingConsent(e.target.checked)}
+              className="mt-0.5 rounded border-border text-primary focus:ring-primary"
+            />
+            <span className="text-muted-foreground leading-snug">
+              Optional: I would like to receive product updates and parking announcements from ParkBnB.
+            </span>
+          </label>
+        </div>
+
         <button
           type="submit"
-          disabled={loading}
+          disabled={loading || !acceptLegal || (role === 'provider' && !acceptOwnerTerms)}
           className="w-full flex items-center justify-center gap-2 py-2.5 px-4 bg-primary hover:bg-primary-hover text-white text-sm font-semibold rounded-control shadow transition-colors disabled:opacity-60"
         >
           {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <span>{role === 'provider' ? 'Register Host Account & Payout Details' : 'Create Account'}</span>}

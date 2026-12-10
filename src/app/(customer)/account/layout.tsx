@@ -1,3 +1,4 @@
+import type { Metadata } from 'next';
 import { cookies } from 'next/headers';
 import { getServerSession } from '@/lib/auth/session';
 import { hasVerifiedSession, isStaffRole } from '@/lib/auth/rbac';
@@ -7,8 +8,13 @@ import { UserFooter } from '@/components/layout/user-footer';
 import { CustomerBottomNav } from '@/components/layout/customer-bottom-nav';
 import { CustomerContextBar } from '@/components/layout/customer-context-bar';
 import { notificationService } from '@/lib/notifications/notification-service';
+import { legalRepository } from '@/lib/legal/legal-repository';
+import { ReconsentBanner } from '@/components/legal/reconsent-banner';
 
 export const dynamic = 'force-dynamic';
+export const metadata: Metadata = {
+  robots: { index: false, follow: false },
+};
 
 export default async function CustomerLayout({
   children,
@@ -39,6 +45,7 @@ export default async function CustomerLayout({
   } catch {
     unreadAlerts = 0;
   }
+  const reconsentDocs = await legalRepository.getReconsentRequiredDocuments(session.user.id);
   const firstName = session.profile.full_name?.split(' ')[0] || 'Driver';
 
   return (
@@ -57,6 +64,17 @@ export default async function CustomerLayout({
       <main className="flex-1 max-w-7xl mx-auto w-full px-3 sm:px-6 lg:px-8 py-4 sm:py-6 space-y-4 sm:space-y-6">
         {/* Dynamic City-Aware Context Subheader Bar */}
         <CustomerContextBar firstName={firstName} initialCityName={initialCityName} />
+
+        {reconsentDocs.length > 0 && (
+          <ReconsentBanner
+            pendingDocs={reconsentDocs.map((d) => ({
+              document_type: d.document_type as any,
+              title: d.title,
+              version: d.version,
+              slug: d.slug,
+            }))}
+          />
+        )}
 
         {/* Content View */}
         <div>{children}</div>

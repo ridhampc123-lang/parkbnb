@@ -3,6 +3,7 @@
 import { revalidatePath } from 'next/cache';
 import { getServerSession } from '@/lib/auth/session';
 import { repository } from '@/lib/db/supabase-repository';
+import { legalRepository } from '@/lib/legal/legal-repository';
 import { getLocalStore } from '@/lib/store/marketplace-store';
 
 export async function updateCustomerProfileAction(formData: FormData) {
@@ -46,30 +47,29 @@ export async function requestAccountDeletionAction(reason: string) {
     return { error: 'Authentication required.' };
   }
 
-  if (!reason || reason.trim().length < 5) {
-    return { error: 'Please provide a reason for the account deletion request (minimum 5 characters).' };
+  if (!reason || reason.trim().length < 10) {
+    return { error: 'Please provide a reason for the account deletion request (minimum 10 characters).' };
   }
 
-  const store = getLocalStore();
-  store.recordAuditLog({
-    operator_email: session.profile?.email || 'customer@parkbnb.in',
-    action: 'CUSTOMER_ACCOUNT_DELETION_REQUESTED',
-    category: 'privacy',
-    target_id: session.user.id,
-    target_name: session.profile?.full_name || 'Customer',
-    details: `Customer requested DPDP Act account purge and data erasure. Reason: ${reason}`,
+  const res = await legalRepository.submitDeletionRequest({
+    userId: session.user.id,
+    userRole: session.role,
+    userPublicRef: session.profile?.customer_public_id || null,
+    reason,
+    reauthenticatedAt: new Date().toISOString(),
   });
 
-  // Mark status as 'deleted' or pending purge
-  await repository.updateProfile(session.user.id, {
-    status: 'deleted',
-  });
+  if (!res.success || !res.request) {
+    return { error: res.error || 'Could not submit account deletion request.' };
+  }
 
   revalidatePath('/account');
   revalidatePath('/account/profile');
+  revalidatePath('/admin/legal');
 
   return {
     success: true,
-    message: 'Your account deletion request has been submitted under the DPDP Act. Your personal details will be expunged within statutory timeframes.',
+    request: res.request,
+    message: `Account deletion request (${res.request.request_reference}) submitted for compliance review.`,
   };
 }

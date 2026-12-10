@@ -1280,7 +1280,7 @@ export function SpaceDetailClient({
               </div>
               <p className="text-muted-foreground">
                 Voluntary cancellations on confirmed bookings are restricted and generally non-refundable. Full refunds apply for verified owner unavailability or platform/access failure.{' '}
-                <Link href="/cancellation-policy" className="text-primary font-semibold hover:underline">
+                <Link href="/cancellation-refund" className="text-primary font-semibold hover:underline">
                   Read policy
                 </Link>
               </p>
@@ -2055,9 +2055,17 @@ export function SpaceDetailClient({
                     className="mt-0.5 rounded border-border text-primary focus:ring-primary"
                   />
                   <span className="text-[11px] text-foreground leading-snug">
-                    I have verified all booking details above and explicitly accept ParkBnB&apos;s{' '}
+                    I have verified all booking details above (including arrival/checkout times, grace period &amp; overstay rules) and explicitly accept ParkBnB&apos;s{' '}
                     <Link
-                      href="/cancellation-policy"
+                      href="/terms-and-conditions"
+                      target="_blank"
+                      className="text-primary font-bold underline"
+                    >
+                      Terms &amp; Conditions
+                    </Link>{' '}
+                    and{' '}
+                    <Link
+                      href="/cancellation-refund"
                       target="_blank"
                       className="text-primary font-bold underline"
                     >

@@ -16,6 +16,7 @@ import { ProviderProfile, Profile } from '@/types/database';
 import { updateHostSettingsAction } from '@/server/actions/host-actions';
 import { ownerUpdateOverstayPolicyAction } from '@/server/actions/overstay-actions';
 import { logoutAction } from '@/server/actions/auth-actions';
+import { AccountDeletionPanel } from '@/components/legal/account-deletion-panel';
 
 interface HostSettingsClientProps {
   provider: ProviderProfile | null;
@@ -389,6 +390,9 @@ export function HostSettingsClient({
           </div>
         </div>
       </div>
+
+      {/* Host Legal Consent History & Account Deletion Workflow */}
+      <AccountDeletionPanel role="provider" userPhone={profile?.phone} />
     </div>
   );
 }

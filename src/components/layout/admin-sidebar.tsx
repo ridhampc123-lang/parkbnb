@@ -26,6 +26,7 @@ import {
   Bell,
   RotateCcw,
   Zap,
+  Scale,
 } from 'lucide-react';
 import { logoutAction } from '@/server/actions/auth-actions';
 import { PortalLiveSync } from '@/components/realtime/portal-live-sync';
@@ -77,6 +78,7 @@ export function AdminSidebar({
 
   const operationsNav = [
     { href: '/admin/cancellations', label: 'Cancellation & Refunds', icon: RotateCcw },
+    { href: '/admin/legal', label: 'Legal & Compliance', icon: Scale },
     { href: '/admin/payments', label: 'Financial Ledger & Escrow', icon: DollarSign },
     {
       href: '/admin/disputes',

@@ -185,7 +185,7 @@ export function PaymentsClient({
             <h2 className="text-xs font-bold uppercase tracking-wider text-foreground">
               Refund &amp; Cancellation Status History
             </h2>
-            <Link href="/cancellation-policy" className="text-xs text-primary font-bold hover:underline">
+            <Link href="/cancellation-refund" className="text-xs text-primary font-bold hover:underline">
               Cancellation Policy →
             </Link>
           </div>

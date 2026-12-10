@@ -16,6 +16,7 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
+  metadataBase: new URL(process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000"),
   title: "ParkBnB | Peer-to-Peer Parking Marketplace (India)",
   description: "Reserve verified parking spots before you arrive across Mumbai, Delhi NCR, Bengaluru, Pune, Hyderabad, Chennai, Ahmedabad, and major Indian cities. Covered, secure and EV-ready spaces on hourly, daily and monthly terms.",
   manifest: "/manifest.json",

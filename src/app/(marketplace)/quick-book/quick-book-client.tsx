@@ -557,24 +557,22 @@ export function QuickBookClient({
     setDrawerLoading(true);
     setDrawerError(null);
 
-    if (activePolicy) {
-      const policyRes = await acceptCancellationPolicyAction({
-        bookingId: holdBookingId,
-        policyId: activePolicy.id,
-        policyVersion: activePolicy.policy_version,
-        accepted: true,
-        checkoutSessionRef: activeHold.id,
-        bookingSnapshot: {
-          source: 'quick_book',
-          durationMinutes,
-          totalAmount: holdPricing?.totalAmount,
-        },
-      });
-      if ((policyRes as any)?.error) {
-        setDrawerLoading(false);
-        setDrawerError((policyRes as any).error);
-        return;
-      }
+    const policyRes = await acceptCancellationPolicyAction({
+      bookingId: holdBookingId,
+      policyId: activePolicy?.id || '00000000-0000-4000-a000-000000000100',
+      policyVersion: activePolicy?.policy_version || 'v1.0.0',
+      accepted: true,
+      checkoutSessionRef: activeHold.id,
+      bookingSnapshot: {
+        source: 'quick_book',
+        durationMinutes,
+        totalAmount: holdPricing?.totalAmount,
+      },
+    });
+    if ((policyRes as any)?.error) {
+      setDrawerLoading(false);
+      setDrawerError((policyRes as any).error);
+      return;
     }
 
     const orderRes = await createQuickBookPaymentOrderAction({ bookingId: holdBookingId });
@@ -1350,11 +1348,23 @@ export function QuickBookClient({
                       className="mt-0.5 rounded border-border text-primary"
                     />
                     <span className="text-muted-foreground leading-relaxed">
-                      I accept the{' '}
-                      <strong className="text-foreground">
-                        {activePolicy?.name || 'Standard Parking Cancellation & Overstay Policy'}
-                      </strong>{' '}
-                      and acknowledge that checkout delays past the grace period incur overstay charges.
+                      I accept ParkBnB&apos;s{' '}
+                      <Link
+                        href="/terms-and-conditions"
+                        target="_blank"
+                        className="text-primary font-bold underline"
+                      >
+                        Terms &amp; Conditions
+                      </Link>{' '}
+                      and{' '}
+                      <Link
+                        href="/cancellation-refund"
+                        target="_blank"
+                        className="text-primary font-bold underline"
+                      >
+                        Cancellation &amp; Refund Policy ({activePolicy?.policy_version || 'v1.0.0'})
+                      </Link>
+                      , and acknowledge that checkout delays past the grace period incur overstay charges.
                     </span>
                   </label>
                 )}

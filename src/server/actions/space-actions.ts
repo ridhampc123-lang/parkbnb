@@ -11,6 +11,7 @@ import { parseGoogleMapsUrl, generateGoogleMapsDirectionUrl } from '@/lib/locati
 import { locationRepo } from '@/lib/location/location-repository';
 import { generateSpacePublicId, generateOwnerPublicId } from '@/lib/privacy/customer-privacy';
 import { realtimeBus } from '@/lib/realtime/event-bus';
+import { legalRepository } from '@/lib/legal/legal-repository';
 
 export async function createSpaceAction(formData: FormData) {
   const session = await getServerSession();
@@ -271,6 +272,25 @@ export async function createSpaceAction(formData: FormData) {
   // Only update local store AFTER confirmed database write
   store.createProperty(property);
   store.createSpace(savedSpace);
+
+  const ownerConfirmed = formData.get('owner_authority_confirmed');
+  if (ownerConfirmed === 'true' || ownerConfirmed === 'on') {
+    try {
+      const docs = await legalRepository.getAllPublishedDocuments();
+      await legalRepository.recordLegalAcceptance({
+        userId: session.user.id,
+        userPublicRef: ownerPublicId,
+        documentId: docs.terms_and_conditions.id,
+        documentType: 'owner_responsibilities',
+        documentVersion: docs.terms_and_conditions.version,
+        accepted: true,
+        acceptanceContext: 'owner_listing',
+        metadata: { spaceId, spaceTitle: space.title },
+      });
+    } catch {
+      // Non-blocking
+    }
+  }
 
   // Record Admin Audit Log
   await repository.recordAuditLog({

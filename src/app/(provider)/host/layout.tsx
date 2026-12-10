@@ -1,3 +1,4 @@
+import type { Metadata } from 'next';
 import Link from 'next/link';
 import { getServerSession } from '@/lib/auth/session';
 import { hasVerifiedSession, isStaffRole } from '@/lib/auth/rbac';
@@ -8,8 +9,13 @@ import { repository } from '@/lib/db/supabase-repository';
 import { HostNavbar } from '@/components/layout/host-navbar';
 import { HostFooter } from '@/components/layout/host-footer';
 import { HostBottomNav } from '@/components/layout/host-bottom-nav';
+import { legalRepository } from '@/lib/legal/legal-repository';
+import { ReconsentBanner } from '@/components/legal/reconsent-banner';
 
 export const dynamic = 'force-dynamic';
+export const metadata: Metadata = {
+  robots: { index: false, follow: false },
+};
 
 export default async function HostLayout({
   children,
@@ -27,7 +33,10 @@ export default async function HostLayout({
     redirect('/account');
   }
 
-  const provider = session.user?.id ? await repository.getProviderProfile(session.user.id) : null;
+  const [provider, reconsentDocs] = await Promise.all([
+    session.user?.id ? repository.getProviderProfile(session.user.id) : Promise.resolve(null),
+    session.user?.id ? legalRepository.getReconsentRequiredDocuments(session.user.id) : Promise.resolve([]),
+  ]);
   const isVerified = provider?.verification_status === 'approved';
 
   return (
@@ -93,6 +102,17 @@ export default async function HostLayout({
             </Link>
           </div>
         </div>
+
+        {reconsentDocs.length > 0 && (
+          <ReconsentBanner
+            pendingDocs={reconsentDocs.map((d) => ({
+              document_type: d.document_type as any,
+              title: d.title,
+              version: d.version,
+              slug: d.slug,
+            }))}
+          />
+        )}
 
         {/* Main Content View */}
         <div>{children}</div>

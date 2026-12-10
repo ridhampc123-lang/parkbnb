@@ -1,3 +1,4 @@
+import type { Metadata } from 'next';
 import { getServerSession } from '@/lib/auth/session';
 import { redirect } from 'next/navigation';
 import { hasVerifiedSession, isStaffRole } from '@/lib/auth/rbac';
@@ -8,6 +9,9 @@ import { AdminSidebar } from '@/components/layout/admin-sidebar';
 import { Database, CheckCircle2, ShieldCheck, AlertCircle } from 'lucide-react';
 
 export const dynamic = 'force-dynamic';
+export const metadata: Metadata = {
+  robots: { index: false, follow: false },
+};
 
 export default async function AdminLayout({
   children,

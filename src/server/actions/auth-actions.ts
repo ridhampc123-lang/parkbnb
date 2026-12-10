@@ -1,7 +1,7 @@
 'use server';
 
 import crypto from 'crypto';
-import { cookies } from 'next/headers';
+import { cookies, headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { revalidatePath } from 'next/cache';
 import { getServerSession } from '@/lib/auth/session';
@@ -10,6 +10,7 @@ import { getSupabaseServerClient } from '@/lib/supabase/server';
 import { getSupabaseServiceRoleClient } from '@/lib/supabase/service-role';
 import { getLocalStore } from '@/lib/store/marketplace-store';
 import { repository } from '@/lib/db/supabase-repository';
+import { legalRepository } from '@/lib/legal/legal-repository';
 import { Profile, ProviderProfile, CustomerVehicle, VehicleType } from '@/types/database';
 import { signSessionToken, hashPassword, verifyPassword } from '@/lib/auth/session-token';
 import { getSupabaseConfigStatus } from '@/lib/supabase/config';
@@ -140,6 +141,24 @@ export async function registerAction(formData: FormData) {
   const password = formData.get('password') as string;
   const phone = ((formData.get('phone') as string) || '').replace(/\D/g, '').slice(-10);
   const role = ((formData.get('role') as string) || 'customer') as 'customer' | 'provider';
+  const acceptLegalRaw = formData.get('accept_legal_policies');
+  const acceptOwnerRaw = formData.get('accept_owner_responsibilities');
+  const marketingRaw = formData.get('marketing_consent');
+
+  const acceptLegal = acceptLegalRaw === 'true' || acceptLegalRaw === 'on';
+  const acceptOwner = acceptOwnerRaw === 'true' || acceptOwnerRaw === 'on';
+  const marketingConsent = marketingRaw === 'true' || marketingRaw === 'on';
+
+  if (!acceptLegal) {
+    return {
+      error: 'You must explicitly accept the Privacy Policy and Terms & Conditions to register.',
+    };
+  }
+  if (role === 'provider' && !acceptOwner) {
+    return {
+      error: 'Parking space hosts must acknowledge owner property authority and responsibilities.',
+    };
+  }
 
   const validation = registerSchema.safeParse({ full_name, email, password, phone, role });
   if (!validation.success) {
@@ -308,6 +327,82 @@ export async function registerAction(formData: FormData) {
       updated_at: new Date().toISOString(),
     };
     savedProvider = await repository.upsertProviderProfile(newProvider);
+  }
+
+  // Record explicit legal consent versions using server timestamps
+  try {
+    let ipAddress: string | null = null;
+    let userAgent: string | null = null;
+    try {
+      const hdrs = await headers();
+      ipAddress = hdrs.get('x-forwarded-for')?.split(',')[0]?.trim() || hdrs.get('x-real-ip') || null;
+      userAgent = hdrs.get('user-agent') || null;
+    } catch {
+      // Non-request test context
+    }
+
+    const publishedDocs = await legalRepository.getAllPublishedDocuments();
+    const userPublicRef = savedProvider?.owner_public_id || savedProfile.customer_public_id || null;
+    const acceptancesToSave: Parameters<typeof legalRepository.recordBulkLegalAcceptances>[0] = [
+      {
+        userId,
+        userPublicRef,
+        documentId: publishedDocs.privacy_policy.id,
+        documentType: 'privacy_policy',
+        documentVersion: publishedDocs.privacy_policy.version,
+        accepted: true,
+        acceptanceContext: 'registration',
+        marketingConsent,
+        ipAddress,
+        userAgent,
+      },
+      {
+        userId,
+        userPublicRef,
+        documentId: publishedDocs.terms_and_conditions.id,
+        documentType: 'terms_and_conditions',
+        documentVersion: publishedDocs.terms_and_conditions.version,
+        accepted: true,
+        acceptanceContext: 'registration',
+        marketingConsent,
+        ipAddress,
+        userAgent,
+      },
+    ];
+
+    if (role === 'provider') {
+      acceptancesToSave.push({
+        userId,
+        userPublicRef,
+        documentId: publishedDocs.terms_and_conditions.id,
+        documentType: 'owner_responsibilities',
+        documentVersion: publishedDocs.terms_and_conditions.version,
+        accepted: true,
+        acceptanceContext: 'registration',
+        marketingConsent,
+        ipAddress,
+        userAgent,
+      });
+    }
+
+    if (marketingConsent) {
+      acceptancesToSave.push({
+        userId,
+        userPublicRef,
+        documentId: publishedDocs.privacy_policy.id,
+        documentType: 'marketing_communications',
+        documentVersion: publishedDocs.privacy_policy.version,
+        accepted: true,
+        acceptanceContext: 'registration',
+        marketingConsent: true,
+        ipAddress,
+        userAgent,
+      });
+    }
+
+    await legalRepository.recordBulkLegalAcceptances(acceptancesToSave);
+  } catch (consentErr) {
+    console.warn('[Auth] Legal acceptance recording notice:', consentErr);
   }
 
   // 5. Issue persistent 30-day session token cookie

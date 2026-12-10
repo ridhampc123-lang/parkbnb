@@ -1692,10 +1692,20 @@ export function NewSpaceClient({
               </div>
             </div>
 
-            <label className="flex items-center gap-2 text-xs cursor-pointer pt-1">
-              <input type="checkbox" required className="rounded border-border text-primary focus:ring-primary" />
-              <span className="text-foreground text-[11px] font-semibold">
-                I affirm that I am the legal owner or authorized resident of this spot with full authority to host vehicles under local society bye-laws.
+            <label className="flex items-start gap-2 text-xs cursor-pointer pt-1">
+              <input
+                type="checkbox"
+                name="owner_authority_confirmed"
+                value="true"
+                required
+                className="mt-0.5 rounded border-border text-primary focus:ring-primary"
+              />
+              <span className="text-foreground text-[11px] font-semibold leading-snug">
+                I affirm that I am the legal owner or authorized resident of this spot with full authority to host vehicles under local society bye-laws, and accept the{' '}
+                <Link href="/terms-and-conditions" target="_blank" className="text-primary underline">
+                  Terms &amp; Conditions
+                </Link>
+                .
               </span>
             </label>
           </div>
