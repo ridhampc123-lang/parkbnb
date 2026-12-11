@@ -80,7 +80,7 @@ CREATE POLICY "Participants and staff can view booking conversations"
     OR EXISTS (
       SELECT 1 FROM public.profiles p
       WHERE p.id = auth.uid()
-        AND p.role IN ('admin', 'super_admin', 'operations_manager', 'support_agent')
+        AND p.role::text IN ('admin', 'super_admin', 'operations_manager', 'support_agent')
     )
   );
 
@@ -110,7 +110,7 @@ CREATE POLICY "Participants can update their booking conversations"
     OR EXISTS (
       SELECT 1 FROM public.profiles p
       WHERE p.id = auth.uid()
-        AND p.role IN ('admin', 'super_admin', 'operations_manager', 'support_agent')
+        AND p.role::text IN ('admin', 'super_admin', 'operations_manager', 'support_agent')
     )
   );
 
@@ -129,7 +129,7 @@ CREATE POLICY "Participants and staff can read booking messages"
           OR EXISTS (
             SELECT 1 FROM public.profiles p
             WHERE p.id = auth.uid()
-              AND p.role IN ('admin', 'super_admin', 'operations_manager', 'support_agent')
+              AND p.role::text IN ('admin', 'super_admin', 'operations_manager', 'support_agent')
           )
         )
     )

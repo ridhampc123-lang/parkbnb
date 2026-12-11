@@ -65,6 +65,15 @@ CREATE TABLE IF NOT EXISTS public.customer_data_access_logs (
   created_at timestamptz NOT NULL DEFAULT now()
 );
 
+-- Ensure columns exist when customer_data_access_logs was pre-created by an earlier schema
+ALTER TABLE public.customer_data_access_logs ADD COLUMN IF NOT EXISTS staff_id uuid REFERENCES public.profiles(id) ON DELETE RESTRICT;
+ALTER TABLE public.customer_data_access_logs ADD COLUMN IF NOT EXISTS staff_role user_role;
+ALTER TABLE public.customer_data_access_logs ADD COLUMN IF NOT EXISTS booking_reference text;
+ALTER TABLE public.customer_data_access_logs ADD COLUMN IF NOT EXISTS reason text;
+ALTER TABLE public.customer_data_access_logs ADD COLUMN IF NOT EXISTS fields_accessed text[];
+ALTER TABLE public.customer_data_access_logs ADD COLUMN IF NOT EXISTS approval_details text;
+ALTER TABLE public.customer_data_access_logs ADD COLUMN IF NOT EXISTS outcome text;
+
 -- 7. Customer Consents & DPDP Compliance
 CREATE TABLE IF NOT EXISTS public.customer_consents (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -331,15 +340,19 @@ ALTER TABLE public.permissions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.role_permissions ENABLE ROW LEVEL SECURITY;
 
 -- Permissions and Role Permissions: Readable by authenticated staff
+DROP POLICY IF EXISTS "Permissions viewable" ON public.permissions;
 CREATE POLICY "Permissions viewable" ON public.permissions FOR SELECT USING (true);
+DROP POLICY IF EXISTS "Role permissions viewable" ON public.role_permissions;
 CREATE POLICY "Role permissions viewable" ON public.role_permissions FOR SELECT USING (true);
 
 -- Customer Data Access Logs: Viewable only by staff who created the log or super_admin
+DROP POLICY IF EXISTS "Audit logs staff read" ON public.customer_data_access_logs;
 CREATE POLICY "Audit logs staff read" ON public.customer_data_access_logs FOR SELECT USING (
   staff_id = auth.uid() OR public.is_admin()
 );
 
 -- Customer Consents: Manageable by user
+DROP POLICY IF EXISTS "Consents manage own" ON public.customer_consents;
 CREATE POLICY "Consents manage own" ON public.customer_consents FOR ALL USING (
   customer_id = auth.uid() OR public.is_admin()
 );
