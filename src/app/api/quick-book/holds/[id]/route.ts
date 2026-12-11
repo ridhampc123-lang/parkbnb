@@ -6,6 +6,7 @@ import { quickBookService } from '@/lib/quick-book/quick-book-service';
 import { getSupabaseConfigStatus } from '@/lib/supabase/config';
 import { getSupabaseServiceRoleClient } from '@/lib/supabase/service-role';
 import { BookingHold } from '@/types/database';
+import { rejectIfMaintenanceForApi } from '@/lib/maintenance/maintenance-service';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -30,6 +31,8 @@ export async function GET(
     if (!session.isAuthenticated || !session.user) {
       return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
     }
+    const maintRes = await rejectIfMaintenanceForApi(session.role);
+    if (maintRes) return maintRes;
 
     const { id } = await context.params;
     const hold = await fetchHoldRecord(id);
@@ -75,6 +78,8 @@ export async function DELETE(
     if (!session.isAuthenticated || !session.user) {
       return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
     }
+    const maintRes = await rejectIfMaintenanceForApi(session.role);
+    if (maintRes) return maintRes;
 
     const { id } = await context.params;
     const hold = await fetchHoldRecord(id);

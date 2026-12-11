@@ -1,6 +1,6 @@
 import { cookies } from 'next/headers';
 import { getServerSession } from '@/lib/auth/session';
-import { hasVerifiedSession } from '@/lib/auth/rbac';
+import { hasVerifiedSession, isStaffRole } from '@/lib/auth/rbac';
 import { repository } from '@/lib/db/supabase-repository';
 import { notificationService } from '@/lib/notifications/notification-service';
 import { Navbar } from '@/components/ui/navbar';
@@ -12,6 +12,9 @@ import { HostFooter } from '@/components/layout/host-footer';
 import { HostBottomNav } from '@/components/layout/host-bottom-nav';
 import { CustomerBottomNav } from '@/components/layout/customer-bottom-nav';
 import { legalRepository } from '@/lib/legal/legal-repository';
+import { getMaintenanceState } from '@/lib/maintenance/maintenance-service';
+import { MaintenanceGuard } from '@/components/maintenance/maintenance-guard';
+import { MaintenanceScreen } from '@/components/maintenance/maintenance-screen';
 
 /**
  * Shared layout shell for shared marketplace/info routes:
@@ -23,30 +26,54 @@ export async function AdaptiveMarketplaceShell({
 }: {
   children: React.ReactNode;
 }) {
-  const [session, legalSettings] = await Promise.all([
+  const [session, legalSettings, maintenance] = await Promise.all([
     getServerSession(),
     legalRepository.getBusinessSettings(),
+    getMaintenanceState(),
   ]);
   const isVerified = hasVerifiedSession(session);
+
+  if (maintenance.enabled && !(isVerified && isStaffRole(session.role))) {
+    const portalType =
+      isVerified && session.role === 'provider'
+        ? 'host'
+        : isVerified && session.role === 'customer'
+          ? 'customer'
+          : 'public';
+    return (
+      <MaintenanceScreen
+        supportHotline={maintenance.supportHotline}
+        supportEmail={maintenance.supportEmail}
+        portalType={portalType}
+      />
+    );
+  }
 
   if (isVerified && session.user && session.profile) {
     if (session.role === 'provider') {
       const provider = await repository.getProviderProfile(session.user.id);
       return (
-        <div className="min-h-screen flex flex-col bg-background text-foreground pb-20 md:pb-0">
-          <HostNavbar
-            user={{
-              id: session.user.id,
-              fullName: session.profile.full_name || 'Host',
-              email: session.profile.email || '',
-              role: session.role,
-              verificationStatus: provider?.verification_status,
-            }}
-          />
-          <main className="flex-1 flex flex-col">{children}</main>
-          <HostFooter />
-          <HostBottomNav />
-        </div>
+        <MaintenanceGuard
+          initialEnabled={maintenance.enabled}
+          supportHotline={maintenance.supportHotline}
+          supportEmail={maintenance.supportEmail}
+          portalType="host"
+        >
+          <div className="min-h-screen flex flex-col bg-background text-foreground pb-20 md:pb-0">
+            <HostNavbar
+              user={{
+                id: session.user.id,
+                fullName: session.profile.full_name || 'Host',
+                email: session.profile.email || '',
+                role: session.role,
+                verificationStatus: provider?.verification_status,
+              }}
+            />
+            <main className="flex-1 flex flex-col">{children}</main>
+            <HostFooter />
+            <HostBottomNav />
+          </div>
+        </MaintenanceGuard>
       );
     }
 
@@ -60,32 +87,46 @@ export async function AdaptiveMarketplaceShell({
       const unreadAlerts = inbox.unreadCount;
 
       return (
-        <div className="min-h-screen flex flex-col bg-background text-foreground pb-20 md:pb-0">
-          <UserNavbar
-            user={{
-              id: session.user.id,
-              fullName: session.profile?.full_name || 'Driver',
-              email: session.profile?.email || '',
-              role: session.role,
-            }}
-          />
-          <main className="flex-1 flex flex-col">{children}</main>
-          <UserFooter initialCityLabel={cityLabel} />
-          <CustomerBottomNav isAuthenticated unreadAlertsCount={unreadAlerts} />
-        </div>
+        <MaintenanceGuard
+          initialEnabled={maintenance.enabled}
+          supportHotline={maintenance.supportHotline}
+          supportEmail={maintenance.supportEmail}
+          portalType="customer"
+        >
+          <div className="min-h-screen flex flex-col bg-background text-foreground pb-20 md:pb-0">
+            <UserNavbar
+              user={{
+                id: session.user.id,
+                fullName: session.profile?.full_name || 'Driver',
+                email: session.profile?.email || '',
+                role: session.role,
+              }}
+            />
+            <main className="flex-1 flex flex-col">{children}</main>
+            <UserFooter initialCityLabel={cityLabel} />
+            <CustomerBottomNav isAuthenticated unreadAlertsCount={unreadAlerts} />
+          </div>
+        </MaintenanceGuard>
       );
     }
   }
 
   return (
-    <div className="min-h-screen flex flex-col pb-20 md:pb-0">
-      <Navbar />
-      <main className="flex-1 flex flex-col">{children}</main>
-      <Footer operatorName={legalSettings.legal_entity_name} />
-      <CustomerBottomNav
-        isAuthenticated={isVerified}
-        userRole={isVerified ? session.role : undefined}
-      />
-    </div>
+    <MaintenanceGuard
+      initialEnabled={maintenance.enabled}
+      supportHotline={maintenance.supportHotline}
+      supportEmail={maintenance.supportEmail}
+      portalType="public"
+    >
+      <div className="min-h-screen flex flex-col pb-20 md:pb-0">
+        <Navbar />
+        <main className="flex-1 flex flex-col">{children}</main>
+        <Footer operatorName={legalSettings.legal_entity_name} />
+        <CustomerBottomNav
+          isAuthenticated={isVerified}
+          userRole={isVerified ? session.role : undefined}
+        />
+      </div>
+    </MaintenanceGuard>
   );
 }

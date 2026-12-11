@@ -1,10 +1,13 @@
 import { NextResponse } from 'next/server';
 import { locationRepo } from '@/lib/location/location-repository';
+import { rejectIfMaintenanceForApi } from '@/lib/maintenance/maintenance-service';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(request: Request) {
   try {
+    const maintRes = await rejectIfMaintenanceForApi();
+    if (maintRes) return maintRes;
     const { searchParams } = new URL(request.url);
     const cityId = searchParams.get('cityId') || undefined;
     const cityName = searchParams.get('cityName') || undefined;

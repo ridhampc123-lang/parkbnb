@@ -1,11 +1,16 @@
 import { NextResponse } from 'next/server';
 import { locationRepo } from '@/lib/location/location-repository';
 import { matchesSpaceSearch } from '@/lib/search/search-normalizer';
+import { getServerSession } from '@/lib/auth/session';
+import { rejectIfMaintenanceForApi } from '@/lib/maintenance/maintenance-service';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(request: Request) {
   try {
+    const session = await getServerSession();
+    const maintRes = await rejectIfMaintenanceForApi(session.isAuthenticated ? session.role : null);
+    if (maintRes) return maintRes;
     const { searchParams } = new URL(request.url);
     const q = (searchParams.get('q') || '').trim();
     const cityId = searchParams.get('cityId') || undefined;

@@ -10,6 +10,7 @@ import { legalRepository } from '@/lib/legal/legal-repository';
 import { createRazorpayOrder, getRazorpayServerCredentials } from '@/lib/cancellation/razorpay-gateway';
 import { calculateRefundEligibility } from '@/lib/cancellation/state-machine';
 import { realtimeBus } from '@/lib/realtime/event-bus';
+import { ensureServiceNotInMaintenance } from '@/lib/maintenance/maintenance-service';
 import {
   CancellationRequestType,
   CancellationStatus,
@@ -43,6 +44,8 @@ export async function acceptCancellationPolicyAction(params: {
   if (!session.isAuthenticated || !session.user) {
     return { error: 'Authentication required to accept booking policy.' };
   }
+  const maintBlock = await ensureServiceNotInMaintenance(session.role);
+  if (maintBlock) return { error: maintBlock.error };
 
   if (!params.accepted) {
     return {
@@ -126,6 +129,8 @@ export async function initiateBookingPaymentOrderAction(params: {
   if (!session.isAuthenticated || !session.user) {
     return { error: 'Authentication required.' };
   }
+  const maintBlock = await ensureServiceNotInMaintenance(session.role);
+  if (maintBlock) return { error: maintBlock.error };
 
   const booking = await repository.getBookingById(params.bookingId);
   if (!booking) {
@@ -201,6 +206,8 @@ export async function submitCustomerCancellationRequestAction(params: {
   if (!session.isAuthenticated || !session.user) {
     return { error: 'Authentication required.' };
   }
+  const maintBlock = await ensureServiceNotInMaintenance(session.role);
+  if (maintBlock) return { error: maintBlock.error };
 
   const res = await cancellationRepo.submitCancellationRequest({
     bookingId: params.bookingId,
@@ -239,6 +246,8 @@ export async function withdrawCustomerCancellationRequestAction(requestId: strin
   if (!session.isAuthenticated || !session.user) {
     return { error: 'Authentication required.' };
   }
+  const maintBlock = await ensureServiceNotInMaintenance(session.role);
+  if (maintBlock) return { error: maintBlock.error };
 
   const res = await cancellationRepo.withdrawCustomerCancellationRequest({
     requestId,
@@ -265,6 +274,8 @@ export async function submitOwnerUnavailableRequestAction(params: {
   if (!session.isAuthenticated || !session.user) {
     return { error: 'Authentication required.' };
   }
+  const maintBlock = await ensureServiceNotInMaintenance(session.role);
+  if (maintBlock) return { error: maintBlock.error };
 
   const res = await cancellationRepo.submitCancellationRequest({
     bookingId: params.bookingId,
@@ -303,6 +314,8 @@ export async function getBookingCancellationProtectionAction(bookingId: string) 
   if (!session.isAuthenticated || !session.user) {
     return { error: 'Unauthorized.' };
   }
+  const maintBlock = await ensureServiceNotInMaintenance(session.role);
+  if (maintBlock) return { error: maintBlock.error };
 
   const booking = await repository.getBookingById(bookingId);
   if (!booking) {

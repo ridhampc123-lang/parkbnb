@@ -6,12 +6,15 @@ import { getServerSession } from '@/lib/auth/session';
 import { vehicleSchema } from '@/lib/validation/schemas';
 import { repository } from '@/lib/db/supabase-repository';
 import { CustomerVehicle } from '@/types/database';
+import { ensureServiceNotInMaintenance } from '@/lib/maintenance/maintenance-service';
 
 export async function addVehicleAction(formData: FormData) {
   const session = await getServerSession();
   if (!session.isAuthenticated || !session.user) {
     return { error: 'You must be signed in to manage vehicles.' };
   }
+  const maintBlock = await ensureServiceNotInMaintenance(session.role);
+  if (maintBlock) return { error: maintBlock.error };
 
   const rawData = {
     vehicle_type: formData.get('vehicle_type'),
@@ -47,6 +50,8 @@ export async function deleteVehicleAction(vehicleId: string) {
   if (!session.isAuthenticated || !session.user) {
     return { error: 'Unauthorized' };
   }
+  const maintBlock = await ensureServiceNotInMaintenance(session.role);
+  if (maintBlock) return { error: maintBlock.error };
 
   const success = await repository.deleteVehicle(vehicleId, session.user.id);
   if (!success) {

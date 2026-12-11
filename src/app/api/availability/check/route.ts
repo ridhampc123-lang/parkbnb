@@ -2,11 +2,14 @@ import { NextResponse } from 'next/server';
 import { availabilityRepo } from '@/lib/availability/availability-repository';
 import { DEFAULT_PARKING_TIMEZONE, getLocalPartsInTimezone } from '@/lib/availability/timezone';
 import { VehicleType } from '@/types/database';
+import { rejectIfMaintenanceForApi } from '@/lib/maintenance/maintenance-service';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(request: Request) {
   try {
+    const maintRes = await rejectIfMaintenanceForApi();
+    if (maintRes) return maintRes;
     const { searchParams } = new URL(request.url);
     const spaceId = searchParams.get('spaceId') || '';
     const startTime = searchParams.get('startTime') || '';

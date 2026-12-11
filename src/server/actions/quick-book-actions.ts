@@ -10,6 +10,7 @@ import { quickBookService, GlobalQuickBookConfig } from '@/lib/quick-book/quick-
 import { createRazorpayOrder, getRazorpayServerCredentials } from '@/lib/cancellation/razorpay-gateway';
 import { realtimeBus } from '@/lib/realtime/event-bus';
 import { confirmBookingPaymentAction } from './booking-actions';
+import { ensureServiceNotInMaintenance } from '@/lib/maintenance/maintenance-service';
 import { VehicleType } from '@/types/database';
 
 function isAuthorizedAdmin(session: Awaited<ReturnType<typeof getServerSession>>): boolean {
@@ -65,6 +66,8 @@ export async function initiateQuickBookHoldAction(params: {
   if (!session.isAuthenticated || !session.user) {
     return { error: 'Please sign in with your mobile number or account to Quick Book.' };
   }
+  const maintBlock = await ensureServiceNotInMaintenance(session.role);
+  if (maintBlock) return { error: maintBlock.error };
 
   const res = await quickBookService.initiateQuickBookHold({
     spaceId: params.spaceId,
@@ -114,6 +117,8 @@ export async function createQuickBookPaymentOrderAction(params: { bookingId: str
   if (!session.isAuthenticated || !session.user) {
     return { error: 'Authentication required to create payment order.' };
   }
+  const maintBlock = await ensureServiceNotInMaintenance(session.role);
+  if (maintBlock) return { error: maintBlock.error };
 
   const booking = await repository.getBookingById(params.bookingId);
   if (!booking) {
@@ -233,6 +238,8 @@ export async function saveOwnerQuickBookSettingsAction(params: {
   if (!session.isAuthenticated || !session.user) {
     return { error: 'Authentication required.' };
   }
+  const maintBlock = await ensureServiceNotInMaintenance(session.role);
+  if (maintBlock) return { error: maintBlock.error };
 
   const space = await repository.getSpaceById(params.listingId);
   if (!space) {
@@ -282,6 +289,8 @@ export async function getOwnerQuickBookSummaryAction() {
   if (!session.isAuthenticated || !session.user) {
     return { error: 'Unauthorized.' };
   }
+  const maintBlock = await ensureServiceNotInMaintenance(session.role);
+  if (maintBlock) return { error: maintBlock.error };
 
   const isAdmin = isAuthorizedAdmin(session);
   const allSpaces = isAdmin

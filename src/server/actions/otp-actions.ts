@@ -11,6 +11,7 @@ import { getServerSession } from '@/lib/auth/session';
 import { signSessionToken, hashOtp, verifyOtpHash } from '@/lib/auth/session-token';
 import { generateCustomerPublicId } from '@/lib/privacy/customer-privacy';
 import { Profile, CustomerVehicle, VehicleType } from '@/types/database';
+import { ensureServiceNotInMaintenance } from '@/lib/maintenance/maintenance-service';
 
 function cleanPhoneNumber(phone: string): string {
   return phone.replace(/\D/g, '').slice(-10);
@@ -25,6 +26,8 @@ function isValidIndianPhone(phone: string): boolean {
  * Checks whether a phone number has an existing verified customer profile
  */
 export async function checkMobileIdentityAction(phone: string) {
+  const maintBlock = await ensureServiceNotInMaintenance();
+  if (maintBlock) return { error: maintBlock.error };
   if (!phone || !isValidIndianPhone(phone)) {
     return { error: 'Please enter a valid 10-digit Indian mobile number (e.g. 9876543210).' };
   }
@@ -56,6 +59,8 @@ export async function checkMobileIdentityAction(phone: string) {
  */
 export async function sendOtpAction(phone: string) {
   try {
+  const maintBlock = await ensureServiceNotInMaintenance();
+  if (maintBlock) return { error: maintBlock.error };
   if (!phone || !isValidIndianPhone(phone)) {
     return { error: 'Please enter a valid 10-digit Indian mobile number.' };
   }
@@ -132,6 +137,8 @@ export async function verifyOtpAction(params: {
   };
 }) {
   try {
+  const maintBlock = await ensureServiceNotInMaintenance();
+  if (maintBlock) return { error: maintBlock.error };
   const { phone, otp, customerDetails } = params;
 
   if (!phone || !isValidIndianPhone(phone)) {
@@ -374,6 +381,8 @@ export async function saveCustomerVehicleAction(params: {
   if (!session.isAuthenticated || !session.user) {
     return { error: 'Authentication required to save vehicle.' };
   }
+  const maintBlock = await ensureServiceNotInMaintenance(session.role);
+  if (maintBlock) return { error: maintBlock.error };
 
   const { vehicleType, registrationNumber, makeModel, color, isDefault } = params;
 

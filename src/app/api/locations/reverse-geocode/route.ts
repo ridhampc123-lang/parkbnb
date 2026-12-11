@@ -1,11 +1,16 @@
 import { NextResponse } from 'next/server';
 import { locationRepo } from '@/lib/location/location-repository';
 import { reverseGeocodeCoordinates } from '@/lib/location/geocoding';
+import { getServerSession } from '@/lib/auth/session';
+import { rejectIfMaintenanceForApi } from '@/lib/maintenance/maintenance-service';
 
 export const dynamic = 'force-dynamic';
 
 export async function POST(request: Request) {
   try {
+    const session = await getServerSession();
+    const maintRes = await rejectIfMaintenanceForApi(session.isAuthenticated ? session.role : null);
+    if (maintRes) return maintRes;
     const body = await request.json();
     const lat = Number(body?.lat);
     const lng = Number(body?.lng);

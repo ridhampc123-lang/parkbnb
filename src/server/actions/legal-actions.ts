@@ -13,6 +13,7 @@ import { notificationService } from '@/lib/notifications/notification-service';
 import { legalRepository } from '@/lib/legal/legal-repository';
 import { executeApprovedAccountDeletion } from '@/lib/legal/deletion-service';
 import { verifyOtpAction } from './otp-actions';
+import { ensureServiceNotInMaintenance } from '@/lib/maintenance/maintenance-service';
 import {
   ContactCategory,
   ContactSubmission,
@@ -72,6 +73,8 @@ export async function submitContactFormAction(params: {
   honeypot?: string;
 }) {
   const session = await getServerSession();
+  const maintBlock = await ensureServiceNotInMaintenance(session.isAuthenticated ? session.role : null);
+  if (maintBlock) return { success: false, error: maintBlock.error };
   const { ipAddress } = await getRequestClientMeta();
 
   const res = await legalRepository.createContactSubmission({
@@ -121,6 +124,8 @@ export async function acceptPolicyUpdateConsentAction(params: {
   if (!session.isAuthenticated || !session.user) {
     return { error: 'Authentication required.' };
   }
+  const maintBlock = await ensureServiceNotInMaintenance(session.role);
+  if (maintBlock) return { error: maintBlock.error };
 
   const docs = await legalRepository.getAllPublishedDocuments();
   const { ipAddress, userAgent } = await getRequestClientMeta();
@@ -168,6 +173,8 @@ export async function getMyDeletionPortalDataAction() {
   if (!session.isAuthenticated || !session.user) {
     return { error: 'Authentication required.' };
   }
+  const maintBlock = await ensureServiceNotInMaintenance(session.role);
+  if (maintBlock) return { error: maintBlock.error };
 
   const [obligations, requests, acceptances] = await Promise.all([
     legalRepository.evaluateUserDeletionObligations(session.user.id),
@@ -197,6 +204,8 @@ export async function submitAccountDeletionRequestAction(params: {
   if (!session.isAuthenticated || !session.user || !session.profile) {
     return { error: 'Authentication required. Please sign in again.' };
   }
+  const maintBlock = await ensureServiceNotInMaintenance(session.role);
+  if (maintBlock) return { error: maintBlock.error };
 
   if (params.confirmationText.trim().toUpperCase() !== 'DELETE MY ACCOUNT') {
     return {

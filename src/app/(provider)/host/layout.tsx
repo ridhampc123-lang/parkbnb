@@ -11,6 +11,9 @@ import { HostFooter } from '@/components/layout/host-footer';
 import { HostBottomNav } from '@/components/layout/host-bottom-nav';
 import { legalRepository } from '@/lib/legal/legal-repository';
 import { ReconsentBanner } from '@/components/legal/reconsent-banner';
+import { getMaintenanceState } from '@/lib/maintenance/maintenance-service';
+import { MaintenanceGuard } from '@/components/maintenance/maintenance-guard';
+import { MaintenanceScreen } from '@/components/maintenance/maintenance-screen';
 
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = {
@@ -22,7 +25,10 @@ export default async function HostLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const session = await getServerSession();
+  const [session, maintenance] = await Promise.all([
+    getServerSession(),
+    getMaintenanceState(),
+  ]);
   if (!hasVerifiedSession(session) || !session.user || !session.profile) {
     redirect('/login');
   }
@@ -33,6 +39,16 @@ export default async function HostLayout({
     redirect('/account');
   }
 
+  if (maintenance.enabled) {
+    return (
+      <MaintenanceScreen
+        supportHotline={maintenance.supportHotline}
+        supportEmail={maintenance.supportEmail}
+        portalType="host"
+      />
+    );
+  }
+
   const [provider, reconsentDocs] = await Promise.all([
     session.user?.id ? repository.getProviderProfile(session.user.id) : Promise.resolve(null),
     session.user?.id ? legalRepository.getReconsentRequiredDocuments(session.user.id) : Promise.resolve([]),
@@ -40,7 +56,13 @@ export default async function HostLayout({
   const isVerified = provider?.verification_status === 'approved';
 
   return (
-    <div className="min-h-screen flex flex-col bg-background text-foreground pb-20 md:pb-0">
+    <MaintenanceGuard
+      initialEnabled={maintenance.enabled}
+      supportHotline={maintenance.supportHotline}
+      supportEmail={maintenance.supportEmail}
+      portalType="host"
+    >
+      <div className="min-h-screen flex flex-col bg-background text-foreground pb-20 md:pb-0">
       {/* Dedicated Host Operations Navbar */}
       <HostNavbar
         user={{
@@ -125,6 +147,7 @@ export default async function HostLayout({
 
       {/* Mobile-First Persistent Host Bottom Navigation */}
       <HostBottomNav />
-    </div>
+      </div>
+    </MaintenanceGuard>
   );
 }

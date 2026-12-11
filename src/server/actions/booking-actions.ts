@@ -18,6 +18,16 @@ import {
 } from '@/lib/cancellation/razorpay-gateway';
 import { quickBookService } from '@/lib/quick-book/quick-book-service';
 import { DEFAULT_PARKING_TIMEZONE, getLocalPartsInTimezone } from '@/lib/availability/timezone';
+import { sendBookingReceiptAndPassEmail } from '@/lib/email/booking-email';
+import { ensureServiceNotInMaintenance } from '@/lib/maintenance/maintenance-service';
+import {
+  evaluateCheckInWindow,
+  isUncheckedInExpiredBooking,
+} from '@/lib/booking/check-in-window';
+import {
+  dispatchPreArrivalEmailForBooking,
+  ensureBookingLifecycleScheduler,
+} from '@/lib/booking/pre-arrival-reminder';
 
 export async function initiateBookingHoldAction(params: {
   spaceId: string;
@@ -29,8 +39,10 @@ export async function initiateBookingHoldAction(params: {
 }) {
   const session = await getServerSession();
   if (!session.isAuthenticated || !session.user) {
-    return { error: 'Authentication required. Please verify your mobile number to reserve.' };
+    return { error: 'Authentication required. Please sign in with your email (or mobile) to reserve.' };
   }
+  const maintBlock = await ensureServiceNotInMaintenance(session.role);
+  if (maintBlock) return { error: maintBlock.error };
 
   const { spaceId, vehicleId, vehiclePlate, vehicleType, startTime, endTime } = params;
 
@@ -224,6 +236,8 @@ export async function confirmBookingPaymentAction(params: {
   if (!session.isAuthenticated || !session.user) {
     return { error: 'Unauthorized.' };
   }
+  const maintBlock = await ensureServiceNotInMaintenance(session.role);
+  if (maintBlock) return { error: maintBlock.error };
 
   if (!params.paymentId || !params.paymentId.trim()) {
     return { error: 'Missing verified payment reference.' };
@@ -491,7 +505,83 @@ export async function confirmBookingPaymentAction(params: {
     skipPush: isQuickBook,
   });
 
+  // Automatically email Gate Pass & Payment Receipt if an email provider key is configured (non-blocking)
+  try {
+    const customerProfile = await repository.getProfileById(confirmedBooking.customer_id);
+    const space = confirmedBooking.space || (await repository.getSpaceById(confirmedBooking.space_id));
+    await sendBookingReceiptAndPassEmail({
+      booking: confirmedBooking,
+      customer: customerProfile,
+      space,
+      paymentId: params.paymentId,
+    });
+    // If start_time is already within 15 minutes (and not instant at creation), trigger pre-arrival reminder email immediately
+    await dispatchPreArrivalEmailForBooking({
+      ...confirmedBooking,
+      customer: customerProfile || confirmedBooking.customer,
+      space: space || confirmedBooking.space,
+    });
+    ensureBookingLifecycleScheduler();
+  } catch (emailErr) {
+    console.warn('[Booking Email] Non-blocking dispatch note:', emailErr);
+  }
+
   return { success: true, booking: confirmedBooking };
+}
+
+export async function resendBookingReceiptEmailAction(bookingId: string) {
+  const session = await getServerSession();
+  if (!session.isAuthenticated || !session.user) {
+    return { error: 'Please sign in to email your receipt and gate pass.' };
+  }
+  const maintBlock = await ensureServiceNotInMaintenance(session.role);
+  if (maintBlock) return { error: maintBlock.error };
+
+  const booking = await repository.getBookingById(bookingId);
+  if (!booking) {
+    return { error: 'Booking not found.' };
+  }
+
+  const isStaff = ['admin', 'super_admin', 'operations_manager', 'support_agent'].includes(session.role);
+  if (booking.customer_id !== session.user.id && !isStaff) {
+    return { error: 'Permission denied.' };
+  }
+
+  const allowedStatuses = [
+    'confirmed',
+    'active',
+    'checked_in',
+    'completed',
+    'checked_out',
+    'overstay_pending',
+  ];
+  if (!allowedStatuses.includes(booking.status) && booking.checkout_status !== 'CONFIRMED') {
+    return { error: 'Payment must be confirmed before sending a gate pass and tax receipt.' };
+  }
+
+  const customerProfile = await repository.getProfileById(booking.customer_id);
+  const space = booking.space || (await repository.getSpaceById(booking.space_id));
+  const result = await sendBookingReceiptAndPassEmail({
+    booking,
+    customer: customerProfile,
+    space,
+    paymentId: null,
+  });
+
+  if (!result.sent) {
+    return {
+      error:
+        result.error ||
+        result.skippedReason ||
+        'Email delivery is not configured yet on this server.',
+    };
+  }
+
+  return {
+    success: true,
+    recipient: result.recipient,
+    provider: result.provider,
+  };
 }
 
 export async function cancelBookingAction(bookingId: string, reason: string) {
@@ -499,6 +589,8 @@ export async function cancelBookingAction(bookingId: string, reason: string) {
   if (!session.isAuthenticated || !session.user) {
     return { error: 'Unauthorized.' };
   }
+  const maintBlock = await ensureServiceNotInMaintenance(session.role);
+  if (maintBlock) return { error: maintBlock.error };
 
   const booking = await repository.getBookingById(bookingId);
   if (!booking) {
@@ -569,6 +661,8 @@ export async function extendBookingAction(params: {
   if (!session.isAuthenticated || !session.user) {
     return { error: 'Please sign in to extend your booking.' };
   }
+  const maintBlock = await ensureServiceNotInMaintenance(session.role);
+  if (maintBlock) return { error: maintBlock.error };
 
   const additionalMinutes = Math.round((params.additionalHours || 0) * 60);
   const eligibility = await overstayRepo.evaluateExtensionEligibility({
@@ -594,10 +688,35 @@ export async function customerCheckInAction(bookingId: string) {
   if (!session.isAuthenticated || !session.user) {
     return { error: 'Please sign in to check in to your reserved parking spot.' };
   }
+  const maintBlock = await ensureServiceNotInMaintenance(session.role);
+  if (maintBlock) return { error: maintBlock.error };
+
+  ensureBookingLifecycleScheduler();
 
   const store = getLocalStore();
-  const prevBooking = await repository.getBookingById(bookingId);
-  const result = store.customerCheckInBooking(bookingId, session.user.id);
+  const prevBooking = (await repository.getBookingById(bookingId)) || store.getBookingById(bookingId);
+  if (!prevBooking) {
+    return { error: 'Booking reservation not found.' };
+  }
+  if (prevBooking.customer_id !== session.user.id) {
+    return { error: 'Unauthorized to check in this reservation.' };
+  }
+
+  const checkInEval = evaluateCheckInWindow(prevBooking, Date.now());
+  if (!checkInEval.allowed) {
+    if (checkInEval.reason === 'expired' && isUncheckedInExpiredBooking(prevBooking)) {
+      await overstayRepo.expireUncheckedInBooking(prevBooking);
+      revalidatePath('/account/bookings');
+      revalidatePath(`/account/bookings/${bookingId}`);
+      revalidatePath('/host/bookings');
+      revalidatePath('/admin/bookings');
+      revalidatePath('/search');
+    }
+    return { error: checkInEval.errorMessage || 'Check-in is not allowed for this booking.' };
+  }
+
+  store.createBooking(prevBooking, false);
+  const result = store.customerCheckInBooking(prevBooking.id, session.user.id);
 
   if (!result.success) {
     return { error: result.error || 'Failed to check in.' };
@@ -644,6 +763,8 @@ export async function customerCheckOutAction(bookingId: string) {
   if (!session.isAuthenticated || !session.user) {
     return { error: 'Please sign in to declare departure.' };
   }
+  const maintBlock = await ensureServiceNotInMaintenance(session.role);
+  if (maintBlock) return { error: maintBlock.error };
 
   const res = await overstayRepo.submitCustomerCheckoutResponse({
     bookingId,
@@ -677,6 +798,8 @@ export async function releaseBookingHoldOnFailureAction(params: {
   if (!session.isAuthenticated || !session.user) {
     return { error: 'Unauthorized.' };
   }
+  const maintBlock = await ensureServiceNotInMaintenance(session.role);
+  if (maintBlock) return { error: maintBlock.error };
 
   const booking = await repository.getBookingById(params.bookingId);
   if (!booking) return { success: true };

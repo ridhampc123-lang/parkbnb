@@ -1,28 +1,130 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { createServerClient } from '@supabase/ssr';
 
+const MAINTENANCE_EXEMPT_API_PREFIXES = [
+  '/api/admin/',
+  '/api/maintenance/status',
+  '/api/realtime/stream',
+  '/api/realtime/sync',
+  '/api/webhooks/',
+  '/api/cron/',
+  // Routes also invoked by Admin Console; these enforce staff-only during maintenance inside their route handlers
+  '/api/upload',
+  '/api/locations/',
+  '/api/realtime/booking/',
+];
+
+async function isMaintenanceModeActive(
+  request: NextRequest,
+  supabaseUrl?: string,
+  supabaseAnonKey?: string
+): Promise<boolean> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 1200);
+
+  try {
+    if (supabaseUrl && supabaseAnonKey) {
+      const restUrl = `${supabaseUrl.replace(/\/$/, '')}/rest/v1/platform_settings?id=eq.default&select=emergency_maintenance_mode`;
+      const res = await fetch(restUrl, {
+        headers: {
+          apikey: supabaseAnonKey,
+          Authorization: `Bearer ${supabaseAnonKey}`,
+        },
+        cache: 'no-store',
+        signal: controller.signal,
+      });
+      if (res.ok) {
+        const rows = (await res.json()) as Array<{ emergency_maintenance_mode?: boolean }>;
+        return Boolean(rows?.[0]?.emergency_maintenance_mode);
+      }
+      // If platform_settings table isn't migrated yet (404), fall through to /api/maintenance/status
+    }
+
+    // Local store mode: query lightweight internal status route
+    if (request.headers.get('x-mw-maintenance-check') === '1') {
+      return false;
+    }
+    const statusUrl = new URL('/api/maintenance/status', request.url);
+    const res = await fetch(statusUrl, {
+      headers: { 'x-mw-maintenance-check': '1' },
+      cache: 'no-store',
+      signal: controller.signal,
+    });
+    if (res.ok) {
+      const data = (await res.json()) as { maintenanceMode?: boolean };
+      return Boolean(data?.maintenanceMode);
+    }
+  } catch {
+    // Non-blocking fallback: server layouts & actions also enforce maintenance lock
+  } finally {
+    clearTimeout(timeout);
+  }
+
+  return false;
+}
+
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
-  // Fast-path: never block API endpoints, background prefetches, or service workers with middleware Auth roundtrips
+  // Fast-path: never block service workers, manifest, or maintenance status probe
   if (
-    pathname.startsWith('/api/') ||
     pathname === '/sw.js' ||
     pathname === '/firebase-messaging-sw.js' ||
-    pathname === '/manifest.json'
+    pathname === '/manifest.json' ||
+    pathname === '/api/maintenance/status'
   ) {
     return NextResponse.next({ request });
   }
-
-  let supabaseResponse = NextResponse.next({
-    request,
-  });
 
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL;
   const anonKey =
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
     process.env.SUPABASE_PUBLISHABLE_KEY ||
     process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+
+  const isAdminPath = pathname === '/admin' || pathname.startsWith('/admin/');
+  const isMaintenancePage = pathname === '/maintenance';
+  const isExemptApi = MAINTENANCE_EXEMPT_API_PREFIXES.some((prefix) =>
+    pathname.startsWith(prefix)
+  );
+
+  // Root-level Maintenance Mode Enforcement (blocks Customer, Owner, Public & non-exempt APIs)
+  if (!isAdminPath && !isMaintenancePage && !isExemptApi) {
+    const maintenanceActive = await isMaintenanceModeActive(request, url, anonKey);
+    if (maintenanceActive) {
+      if (pathname.startsWith('/api/')) {
+        return NextResponse.json(
+          {
+            error: 'ParkBnB is currently under scheduled maintenance.',
+            maintenanceMode: true,
+          },
+          {
+            status: 503,
+            headers: {
+              'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0',
+            },
+          }
+        );
+      }
+
+      const maintenanceUrl = new URL('/maintenance', request.url);
+      const rewriteRes = NextResponse.rewrite(maintenanceUrl);
+      rewriteRes.headers.set('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+      rewriteRes.headers.set('X-Frame-Options', 'DENY');
+      rewriteRes.headers.set('X-Content-Type-Options', 'nosniff');
+      rewriteRes.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+      return rewriteRes;
+    }
+  }
+
+  // Fast-path: remaining API endpoints don't need middleware Supabase auth roundtrips
+  if (pathname.startsWith('/api/')) {
+    return NextResponse.next({ request });
+  }
+
+  let supabaseResponse = NextResponse.next({
+    request,
+  });
 
   const authToken = request.cookies.get('parkbnb_auth_token')?.value;
   const hasLocalAuth = Boolean(authToken && authToken.length > 10);

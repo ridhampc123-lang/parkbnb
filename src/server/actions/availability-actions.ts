@@ -7,6 +7,7 @@ import { availabilityRepo } from '@/lib/availability/availability-repository';
 import { DEFAULT_PARKING_TIMEZONE } from '@/lib/availability/timezone';
 import { getLocalStore } from '@/lib/store/marketplace-store';
 import { AvailabilityBlockType, AvailabilityScheduleMode } from '@/types/database';
+import { ensureServiceNotInMaintenance } from '@/lib/maintenance/maintenance-service';
 
 function revalidateAvailabilityPaths(spaceId?: string) {
   revalidatePath('/host/calendar');
@@ -29,6 +30,8 @@ export async function ownerToggleQuickAvailabilityAction(params: {
   if (!session.isAuthenticated || !session.user) {
     return { error: 'Authentication required.' };
   }
+  const maintBlock = await ensureServiceNotInMaintenance(session.role);
+  if (maintBlock) return { error: maintBlock.error };
 
   const { spaceId, availabilityStatus, reason } = params;
   if (!spaceId || (availabilityStatus !== 'open' && availabilityStatus !== 'closed')) {
@@ -74,6 +77,8 @@ export async function ownerBulkToggleAvailabilityAction(params: {
   if (!session.isAuthenticated || !session.user) {
     return { error: 'Authentication required.' };
   }
+  const maintBlock = await ensureServiceNotInMaintenance(session.role);
+  if (maintBlock) return { error: maintBlock.error };
 
   const spaces = await repository.getSpacesByProvider(session.user.id);
   const owned = spaces.filter((s) => s.provider_id === session.user!.id);
@@ -122,6 +127,8 @@ export async function ownerSaveWeeklyScheduleAction(params: {
   if (!session.isAuthenticated || !session.user) {
     return { error: 'Authentication required.' };
   }
+  const maintBlock = await ensureServiceNotInMaintenance(session.role);
+  if (maintBlock) return { error: maintBlock.error };
 
   const { spaceId, scheduleMode, timezone, rules } = params;
   if (!spaceId || (scheduleMode !== 'every_day' && scheduleMode !== 'custom_weekly')) {
@@ -171,6 +178,8 @@ export async function ownerCreateBlockAction(params: {
   if (!session.isAuthenticated || !session.user) {
     return { error: 'Authentication required.' };
   }
+  const maintBlock = await ensureServiceNotInMaintenance(session.role);
+  if (maintBlock) return { error: maintBlock.error };
 
   const res = await availabilityRepo.createAvailabilityBlock({
     spaceId: params.spaceId,
@@ -196,6 +205,8 @@ export async function ownerDeleteBlockAction(blockId: string) {
   if (!session.isAuthenticated || !session.user) {
     return { error: 'Authentication required.' };
   }
+  const maintBlock = await ensureServiceNotInMaintenance(session.role);
+  if (maintBlock) return { error: maintBlock.error };
 
   const res = await availabilityRepo.deleteAvailabilityBlock({
     blockId,
@@ -261,6 +272,8 @@ export async function getSpaceAvailabilityDetailsAction(spaceId: string) {
   if (!session.isAuthenticated || !session.user) {
     return { error: 'Authentication required.' };
   }
+  const maintBlock = await ensureServiceNotInMaintenance(session.role);
+  if (maintBlock) return { error: maintBlock.error };
 
   const space = await repository.getSpaceById(spaceId);
   if (!space) {

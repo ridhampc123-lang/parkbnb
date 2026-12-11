@@ -3,6 +3,8 @@ import { getServerSession } from '@/lib/auth/session';
 import { isStaffRole } from '@/lib/auth/rbac';
 import { repository } from '@/lib/db/supabase-repository';
 import { availabilityRepo } from '@/lib/availability/availability-repository';
+import { locationRepo } from '@/lib/location/location-repository';
+import { legalRepository } from '@/lib/legal/legal-repository';
 import { getLocalStore } from '@/lib/store/marketplace-store';
 import { ListingDetailClient } from './listing-detail-client';
 
@@ -33,6 +35,9 @@ export default async function AdminListingDetailPage({
     availLogs,
     allTickets,
     commissionRule,
+    countries,
+    states,
+    legalAcceptances,
   ] = await Promise.all([
     repository.getProfileById(space.provider_id),
     repository.getProviderProfile(space.provider_id),
@@ -42,7 +47,26 @@ export default async function AdminListingDetailPage({
     availabilityRepo.getSpaceAuditLogs(id),
     repository.getAllTickets(200),
     repository.getActiveCommissionRule(),
+    locationRepo.getCountries(false),
+    locationRepo.getStates(),
+    legalRepository.getUserLegalAcceptances(space.provider_id).catch(() => []),
   ]);
+
+  const resolvedRegion = {
+    stateName: space.property?.state_id
+      ? states.find((st) => st.id === space.property?.state_id)?.name
+      : undefined,
+    countryName: space.property?.country_id
+      ? countries.find((c) => c.id === space.property?.country_id)?.name
+      : undefined,
+  };
+
+  const matchingLegal =
+    legalAcceptances.find(
+      (a) =>
+        a.document_type === 'owner_responsibilities' &&
+        (a.metadata as Record<string, unknown> | null)?.spaceId === space.id
+    ) || legalAcceptances.find((a) => a.document_type === 'owner_responsibilities');
 
   const store = getLocalStore();
   const spaceReviewsRaw = store.getAllReviews().filter((r) => r.space_id === id);
@@ -86,6 +110,8 @@ export default async function AdminListingDetailPage({
         auditLogs={auditLogs}
         defaultCommissionRate={commissionRule.commissionRate}
         gstRate={commissionRule.gstRate}
+        resolvedRegion={resolvedRegion}
+        legalAcceptedAt={matchingLegal?.accepted_at || null}
       />
     </div>
   );

@@ -3,11 +3,15 @@ import { cookies } from 'next/headers';
 import { getServerSession } from '@/lib/auth/session';
 import { locationRepo } from '@/lib/location/location-repository';
 import { repository } from '@/lib/db/supabase-repository';
+import { rejectIfMaintenanceForApi } from '@/lib/maintenance/maintenance-service';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET() {
   try {
+    const session = await getServerSession();
+    const maintRes = await rejectIfMaintenanceForApi(session.isAuthenticated ? session.role : null);
+    if (maintRes) return maintRes;
     const cookieStore = await cookies();
     const cityId = cookieStore.get('parkbnb_city_id')?.value || null;
     const cityName = cookieStore.get('parkbnb_city_name')?.value || null;
@@ -55,6 +59,9 @@ export async function GET() {
 
 export async function POST(request: Request) {
   try {
+    const session = await getServerSession();
+    const maintRes = await rejectIfMaintenanceForApi(session.isAuthenticated ? session.role : null);
+    if (maintRes) return maintRes;
     const body = await request.json();
     const cityId = body?.cityId as string | undefined;
     const cityName = body?.cityName as string | undefined;
@@ -90,7 +97,6 @@ export async function POST(request: Request) {
     });
 
     // Sync to profile if authenticated
-    const session = await getServerSession();
     if (session.isAuthenticated && session.user) {
       await repository.updatePreferredCity(session.user.id, city.id, city.name);
     }

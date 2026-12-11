@@ -5,12 +5,15 @@ import { getServerSession } from '@/lib/auth/session';
 import { repository } from '@/lib/db/supabase-repository';
 import { legalRepository } from '@/lib/legal/legal-repository';
 import { getLocalStore } from '@/lib/store/marketplace-store';
+import { ensureServiceNotInMaintenance } from '@/lib/maintenance/maintenance-service';
 
 export async function updateCustomerProfileAction(formData: FormData) {
   const session = await getServerSession();
   if (!session.isAuthenticated || !session.user) {
     return { error: 'Authentication required. Please sign in.' };
   }
+  const maintBlock = await ensureServiceNotInMaintenance(session.role);
+  if (maintBlock) return { error: maintBlock.error };
 
   const fullName = (formData.get('full_name') as string)?.trim();
   const phone = (formData.get('phone') as string)?.trim();
@@ -46,6 +49,8 @@ export async function requestAccountDeletionAction(reason: string) {
   if (!session.isAuthenticated || !session.user) {
     return { error: 'Authentication required.' };
   }
+  const maintBlock = await ensureServiceNotInMaintenance(session.role);
+  if (maintBlock) return { error: maintBlock.error };
 
   if (!reason || reason.trim().length < 10) {
     return { error: 'Please provide a reason for the account deletion request (minimum 10 characters).' };

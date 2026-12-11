@@ -5,6 +5,7 @@ import { getServerSession } from '@/lib/auth/session';
 import { repository } from '@/lib/db/supabase-repository';
 import { getLocalStore } from '@/lib/store/marketplace-store';
 import { realtimeBus } from '@/lib/realtime/event-bus';
+import { ensureServiceNotInMaintenance } from '@/lib/maintenance/maintenance-service';
 
 export async function submitReviewAction(params: {
   bookingId: string;
@@ -15,6 +16,8 @@ export async function submitReviewAction(params: {
   if (!session.isAuthenticated || !session.user) {
     return { error: 'You must be signed in to submit a review.' };
   }
+  const maintBlock = await ensureServiceNotInMaintenance(session.role);
+  if (maintBlock) return { error: maintBlock.error };
 
   if (params.rating < 1 || params.rating > 5) {
     return { error: 'Rating must be between 1 and 5 stars.' };

@@ -3,9 +3,14 @@
 import { revalidatePath } from 'next/cache';
 import { getServerSession } from '@/lib/auth/session';
 import { messagingRepo } from '@/lib/messaging/messaging-repository';
+import { ensureServiceNotInMaintenance } from '@/lib/maintenance/maintenance-service';
 
 export async function getSpaceMessagingEligibilityAction(spaceId: string) {
   const session = await getServerSession();
+  const maintBlock = await ensureServiceNotInMaintenance(session.isAuthenticated ? session.role : null);
+  if (maintBlock) {
+    return { canMessage: false, reason: maintBlock.error };
+  }
   if (!session.isAuthenticated || !session.user) {
     return messagingRepo.getSpaceMessagingEligibility(spaceId, null);
   }
@@ -16,6 +21,10 @@ export async function getBookingMessagesAction(bookingId: string) {
   const session = await getServerSession();
   if (!session.isAuthenticated || !session.user) {
     return { allowed: false, error: 'Please log in to view messages.', messages: [] };
+  }
+  const maintBlock = await ensureServiceNotInMaintenance(session.role);
+  if (maintBlock) {
+    return { allowed: false, error: maintBlock.error, messages: [] };
   }
 
   return messagingRepo.getConversationMessages({
@@ -33,6 +42,10 @@ export async function sendBookingMessageAction(params: {
   const session = await getServerSession();
   if (!session.isAuthenticated || !session.user) {
     return { success: false, error: 'Please log in and book this space to send messages.' };
+  }
+  const maintBlock = await ensureServiceNotInMaintenance(session.role);
+  if (maintBlock) {
+    return { success: false, error: maintBlock.error };
   }
 
   const res = await messagingRepo.sendDirectMessage({

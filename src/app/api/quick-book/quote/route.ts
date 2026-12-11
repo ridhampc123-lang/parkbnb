@@ -4,12 +4,15 @@ import { repository } from '@/lib/db/supabase-repository';
 import { availabilityRepo } from '@/lib/availability/availability-repository';
 import { quickBookService } from '@/lib/quick-book/quick-book-service';
 import { VehicleType } from '@/types/database';
+import { rejectIfMaintenanceForApi } from '@/lib/maintenance/maintenance-service';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
 
 export async function POST(request: Request) {
   try {
+    const maintRes = await rejectIfMaintenanceForApi();
+    if (maintRes) return maintRes;
     const body = await request.json().catch(() => ({}));
     const spaceId = String(body.spaceId || '').trim();
     if (!spaceId) {

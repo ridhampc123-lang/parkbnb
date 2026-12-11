@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { repository } from '@/lib/db/supabase-repository';
-import { overstayRepo } from '@/lib/overstay/overstay-repository';
+import { runFullBookingLifecycleSweep } from '@/lib/booking/pre-arrival-reminder';
 
 export const dynamic = 'force-dynamic';
 
@@ -18,13 +18,13 @@ export async function GET(req: NextRequest) {
     }
 
     const result = await repository.cleanupExpiredHoldsAndOtps();
-    const monitor = await overstayRepo.runCheckoutAndOverstayReconciliation(Date.now());
+    const { monitor, preArrivalEmailsDispatched } = await runFullBookingLifecycleSweep(Date.now());
 
     await repository.recordAuditLog({
       operator_email: 'cron-worker',
       action: 'CRON_CLEANUP_EXECUTED',
       category: 'system',
-      details: `Released ${result.expiredHolds} holds, ${result.expiredBookings} bookings expired, purged ${result.expiredOtps} OTPs. OverstayMonitor: reminders=${monitor.reminders10mSent}, overdue=${monitor.markedOverdue}`,
+      details: `Released ${result.expiredHolds} holds, ${result.expiredBookings} bookings expired, purged ${result.expiredOtps} OTPs. OverstayMonitor: preArrivalEmails=${preArrivalEmailsDispatched}, expiredNoShows=${monitor.expiredNoShows}, reminders=${monitor.reminders10mSent}, overdue=${monitor.markedOverdue}`,
     });
 
     return NextResponse.json({

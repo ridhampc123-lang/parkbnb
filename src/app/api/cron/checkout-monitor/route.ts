@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { overstayRepo } from '@/lib/overstay/overstay-repository';
 import { repository } from '@/lib/db/supabase-repository';
+import { runFullBookingLifecycleSweep } from '@/lib/booking/pre-arrival-reminder';
 
 export const dynamic = 'force-dynamic';
 
@@ -18,13 +18,14 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized cron trigger' }, { status: 401 });
     }
 
-    const stats = await overstayRepo.runCheckoutAndOverstayReconciliation(Date.now());
+    const { monitor, preArrivalEmailsDispatched } = await runFullBookingLifecycleSweep(Date.now());
+    const stats = { ...monitor, preArrivalEmailsDispatched };
 
     await repository.recordAuditLog({
       operator_email: 'cron-checkout-monitor',
       action: 'CHECKOUT_MONITOR_EXECUTED',
       category: 'system',
-      details: `Scanned=${stats.scannedBookings}, Reminders10m=${stats.reminders10mSent}, DueSent=${stats.checkoutDueSent}, Overdue=${stats.markedOverdue}, ExpiredHolds=${stats.expiredHoldsCleaned}, Retried=${stats.retriedNotifications}, Errors=${stats.errors.length}`,
+      details: `Scanned=${stats.scannedBookings}, PreArrivalEmails=${preArrivalEmailsDispatched}, ExpiredNoShows=${stats.expiredNoShows}, Reminders10m=${stats.reminders10mSent}, DueSent=${stats.checkoutDueSent}, Overdue=${stats.markedOverdue}, ExpiredHolds=${stats.expiredHoldsCleaned}, Retried=${stats.retriedNotifications}, Errors=${stats.errors.length}`,
     });
 
     return NextResponse.json({

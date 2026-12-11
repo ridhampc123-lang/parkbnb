@@ -32,8 +32,8 @@ import {
 export default function LoginPage() {
   const router = useRouter();
 
-  // Mode: 'otp' | 'password' | 'set_password'
-  const [loginMode, setLoginMode] = useState<'otp' | 'password' | 'set_password'>('otp');
+  // Mode: 'password' | 'otp' | 'set_password' (Email & Password default so SMS OTP stays optional)
+  const [loginMode, setLoginMode] = useState<'otp' | 'password' | 'set_password'>('password');
 
   // Common UI State
   const [loading, setLoading] = useState(false);
@@ -286,25 +286,6 @@ export default function LoginPage() {
             <button
               type="button"
               onClick={() => {
-                setLoginMode('otp');
-                setError(null);
-                setErrorCode(null);
-              }}
-              className={`py-2 px-3 rounded-control flex items-center justify-center gap-1.5 transition-all ${
-                loginMode === 'otp'
-                  ? 'bg-surface text-primary shadow-sm border border-border/80 font-bold'
-                  : 'text-muted-foreground hover:text-foreground'
-              }`}
-            >
-              <Smartphone className="w-3.5 h-3.5" />
-              <span>Mobile OTP</span>
-              <span className="text-[10px] bg-primary/10 text-primary px-1.5 py-0.2 rounded-full hidden sm:inline">
-                Instant
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
                 setLoginMode('password');
                 setError(null);
                 setErrorCode(null);
@@ -317,6 +298,25 @@ export default function LoginPage() {
             >
               <Mail className="w-3.5 h-3.5" />
               <span>Email & Password</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setLoginMode('otp');
+                setError(null);
+                setErrorCode(null);
+              }}
+              className={`py-2 px-3 rounded-control flex items-center justify-center gap-1.5 transition-all ${
+                loginMode === 'otp'
+                  ? 'bg-surface text-primary shadow-sm border border-border/80 font-bold'
+                  : 'text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              <Smartphone className="w-3.5 h-3.5" />
+              <span>Mobile OTP</span>
+              <span className="text-[10px] bg-surface-muted text-muted-foreground px-1.5 py-0.2 rounded-full hidden sm:inline">
+                Optional
+              </span>
             </button>
           </div>
         )}

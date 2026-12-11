@@ -36,6 +36,11 @@ import {
   BookingHold,
 } from '@/types/database';
 import { matchesSpaceSearch } from '@/lib/search/search-normalizer';
+import {
+  formatSpaceEnumLabel,
+  PARKING_TYPE_LABELS,
+  sortSpacePhotos,
+} from '@/lib/constants/space-labels';
 
 export function ListingsClient({
   initialSpaces,
@@ -173,10 +178,27 @@ export function ListingsClient({
     }
   }
 
+  const pendingStatuses = new Set(['submitted', 'under_review', 'more_info_needed']);
+
   const filtered = spaces.filter((s) => {
-    if (statusFilter !== 'all' && s.status !== statusFilter) return false;
+    if (statusFilter === 'pending') {
+      if (!pendingStatuses.has(s.status)) return false;
+    } else if (statusFilter !== 'all' && s.status !== statusFilter) {
+      return false;
+    }
     if (query.trim()) {
-      if (!matchesSpaceSearch(s, query) && !s.identifier?.toLowerCase().includes(query.toLowerCase())) {
+      const owner = ownerMeta[s.provider_id];
+      const q = query.trim().toLowerCase();
+      const matchesOwner =
+        owner?.name?.toLowerCase().includes(q) ||
+        owner?.email?.toLowerCase().includes(q) ||
+        owner?.phone?.includes(q);
+      if (
+        !matchesSpaceSearch(s, query) &&
+        !s.identifier?.toLowerCase().includes(q) &&
+        !s.space_public_id?.toLowerCase().includes(q) &&
+        !matchesOwner
+      ) {
         return false;
       }
     }
@@ -260,12 +282,20 @@ export function ListingsClient({
               Approved ({spaces.filter(s => s.status === 'approved').length})
             </button>
             <button
-              onClick={() => setStatusFilter('submitted')}
+              onClick={() => setStatusFilter('pending')}
               className={`px-3 py-1 rounded-md transition-colors ${
-                statusFilter === 'submitted' ? 'bg-purple-600 text-white' : 'text-slate-400 hover:text-white'
+                statusFilter === 'pending' ? 'bg-purple-600 text-white' : 'text-slate-400 hover:text-white'
               }`}
             >
-              Pending ({spaces.filter(s => s.status === 'submitted').length})
+              Pending ({spaces.filter(s => pendingStatuses.has(s.status)).length})
+            </button>
+            <button
+              onClick={() => setStatusFilter('rejected')}
+              className={`px-3 py-1 rounded-md transition-colors ${
+                statusFilter === 'rejected' ? 'bg-rose-600 text-white' : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              Rejected ({spaces.filter(s => s.status === 'rejected').length})
             </button>
           </div>
         </div>
@@ -276,6 +306,7 @@ export function ListingsClient({
         {paginatedSpaces.items.map((space) => {
           const isSuspended = !space.is_active;
           const owner = ownerMeta[space.provider_id];
+          const primaryPhoto = sortSpacePhotos(space.photos)[0];
 
           return (
             <div
@@ -289,7 +320,7 @@ export function ListingsClient({
                 {/* Status & Identifier Header */}
                 <div className="flex items-center justify-between">
                   <span className="font-mono text-[11px] text-slate-400 bg-slate-950 px-2.5 py-1 rounded-lg border border-slate-800 font-bold">
-                    {space.identifier}
+                    {space.space_public_id || space.identifier}
                   </span>
 
                   <div className="flex items-center gap-2">
@@ -315,13 +346,52 @@ export function ListingsClient({
                   </div>
                 </div>
 
-                {/* Title & Location */}
+                {/* Cover Thumbnail */}
+                {primaryPhoto && (
+                  <div className="relative h-28 w-full rounded-xl overflow-hidden border border-slate-800 bg-slate-950">
+                    <img
+                      src={primaryPhoto.storage_path}
+                      alt={space.title}
+                      className="w-full h-full object-cover"
+                    />
+                    <span className="absolute bottom-1.5 right-1.5 px-2 py-0.5 rounded bg-black/70 text-[10px] font-mono text-slate-200">
+                      {(space.photos || []).length} photo{(space.photos || []).length === 1 ? '' : 's'}
+                    </span>
+                  </div>
+                )}
+
+                {/* Title, Building, Landmark & Location */}
                 <div>
                   <h3 className="text-sm font-bold text-white line-clamp-1">{space.title}</h3>
+                  {space.property?.title && (
+                    <p className="text-[11px] font-semibold text-purple-300 truncate mt-0.5">
+                      {space.property.title} • Slot {space.identifier}
+                    </p>
+                  )}
                   <div className="flex items-center gap-1 text-slate-400 text-xs mt-1">
                     <MapPin className="w-3.5 h-3.5 text-slate-500 shrink-0" />
                     <span className="truncate">
-                      {[space.property?.area, space.property?.city].filter(Boolean).join(', ') || 'Location verified'}
+                      {[space.property?.address_line1, space.property?.area, space.property?.city, space.property?.postal_code]
+                        .filter(Boolean)
+                        .join(', ') || 'Location verified'}
+                    </span>
+                  </div>
+                  {(space.landmark || space.property?.landmark) && (
+                    <p className="text-[11px] text-amber-300/90 truncate mt-0.5">
+                      Landmark: {space.landmark || space.property?.landmark}
+                    </p>
+                  )}
+                  <div className="text-[10px] text-slate-400 mt-1 flex flex-wrap gap-1.5">
+                    <span className="px-1.5 py-0.5 rounded bg-slate-950 border border-slate-800">
+                      {formatSpaceEnumLabel(space.parking_type, PARKING_TYPE_LABELS, 'Covered')}
+                    </span>
+                    {space.height_limit_meters && (
+                      <span className="px-1.5 py-0.5 rounded bg-slate-950 border border-slate-800 font-mono">
+                        Max {space.height_limit_meters}m
+                      </span>
+                    )}
+                    <span className="px-1.5 py-0.5 rounded bg-slate-950 border border-slate-800">
+                      {(space.vehicle_types || []).length || 3} vehicle types
                     </span>
                   </div>
                   {owner && (
@@ -341,6 +411,11 @@ export function ListingsClient({
                     {space.daily_rate && (
                       <span className="text-slate-400 text-[10px] ml-1.5 font-mono">
                         (₹{space.daily_rate}/day)
+                      </span>
+                    )}
+                    {space.monthly_rate && (
+                      <span className="text-slate-400 text-[10px] ml-1.5 font-mono">
+                        (₹{space.monthly_rate}/mo)
                       </span>
                     )}
                   </div>

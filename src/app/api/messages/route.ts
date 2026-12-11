@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getServerSession } from '@/lib/auth/session';
 import { messagingRepo } from '@/lib/messaging/messaging-repository';
+import { rejectIfMaintenanceForApi } from '@/lib/maintenance/maintenance-service';
 
 export const dynamic = 'force-dynamic';
 
@@ -12,6 +13,8 @@ export async function GET(req: NextRequest) {
       { status: 401 }
     );
   }
+  const maintRes = await rejectIfMaintenanceForApi(session.role);
+  if (maintRes) return maintRes;
 
   const bookingId = req.nextUrl.searchParams.get('bookingId')?.trim();
   const markRead = req.nextUrl.searchParams.get('markRead') !== 'false';
@@ -60,6 +63,8 @@ export async function POST(req: NextRequest) {
       { status: 401 }
     );
   }
+  const maintRes = await rejectIfMaintenanceForApi(session.role);
+  if (maintRes) return maintRes;
 
   const payload = await req.json().catch(() => ({}));
   const bookingId = typeof payload?.bookingId === 'string' ? payload.bookingId.trim() : '';
@@ -92,6 +97,8 @@ export async function PATCH(req: NextRequest) {
   if (!session.isAuthenticated || !session.user) {
     return NextResponse.json({ success: false, error: 'Authentication required' }, { status: 401 });
   }
+  const maintRes = await rejectIfMaintenanceForApi(session.role);
+  if (maintRes) return maintRes;
 
   const payload = await req.json().catch(() => ({}));
   const bookingId = typeof payload?.bookingId === 'string' ? payload.bookingId.trim() : '';

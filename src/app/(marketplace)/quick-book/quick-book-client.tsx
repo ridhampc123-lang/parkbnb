@@ -25,6 +25,7 @@ import {
   Building2,
   CreditCard,
   Smartphone,
+  Mail,
 } from 'lucide-react';
 import {
   BookingHold,
@@ -47,6 +48,7 @@ import {
   sendOtpAction,
   verifyOtpAction,
 } from '@/server/actions/otp-actions';
+import { loginAction } from '@/server/actions/auth-actions';
 import {
   consumePendingQuickBookIntent,
   savePendingQuickBookIntent,
@@ -160,7 +162,10 @@ export function QuickBookClient({
   const [newVehicleType, setNewVehicleType] = useState<VehicleType>('car_sedan');
   const [idempotencyKey, setIdempotencyKey] = useState<string>('');
 
-  // Inline 1-Step Mobile OTP Sign-In inside Quick Book Drawer
+  // Inline Guest Sign-In inside Quick Book Drawer (Email primary, Mobile OTP optional)
+  const [guestAuthMode, setGuestAuthMode] = useState<'email' | 'otp'>('email');
+  const [authEmail, setAuthEmail] = useState('');
+  const [authPassword, setAuthPassword] = useState('');
   const [authPhone, setAuthPhone] = useState('');
   const [authOtp, setAuthOtp] = useState('');
   const [authOtpSent, setAuthOtpSent] = useState(false);
@@ -434,6 +439,64 @@ export function QuickBookClient({
     setHoldBookingId(null);
     setHoldBookingRef(null);
     setDrawerError(null);
+  }
+
+  async function handleInlineEmailLoginAndReserve() {
+    if (!selectedCandidate) return;
+    if (!authEmail.trim() || !authPassword) {
+      setDrawerError('Please enter your email address and password, or create a free account.');
+      return;
+    }
+
+    setAuthLoading(true);
+    setDrawerError(null);
+    try {
+      const fd = new FormData();
+      fd.append('email', authEmail.trim());
+      fd.append('password', authPassword);
+      const res = await loginAction(fd);
+
+      if (res?.error || !res?.success) {
+        setAuthLoading(false);
+        setDrawerError(res?.error || 'Invalid email or password.');
+        return;
+      }
+
+      const mem = await getCustomerMemoryAction();
+      const loadedVehicles = mem.vehicles || [];
+      setVehicles(loadedVehicles);
+      if (mem.profile) {
+        setCurrentUser({
+          id: mem.profile.id,
+          fullName: mem.profile.full_name || 'Verified Driver',
+          phone: mem.profile.phone || '',
+          email: mem.profile.email || authEmail.trim(),
+        });
+      }
+
+      const defaultVehId = loadedVehicles.find((v) => v.is_default)?.id || loadedVehicles[0]?.id || '';
+      const resolvedVehId = newVehiclePlate.trim() ? '' : selectedVehicleId || defaultVehId;
+      if (resolvedVehId && !selectedVehicleId) {
+        setSelectedVehicleId(resolvedVehId);
+      }
+
+      setAuthLoading(false);
+
+      if (resolvedVehId || newVehiclePlate.trim()) {
+        await lockHoldForCandidate({
+          candidate: selectedCandidate,
+          durationMins: durationMinutes,
+          vehicleId: resolvedVehId || undefined,
+          vehiclePlate: newVehiclePlate.trim() || undefined,
+          vehicleType: newVehicleType,
+          idemKey: idempotencyKey,
+        });
+      }
+    } catch (err: any) {
+      if (recoverFromStaleServerAction(err)) return;
+      setAuthLoading(false);
+      setDrawerError(err?.message || 'Sign in failed unexpectedly. Please try again.');
+    }
   }
 
   async function handleInlineSendOtp() {
@@ -1369,80 +1432,122 @@ export function QuickBookClient({
                   </label>
                 )}
 
-                {/* Inline 1-Step Mobile OTP Sign-In when guest reserves without logging in first */}
+                {/* Inline Guest Sign-In (Email primary, Mobile OTP optional) */}
                 {!activeHold && !currentUser && (
                   <div className="p-3.5 rounded-card bg-emerald-50/70 border border-emerald-200 space-y-3 text-xs">
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-bold text-emerald-950 flex items-center gap-1.5">
-                        <Smartphone className="w-4 h-4 text-primary" />
-                        <span>Quick Verify Mobile to Reserve Immediately</span>
+                        {guestAuthMode === 'email' ? (
+                          <Mail className="w-4 h-4 text-primary" />
+                        ) : (
+                          <Smartphone className="w-4 h-4 text-primary" />
+                        )}
+                        <span>
+                          {guestAuthMode === 'email'
+                            ? 'Sign in with Email to Reserve'
+                            : 'Verify Mobile OTP (Optional)'}
+                        </span>
                       </span>
                       <button
                         type="button"
                         onClick={() => {
-                          savePendingQuickBookIntent({
-                            spaceId: selectedCandidate.space.id,
-                            durationMinutes,
-                            vehicleId: selectedVehicleId || undefined,
-                            vehiclePlate: newVehiclePlate.trim().toUpperCase() || undefined,
-                            vehicleType: newVehicleType,
-                            idempotencyKey,
-                          });
-                          router.push('/login?redirect=/quick-book');
+                          setDrawerError(null);
+                          setGuestAuthMode(guestAuthMode === 'email' ? 'otp' : 'email');
                         }}
                         className="text-[11px] font-semibold text-primary hover:underline shrink-0"
                       >
-                        Email Login
+                        {guestAuthMode === 'email' ? 'Use Mobile OTP' : 'Use Email Sign In'}
                       </button>
                     </div>
 
-                    <div className="flex gap-2">
-                      <div className="relative flex-1">
-                        <span className="absolute left-2.5 top-2 text-xs font-mono font-bold text-muted-foreground">
-                          +91
-                        </span>
+                    {guestAuthMode === 'email' ? (
+                      <div className="space-y-2.5">
                         <input
-                          type="tel"
-                          value={authPhone}
-                          onChange={(e) => setAuthPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
-                          placeholder="9876543210"
-                          maxLength={10}
-                          className="w-full pl-10 pr-2.5 py-1.5 text-xs font-mono bg-surface border border-border rounded-control text-foreground"
+                          type="email"
+                          value={authEmail}
+                          onChange={(e) => setAuthEmail(e.target.value)}
+                          placeholder="Email address (receipts & pass sent here)"
+                          className="w-full px-3 py-1.5 text-xs bg-surface border border-border rounded-control text-foreground"
                         />
+                        <input
+                          type="password"
+                          value={authPassword}
+                          onChange={(e) => setAuthPassword(e.target.value)}
+                          placeholder="Password"
+                          className="w-full px-3 py-1.5 text-xs bg-surface border border-border rounded-control text-foreground"
+                        />
+                        <div className="flex items-center justify-between text-[11px] text-muted-foreground pt-0.5">
+                          <span>New to ParkBnB?</span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              savePendingQuickBookIntent({
+                                spaceId: selectedCandidate.space.id,
+                                durationMinutes,
+                                vehicleId: selectedVehicleId || undefined,
+                                vehiclePlate: newVehiclePlate.trim().toUpperCase() || undefined,
+                                vehicleType: newVehicleType,
+                                idempotencyKey,
+                              });
+                              router.push('/register?redirect=/quick-book');
+                            }}
+                            className="font-bold text-primary hover:underline"
+                          >
+                            Create Free Email Account &rarr;
+                          </button>
+                        </div>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => void handleInlineSendOtp()}
-                        disabled={authLoading || authPhone.replace(/\D/g, '').length < 10 || authCooldown > 0}
-                        className="px-3 py-1.5 bg-primary hover:bg-primary-hover text-white font-bold rounded-control disabled:opacity-50 shrink-0"
-                      >
-                        {authCooldown > 0 ? `${authCooldown}s` : authOtpSent ? 'Resend' : 'Send OTP'}
-                      </button>
-                    </div>
+                    ) : (
+                      <>
+                        <div className="flex gap-2">
+                          <div className="relative flex-1">
+                            <span className="absolute left-2.5 top-2 text-xs font-mono font-bold text-muted-foreground">
+                              +91
+                            </span>
+                            <input
+                              type="tel"
+                              value={authPhone}
+                              onChange={(e) => setAuthPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
+                              placeholder="9876543210"
+                              maxLength={10}
+                              className="w-full pl-10 pr-2.5 py-1.5 text-xs font-mono bg-surface border border-border rounded-control text-foreground"
+                            />
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => void handleInlineSendOtp()}
+                            disabled={authLoading || authPhone.replace(/\D/g, '').length < 10 || authCooldown > 0}
+                            className="px-3 py-1.5 bg-primary hover:bg-primary-hover text-white font-bold rounded-control disabled:opacity-50 shrink-0"
+                          >
+                            {authCooldown > 0 ? `${authCooldown}s` : authOtpSent ? 'Resend' : 'Send OTP'}
+                          </button>
+                        </div>
 
-                    {authOtpSent && (
-                      <div className="space-y-2">
-                        {authDevOtp && (
-                          <div className="p-2 rounded bg-blue-50 border border-blue-200 text-blue-900 flex items-center justify-between font-mono text-[11px]">
-                            <span>Dev Code: <strong>{authDevOtp}</strong></span>
-                            <button
-                              type="button"
-                              onClick={() => setAuthOtp(authDevOtp)}
-                              className="underline font-bold"
-                            >
-                              Auto-fill
-                            </button>
+                        {authOtpSent && (
+                          <div className="space-y-2">
+                            {authDevOtp && (
+                              <div className="p-2 rounded bg-blue-50 border border-blue-200 text-blue-900 flex items-center justify-between font-mono text-[11px]">
+                                <span>Dev Code: <strong>{authDevOtp}</strong></span>
+                                <button
+                                  type="button"
+                                  onClick={() => setAuthOtp(authDevOtp)}
+                                  className="underline font-bold"
+                                >
+                                  Auto-fill
+                                </button>
+                              </div>
+                            )}
+                            <input
+                              type="text"
+                              value={authOtp}
+                              onChange={(e) => setAuthOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                              placeholder="Enter 6-digit OTP"
+                              maxLength={6}
+                              className="w-full text-center tracking-widest font-mono font-bold text-sm py-1.5 bg-surface border border-border rounded-control text-foreground"
+                            />
                           </div>
                         )}
-                        <input
-                          type="text"
-                          value={authOtp}
-                          onChange={(e) => setAuthOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                          placeholder="Enter 6-digit OTP"
-                          maxLength={6}
-                          className="w-full text-center tracking-widest font-mono font-bold text-sm py-1.5 bg-surface border border-border rounded-control text-foreground"
-                        />
-                      </div>
+                      </>
                     )}
                   </div>
                 )}
@@ -1451,19 +1556,35 @@ export function QuickBookClient({
                 <div className="flex items-center gap-3 pt-1">
                   {!activeHold ? (
                     !currentUser ? (
-                      <button
-                        type="button"
-                        disabled={authLoading || drawerLoading || !authOtpSent || authOtp.length < 6}
-                        onClick={() => void handleInlineVerifyAndReserve()}
-                        className="w-full min-h-[46px] px-4 py-3 bg-primary hover:bg-primary-hover text-white text-xs font-extrabold rounded-control shadow transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
-                      >
-                        {authLoading || drawerLoading ? (
-                          <Loader2 className="w-4 h-4 animate-spin" />
-                        ) : (
-                          <Lock className="w-4 h-4" />
-                        )}
-                        <span>Verify OTP &amp; Reserve Spot Now</span>
-                      </button>
+                      guestAuthMode === 'email' ? (
+                        <button
+                          type="button"
+                          disabled={authLoading || drawerLoading || !authEmail.trim() || !authPassword}
+                          onClick={() => void handleInlineEmailLoginAndReserve()}
+                          className="w-full min-h-[46px] px-4 py-3 bg-primary hover:bg-primary-hover text-white text-xs font-extrabold rounded-control shadow transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
+                        >
+                          {authLoading || drawerLoading ? (
+                            <Loader2 className="w-4 h-4 animate-spin" />
+                          ) : (
+                            <Lock className="w-4 h-4" />
+                          )}
+                          <span>Sign In &amp; Reserve Spot Now</span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={authLoading || drawerLoading || !authOtpSent || authOtp.length < 6}
+                          onClick={() => void handleInlineVerifyAndReserve()}
+                          className="w-full min-h-[46px] px-4 py-3 bg-primary hover:bg-primary-hover text-white text-xs font-extrabold rounded-control shadow transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
+                        >
+                          {authLoading || drawerLoading ? (
+                            <Loader2 className="w-4 h-4 animate-spin" />
+                          ) : (
+                            <Lock className="w-4 h-4" />
+                          )}
+                          <span>Verify OTP &amp; Reserve Spot Now</span>
+                        </button>
+                      )
                     ) : (
                       <button
                         type="button"

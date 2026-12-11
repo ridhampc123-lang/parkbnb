@@ -369,6 +369,7 @@ export class SupabaseRepository {
       bank_ifsc_code: provider.bank_ifsc_code || existing?.bank_ifsc_code || null,
       upi_id: provider.upi_id || existing?.upi_id || null,
       payout_preference: provider.payout_preference || existing?.payout_preference || 'bank_transfer',
+      commission_rate: provider.commission_rate ?? existing?.commission_rate ?? null,
       created_at: existing?.created_at || new Date().toISOString(),
       updated_at: new Date().toISOString(),
     };
@@ -1005,19 +1006,32 @@ export class SupabaseRepository {
           }
         }
 
-        // 2. Ensure provider profile exists in Supabase PostgreSQL
-        const provPayload: Record<string, unknown> = {
-          id: validProviderId,
-          provider_type: 'individual_residential',
-          verification_status: 'approved',
-        };
-        if (normalizedSpace.owner_public_id) {
-          provPayload.owner_public_id = normalizedSpace.owner_public_id;
-        }
-        const { error: provErr } = await supabase.from('provider_profiles').upsert(provPayload);
-        if (provErr) {
-          console.error('[Repository] provider_profiles upsert failed:', provErr.message);
-          throw new Error(`Failed to ensure provider profile: ${provErr.message}`);
+        // 2. Ensure provider profile exists in Supabase PostgreSQL without overwriting existing provider details
+        const { data: existingProv } = await supabase
+          .from('provider_profiles')
+          .select('id, owner_public_id')
+          .eq('id', validProviderId)
+          .maybeSingle();
+
+        if (!existingProv) {
+          const provPayload: Record<string, unknown> = {
+            id: validProviderId,
+            provider_type: 'individual_residential',
+            verification_status: 'approved',
+          };
+          if (normalizedSpace.owner_public_id) {
+            provPayload.owner_public_id = normalizedSpace.owner_public_id;
+          }
+          const { error: provErr } = await supabase.from('provider_profiles').upsert(provPayload);
+          if (provErr) {
+            console.error('[Repository] provider_profiles upsert failed:', provErr.message);
+            throw new Error(`Failed to ensure provider profile: ${provErr.message}`);
+          }
+        } else if (!existingProv.owner_public_id && normalizedSpace.owner_public_id) {
+          await supabase
+            .from('provider_profiles')
+            .update({ owner_public_id: normalizedSpace.owner_public_id })
+            .eq('id', validProviderId);
         }
 
         // 3. Ensure property exists in Supabase PostgreSQL
@@ -1101,12 +1115,16 @@ export class SupabaseRepository {
           .single();
 
         if (error && error.code === 'PGRST204') {
-          delete spacePayload.google_maps_link;
-          delete spacePayload.landmark;
-          delete spacePayload.availability_status;
-          delete spacePayload.availability_schedule_mode;
-          delete spacePayload.availability_timezone;
-          delete spacePayload.availability_updated_at;
+          const msg = String(error.message || '');
+          if (msg.includes('vehicle_types')) delete spacePayload.vehicle_types;
+          if (msg.includes('google_maps_link')) delete spacePayload.google_maps_link;
+          if (msg.includes('landmark')) delete spacePayload.landmark;
+          if (msg.includes('availability_status')) delete spacePayload.availability_status;
+          if (msg.includes('availability_schedule_mode')) delete spacePayload.availability_schedule_mode;
+          if (msg.includes('availability_timezone')) delete spacePayload.availability_timezone;
+          if (msg.includes('availability_updated_at')) delete spacePayload.availability_updated_at;
+          if (msg.includes('space_public_id')) delete spacePayload.space_public_id;
+          if (msg.includes('owner_public_id')) delete spacePayload.owner_public_id;
           const retry = await supabase
             .from('parking_spaces')
             .upsert(spacePayload)
@@ -1131,6 +1149,23 @@ export class SupabaseRepository {
               is_primary: photo.is_primary,
               display_order: photo.display_order || 0,
             });
+          }
+        }
+
+        // 6. Sync parking_space_vehicle_types join table as well
+        if (normalizedSpace.vehicle_types && normalizedSpace.vehicle_types.length > 0) {
+          try {
+            await supabase
+              .from('parking_space_vehicle_types')
+              .upsert(
+                normalizedSpace.vehicle_types.map((vt) => ({
+                  space_id: validSpaceId,
+                  vehicle_type: vt,
+                })),
+                { onConflict: 'space_id,vehicle_type' }
+              );
+          } catch {
+            // Non-blocking if table/constraint differs
           }
         }
 

@@ -28,12 +28,20 @@ import {
   Sparkles,
   Zap,
   MessageSquare,
+  Mail,
+  Printer,
   X,
 } from 'lucide-react';
 import { BookingChatPanel } from '@/components/messages/booking-chat-panel';
+import {
+  evaluateCheckInWindow,
+  formatCheckInTimeLabel,
+  isUncheckedInExpiredBooking,
+} from '@/lib/booking/check-in-window';
 import { loadRazorpayCheckoutScript } from '@/lib/ui/razorpay-checkout';
 import {
   customerCheckInAction,
+  resendBookingReceiptEmailAction,
 } from '@/server/actions/booking-actions';
 import {
   submitCustomerCancellationRequestAction,
@@ -190,6 +198,8 @@ export function BookingDetailClient({
   const [extending, setExtending] = useState(false);
   const [extendFeedback, setExtendFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const [escalating, setEscalating] = useState(false);
+  const [emailingPass, setEmailingPass] = useState(false);
+  const [emailPassFeedback, setEmailPassFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
   // Review state
   const [rating, setRating] = useState(initialReview?.rating || 5);
@@ -197,6 +207,21 @@ export function BookingDetailClient({
   const [reviewSubmitting, setReviewSubmitting] = useState(false);
   const [reviewSuccess, setReviewSuccess] = useState(Boolean(initialReview));
   const [publishedReview, setPublishedReview] = useState<Review | null>(initialReview || null);
+
+  async function handleEmailReceiptAndPass() {
+    setEmailingPass(true);
+    setEmailPassFeedback(null);
+    const res = await resendBookingReceiptEmailAction(currentBooking.id);
+    setEmailingPass(false);
+    if ((res as any)?.error) {
+      setEmailPassFeedback({ type: 'error', message: (res as any).error });
+    } else if ((res as any)?.success) {
+      setEmailPassFeedback({
+        type: 'success',
+        message: `Gate Pass & Tax Receipt emailed to ${(res as any).recipient}.`,
+      });
+    }
+  }
 
   // Handle Customer Check-In (When In)
   async function handleCheckIn() {
@@ -575,10 +600,14 @@ export function BookingDetailClient({
   }
 
   const endMs = new Date(currentBooking.end_time).getTime();
+  const checkInEval = evaluateCheckInWindow(currentBooking, now);
+  const isNoShowExpired =
+    currentBooking.status === 'expired' ||
+    isUncheckedInExpiredBooking(currentBooking, now);
   const isFinalized =
     currentBooking.status === 'completed' ||
     currentBooking.status.includes('cancelled') ||
-    currentBooking.status === 'expired' ||
+    isNoShowExpired ||
     currentBooking.status === 'payment_failed' ||
     currentBooking.occupancy_status === 'vacant_confirmed' ||
     currentBooking.checkout_status === 'CHECKOUT_COMPLETED';
@@ -648,6 +677,23 @@ export function BookingDetailClient({
             <AlertCircle className="w-4 h-4 shrink-0" />
           )}
           <span>{extendFeedback.message}</span>
+        </div>
+      )}
+
+      {/* Expired Reservation Notice (Booked Window Completed Without Check-In) */}
+      {isNoShowExpired && (
+        <div className="p-4 rounded-card bg-amber-50 border-2 border-amber-300 text-amber-950 space-y-2 shadow-sm">
+          <div className="flex items-start gap-2.5">
+            <AlertCircle className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
+            <div className="space-y-1 text-xs">
+              <div className="font-black uppercase tracking-wider text-amber-800">
+                Reservation Expired — Check-In Window Ended
+              </div>
+              <p className="font-semibold text-sm text-amber-950">
+                This booking was not checked in during your reserved parking window ({formatCheckInTimeLabel(currentBooking.start_time, currentBooking.space?.availability_timezone)} – {formatCheckInTimeLabel(currentBooking.end_time, currentBooking.space?.availability_timezone)}) and has expired automatically. Check-in is closed.
+              </p>
+            </div>
+          </div>
         </div>
       )}
 
@@ -731,8 +777,8 @@ export function BookingDetailClient({
       {/* SECTION: REAL-TIME "WHEN IN" & "WHEN OUT" GATE MANAGEMENT PASS */}
       {/* ============================================================= */}
 
-      {/* State 1: Confirmed Arrival Window -> Prompt to Check-In ("When In") */}
-      {currentBooking.status === 'confirmed' && (
+      {/* State 1: Confirmed Arrival Window -> Prompt to Check-In ("When In") only inside booked window */}
+      {currentBooking.status === 'confirmed' && !isNoShowExpired && (
         <div className="bg-gradient-to-r from-blue-900 to-indigo-900 text-white rounded-card p-6 shadow-xl space-y-4 border border-blue-700/50">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="flex items-start gap-3">
@@ -743,25 +789,42 @@ export function BookingDetailClient({
                 <span className="text-[10px] font-mono uppercase tracking-wider text-cyan-300 font-bold block">
                   Step 1 • Gate Arrival Check-In
                 </span>
-                <h2 className="text-lg font-black text-white mt-0.5">Arrived at the Parking Gate?</h2>
+                <h2 className="text-lg font-black text-white mt-0.5">
+                  {checkInEval.reason === 'not_yet_open'
+                    ? 'Upcoming Reservation — Check-In Not Open Yet'
+                    : 'Arrived at the Parking Gate?'}
+                </h2>
                 <p className="text-xs text-blue-200 mt-1 max-w-lg leading-relaxed">
-                  When you reach <strong className="text-white">{currentBooking.space?.property?.area || 'the premises'}</strong>, click Confirm Gate Entry to notify the security guard and start your authorized parking session in Slot <span className="font-mono font-bold text-cyan-300">{currentBooking.space?.identifier || 'B-14'}</span>.
+                  {checkInEval.reason === 'not_yet_open'
+                    ? `Check-in is permitted strictly within your booked window (${formatCheckInTimeLabel(currentBooking.start_time, currentBooking.space?.availability_timezone)} – ${formatCheckInTimeLabel(currentBooking.end_time, currentBooking.space?.availability_timezone)}). A reminder email will be sent 15 minutes before start.`
+                    : <>When you reach <strong className="text-white">{currentBooking.space?.property?.area || 'the premises'}</strong>, click Confirm Gate Entry before <strong className="text-white">{formatCheckInTimeLabel(currentBooking.end_time, currentBooking.space?.availability_timezone)}</strong> to notify the security guard and start your authorized parking session in Slot <span className="font-mono font-bold text-cyan-300">{currentBooking.space?.identifier || 'B-14'}</span>.</>}
                 </p>
               </div>
             </div>
 
-            <button
-              onClick={handleCheckIn}
-              disabled={checkInLoading}
-              className="px-6 py-3 bg-cyan-500 hover:bg-cyan-400 active:bg-cyan-600 text-slate-950 font-black text-xs rounded-xl shadow-lg shadow-cyan-500/25 transition-all flex items-center justify-center gap-2 shrink-0 disabled:opacity-50"
-            >
-              {checkInLoading ? (
-                <Loader2 className="w-4 h-4 animate-spin text-slate-950" />
-              ) : (
-                <LogIn className="w-4 h-4" />
-              )}
-              <span>Confirm Gate Entry (Check In)</span>
-            </button>
+            {checkInEval.allowed ? (
+              <button
+                onClick={handleCheckIn}
+                disabled={checkInLoading}
+                className="px-6 py-3 bg-cyan-500 hover:bg-cyan-400 active:bg-cyan-600 text-slate-950 font-black text-xs rounded-xl shadow-lg shadow-cyan-500/25 transition-all flex items-center justify-center gap-2 shrink-0 disabled:opacity-50"
+              >
+                {checkInLoading ? (
+                  <Loader2 className="w-4 h-4 animate-spin text-slate-950" />
+                ) : (
+                  <LogIn className="w-4 h-4" />
+                )}
+                <span>Confirm Gate Entry (Check In)</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled
+                className="px-5 py-3 bg-blue-800/70 text-blue-200 border border-blue-600/60 font-bold text-xs rounded-xl flex items-center justify-center gap-2 shrink-0 cursor-not-allowed"
+              >
+                <Clock className="w-4 h-4" />
+                <span>Opens at {formatCheckInTimeLabel(currentBooking.start_time, currentBooking.space?.availability_timezone)}</span>
+              </button>
+            )}
           </div>
         </div>
       )}
@@ -1145,30 +1208,63 @@ export function BookingDetailClient({
         </div>
 
         {/* QR Visual Pass Simulation */}
-        <div className="bg-surface-muted p-6 rounded-card border border-border flex flex-col sm:flex-row items-center justify-between gap-6">
-          <div className="space-y-1 text-center sm:text-left">
-            <div className="text-xs font-bold text-foreground flex items-center gap-1.5 justify-center sm:justify-start">
-              <QrCode className="w-4 h-4 text-primary" />
-              <span>Gate Access Pass</span>
+        <div className="bg-surface-muted p-6 rounded-card border border-border space-y-4">
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-6">
+            <div className="space-y-1 text-center sm:text-left">
+              <div className="text-xs font-bold text-foreground flex items-center gap-1.5 justify-center sm:justify-start">
+                <QrCode className="w-4 h-4 text-primary" />
+                <span>Gate Access Pass</span>
+              </div>
+              <p className="text-[11px] text-muted-foreground">
+                Attendant will scan or verify your vehicle plate and booking reference upon entry.
+              </p>
+              <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => void handleEmailReceiptAndPass()}
+                  disabled={emailingPass}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-primary hover:bg-primary-hover text-white text-xs font-semibold rounded-control shadow-sm transition-colors disabled:opacity-60"
+                >
+                  {emailingPass ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Mail className="w-3.5 h-3.5" />}
+                  <span>Email Pass &amp; Receipt</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-surface border border-border hover:bg-surface-muted text-foreground text-xs font-semibold rounded-control transition-colors"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>Print / Save PDF</span>
+                </button>
+              </div>
             </div>
-            <p className="text-[11px] text-muted-foreground">
-              Attendant will scan or verify your vehicle plate and booking reference upon entry.
-            </p>
+
+            <div className="p-3 bg-white rounded-xl shadow-sm border border-slate-200 shrink-0">
+              <div className="w-24 h-24 bg-slate-950 p-2 rounded flex flex-col justify-between">
+                <div className="flex justify-between">
+                  <div className="w-5 h-5 bg-white rounded-sm"></div>
+                  <div className="w-5 h-5 bg-white rounded-sm"></div>
+                </div>
+                <div className="text-center font-mono text-[8px] text-white font-bold">PARKBNB</div>
+                <div className="flex justify-between">
+                  <div className="w-5 h-5 bg-white rounded-sm"></div>
+                  <div className="w-2 h-2 bg-white rounded-sm"></div>
+                </div>
+              </div>
+            </div>
           </div>
 
-          <div className="p-3 bg-white rounded-xl shadow-sm border border-slate-200 shrink-0">
-            <div className="w-24 h-24 bg-slate-950 p-2 rounded flex flex-col justify-between">
-              <div className="flex justify-between">
-                <div className="w-5 h-5 bg-white rounded-sm"></div>
-                <div className="w-5 h-5 bg-white rounded-sm"></div>
-              </div>
-              <div className="text-center font-mono text-[8px] text-white font-bold">PARKBNB</div>
-              <div className="flex justify-between">
-                <div className="w-5 h-5 bg-white rounded-sm"></div>
-                <div className="w-2 h-2 bg-white rounded-sm"></div>
-              </div>
+          {emailPassFeedback && (
+            <div
+              className={`p-2.5 rounded-control text-xs border ${
+                emailPassFeedback.type === 'success'
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                  : 'bg-amber-50 border-amber-200 text-amber-900'
+              }`}
+            >
+              {emailPassFeedback.message}
             </div>
-          </div>
+          )}
         </div>
 
         {/* Itemized Payment Receipt Breakdown */}

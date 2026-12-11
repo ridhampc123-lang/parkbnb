@@ -1,12 +1,14 @@
 import type { Metadata } from 'next';
 import { getServerSession } from '@/lib/auth/session';
 import { redirect } from 'next/navigation';
-import { hasVerifiedSession, isStaffRole } from '@/lib/auth/rbac';
+import { hasVerifiedSession, isStaffRole, hasPermission } from '@/lib/auth/rbac';
 import { repository } from '@/lib/db/supabase-repository';
 import { getLocalStore } from '@/lib/store/marketplace-store';
 import { getSupabaseConfigStatus } from '@/lib/supabase/config';
+import { getMaintenanceState } from '@/lib/maintenance/maintenance-service';
 import { AdminSidebar } from '@/components/layout/admin-sidebar';
-import { Database, CheckCircle2, ShieldCheck, AlertCircle } from 'lucide-react';
+import { AdminMaintenanceToggle } from '@/components/admin/admin-maintenance-toggle';
+import { Database, ShieldCheck } from 'lucide-react';
 
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = {
@@ -25,10 +27,13 @@ export default async function AdminLayout({
     redirect('/admin/login');
   }
 
-  const metrics = await repository.getAdminMetrics();
+  const [metrics, maintenanceState] = await Promise.all([
+    repository.getAdminMetrics(),
+    getMaintenanceState(),
+  ]);
   const store = getLocalStore();
-  const settings = store.getPlatformSettings();
   const dbStatus = getSupabaseConfigStatus();
+  const canToggleMaintenance = hasPermission(session, 'admin:full_access');
 
   return (
     <div className="min-h-screen md:h-screen md:overflow-hidden bg-slate-950 text-slate-100 flex flex-col md:flex-row antialiased selection:bg-purple-600 selection:text-white">
@@ -41,11 +46,11 @@ export default async function AdminLayout({
           role: session.role,
         }}
         metrics={{
-          pendingVerifications: metrics.pendingOwnerVerification || 0,
+          pendingVerifications: metrics.pendingVerifications ?? metrics.pendingListings ?? 0,
           openDisputes: metrics.openDisputes || 0,
         }}
         isDbConfigured={dbStatus.isConfigured}
-        maintenanceMode={settings.emergencyMaintenanceMode}
+        maintenanceMode={maintenanceState.enabled}
       />
 
       {/* Main Content Area (scrolls independently from sidebar on desktop) */}
@@ -56,15 +61,14 @@ export default async function AdminLayout({
             <div className="flex items-center gap-1.5">
               <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
               <span className="font-mono text-slate-300 font-semibold text-[11px] sm:text-xs">
-                AHMEDABAD OPS NODE
+                PARKBNB OPS NODE
               </span>
             </div>
 
-            {settings.emergencyMaintenanceMode && (
-              <span className="px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/30 text-[10px] font-bold font-mono">
-                MAINTENANCE MODE
-              </span>
-            )}
+            <AdminMaintenanceToggle
+              initialEnabled={maintenanceState.enabled}
+              canToggle={canToggleMaintenance}
+            />
           </div>
 
           <div className="flex items-center gap-3 sm:gap-5 text-slate-400 font-mono text-[11px]">

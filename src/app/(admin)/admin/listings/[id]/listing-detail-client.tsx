@@ -42,6 +42,9 @@ import {
   overrideHostCommissionAction,
 } from '@/server/actions/admin-actions';
 import { adminAvailabilityOverrideAction } from '@/server/actions/availability-actions';
+import { AdminSpacePhotoGallery } from '@/components/admin/space-photo-gallery';
+import { SpaceFullDetailsPanel } from '@/components/admin/space-full-details-panel';
+import { formatSpaceFullAddress } from '@/lib/constants/space-labels';
 
 const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
@@ -58,6 +61,8 @@ export function ListingDetailClient({
   auditLogs,
   defaultCommissionRate,
   gstRate,
+  resolvedRegion,
+  legalAcceptedAt,
 }: {
   initialSpace: ParkingSpace;
   ownerProfile: Profile | null;
@@ -71,6 +76,8 @@ export function ListingDetailClient({
   auditLogs: AuditLogEntry[];
   defaultCommissionRate: number;
   gstRate: number;
+  resolvedRegion?: { stateName?: string; countryName?: string };
+  legalAcceptedAt?: string | null;
 }) {
   const router = useRouter();
   const [space, setSpace] = useState<ParkingSpace>(initialSpace);
@@ -230,17 +237,7 @@ export function ListingDetailClient({
           </div>
           <p className="text-xs text-slate-400 flex items-center gap-1.5">
             <MapPin className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-            <span>
-              {[
-                space.property?.address_line1,
-                space.property?.address_line2,
-                space.property?.area,
-                space.property?.city,
-                space.property?.postal_code,
-              ]
-                .filter(Boolean)
-                .join(', ') || 'Location set on map'}
-            </span>
+            <span>{formatSpaceFullAddress(space, resolvedRegion)}</span>
           </p>
         </div>
 
@@ -310,56 +307,34 @@ export function ListingDetailClient({
         </div>
       </div>
 
-      {/* Photos + Specs + Unmasked Owner Details */}
+      {/* Photos + Full Space Specs + Verification & Pricing Controls */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 text-xs">
-        {/* Photos & Space Spec */}
-        <div className="lg:col-span-2 bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
-          <h2 className="text-sm font-bold text-white flex items-center gap-2">
-            <Car className="w-4 h-4 text-purple-400" />
-            <span>Space Details, Photos &amp; Verification</span>
-          </h2>
-
-          {photos.length > 0 && (
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              {photos.map((ph, idx) => (
-                <img
-                  key={ph.id || idx}
-                  src={ph.storage_path}
-                  alt={space.title}
-                  className="w-full h-24 object-cover rounded-xl border border-slate-800"
-                />
-              ))}
-            </div>
-          )}
-
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 bg-slate-950 p-4 rounded-xl border border-slate-800">
-            <div>
-              <span className="text-[10px] text-slate-500 block">Slot Identifier</span>
-              <span className="font-mono font-bold text-white">{space.identifier}</span>
-            </div>
-            <div>
-              <span className="text-[10px] text-slate-500 block">Parking Type</span>
-              <span className="text-white capitalize">{space.parking_type.replace(/_/g, ' ')}</span>
-            </div>
-            <div>
-              <span className="text-[10px] text-slate-500 block">EV Charging</span>
-              <span className="text-emerald-300 font-semibold">{space.has_ev_charging ? 'Available' : 'No'}</span>
-            </div>
-            <div>
-              <span className="text-[10px] text-slate-500 block">Vehicle Types</span>
-              <span className="text-slate-200">{(space.vehicle_types || []).join(', ') || 'All cars'}</span>
-            </div>
-            <div>
-              <span className="text-[10px] text-slate-500 block">Schedule Mode</span>
-              <span className="text-cyan-300">{space.availability_schedule_mode || 'every_day'} ({space.availability_timezone || 'Asia/Kolkata'})</span>
-            </div>
-            <div>
-              <span className="text-[10px] text-slate-500 block">Coordinates</span>
-              <span className="font-mono text-slate-300">
-                {space.property?.latitude ? `${space.property.latitude}, ${space.property.longitude}` : 'Not set'}
-              </span>
-            </div>
+        {/* Photos & Full Space Details */}
+        <div className="lg:col-span-2 bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-5">
+          <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+            <h2 className="text-sm font-bold text-white flex items-center gap-2">
+              <Car className="w-4 h-4 text-purple-400" />
+              <span>Full Space Submission, Photos &amp; Verification</span>
+            </h2>
+            <span className="font-mono text-[11px] text-slate-400">
+              ID: {space.space_public_id || space.identifier}
+            </span>
           </div>
+
+          <AdminSpacePhotoGallery photos={photos} title={space.title} />
+
+          <SpaceFullDetailsPanel
+            space={space}
+            owner={{
+              profile: ownerProfile,
+              provider: ownerProvider,
+              legalAcceptedAt,
+            }}
+            resolvedRegion={resolvedRegion}
+            weeklyRules={weeklyRules}
+            defaultCommissionRate={defaultCommissionRate}
+            showOwnerCard={true}
+          />
 
           {/* Admin Verification Controls */}
           <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 flex flex-col sm:flex-row gap-2 items-stretch sm:items-center">
@@ -389,13 +364,13 @@ export function ListingDetailClient({
           </div>
         </div>
 
-        {/* Full Unmasked Owner Card + Pricing & Commission */}
+        {/* Pricing & Commission Controls */}
         <div className="space-y-4">
           <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-3">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-bold text-white flex items-center gap-2">
                 <Building2 className="w-4 h-4 text-emerald-400" />
-                <span>Unmasked Owner Details</span>
+                <span>Quick Owner Summary</span>
               </h3>
               {ownerProfile && (
                 <Link href={`/admin/hosts/${ownerProfile.id}`} className="text-emerald-400 font-bold hover:underline">

@@ -4,6 +4,10 @@ import { overstayRepo } from '@/lib/overstay/overstay-repository';
 import { cancellationRepo } from '@/lib/cancellation/cancellation-repository';
 import { HostBookingsClient } from './host-bookings-client';
 import { redirect } from 'next/navigation';
+import {
+  ensureBookingLifecycleScheduler,
+  reconcileBookingsLifecycle,
+} from '@/lib/booking/pre-arrival-reminder';
 
 export const dynamic = 'force-dynamic';
 
@@ -13,11 +17,14 @@ export default async function HostBookingsPage() {
     redirect('/login');
   }
 
-  const [bookings, ownerRequests, ownerStats] = await Promise.all([
+  ensureBookingLifecycleScheduler();
+
+  const [rawBookings, ownerRequests, ownerStats] = await Promise.all([
     repository.getBookingsByProvider(session.user.id, 200),
     cancellationRepo.getCancellationRequests({ ownerId: session.user.id }),
     cancellationRepo.getOwnerCancellationStats(session.user.id),
   ]);
+  const { bookings } = await reconcileBookingsLifecycle(rawBookings);
 
   const extensions = await overstayRepo.getExtensionsForBookingIds(
     bookings.map((b) => b.id),

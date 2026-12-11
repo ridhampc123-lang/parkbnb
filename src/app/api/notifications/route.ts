@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getServerSession } from '@/lib/auth/session';
 import { notificationService } from '@/lib/notifications/notification-service';
+import { rejectIfMaintenanceForApi } from '@/lib/maintenance/maintenance-service';
 
 export const dynamic = 'force-dynamic';
 
@@ -9,6 +10,8 @@ export async function GET(req: NextRequest) {
   if (!session.isAuthenticated || !session.user) {
     return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
   }
+  const maintRes = await rejectIfMaintenanceForApi(session.role);
+  if (maintRes) return maintRes;
 
   const limitParam = Number(req.nextUrl.searchParams.get('limit') || '60');
   const limit = Number.isFinite(limitParam) ? Math.min(200, Math.max(1, limitParam)) : 60;
@@ -36,6 +39,8 @@ export async function PATCH(req: NextRequest) {
   if (!session.isAuthenticated || !session.user) {
     return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
   }
+  const maintRes = await rejectIfMaintenanceForApi(session.role);
+  if (maintRes) return maintRes;
 
   const body = await req.json().catch(() => ({}));
   if (body.markAll === true) {

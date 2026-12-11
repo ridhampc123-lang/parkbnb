@@ -9,6 +9,11 @@ import { availabilityRepo } from '@/lib/availability/availability-repository';
 import { overstayRepo } from '@/lib/overstay/overstay-repository';
 import { notificationService } from '@/lib/notifications/notification-service';
 import { realtimeBus } from '@/lib/realtime/event-bus';
+import { ensureServiceNotInMaintenance } from '@/lib/maintenance/maintenance-service';
+import {
+  evaluateCheckInWindow,
+  isUncheckedInExpiredBooking,
+} from '@/lib/booking/check-in-window';
 
 /**
  * Host Gate Check-In: Confirms arrival of driver's vehicle at the gate, marks booking active
@@ -18,6 +23,8 @@ export async function hostCheckInAction(bookingId: string) {
   if (!session.isAuthenticated || !session.user) {
     return { error: 'Authentication required.' };
   }
+  const maintBlock = await ensureServiceNotInMaintenance(session.role);
+  if (maintBlock) return { error: maintBlock.error };
 
   const store = getLocalStore();
   // Always hydrate authoritative booking from Supabase DB before mutating local store
@@ -43,8 +50,17 @@ export async function hostCheckInAction(bookingId: string) {
     return { success: true, alreadyCheckedIn: true, booking: prevBooking };
   }
 
-  if (prevBooking.status !== 'confirmed') {
-    return { error: `Only confirmed reservations can be checked in (current status: ${prevBooking.status}).` };
+  const checkInEval = evaluateCheckInWindow(prevBooking, Date.now());
+  if (!checkInEval.allowed) {
+    if (checkInEval.reason === 'expired' && isUncheckedInExpiredBooking(prevBooking)) {
+      await overstayRepo.expireUncheckedInBooking(prevBooking);
+      revalidatePath('/host/bookings');
+      revalidatePath('/host');
+      revalidatePath('/account/bookings');
+      revalidatePath(`/account/bookings/${prevBooking.id}`);
+      revalidatePath('/admin/bookings');
+    }
+    return { error: checkInEval.errorMessage || 'Check-in window is not active for this booking.' };
   }
 
   const snapshot = { ...prevBooking };
@@ -103,6 +119,8 @@ export async function hostCheckOutAction(bookingId: string) {
   if (!session.isAuthenticated || !session.user) {
     return { error: 'Authentication required.' };
   }
+  const maintBlock = await ensureServiceNotInMaintenance(session.role);
+  if (maintBlock) return { error: maintBlock.error };
 
   const res = await overstayRepo.confirmOccupancyRemotely({
     bookingId,
@@ -139,6 +157,8 @@ export async function hostReportOverstayAction(params: {
   if (!session.isAuthenticated || !session.user) {
     return { error: 'Authentication required.' };
   }
+  const maintBlock = await ensureServiceNotInMaintenance(session.role);
+  if (maintBlock) return { error: maintBlock.error };
 
   const res = await overstayRepo.confirmOccupancyRemotely({
     bookingId: params.bookingId,
@@ -170,6 +190,8 @@ export async function updateProviderBankingAction(formData: FormData) {
   if (!session.isAuthenticated || !session.user) {
     return { error: 'Authentication required.' };
   }
+  const maintBlock = await ensureServiceNotInMaintenance(session.role);
+  if (maintBlock) return { error: maintBlock.error };
 
   const bankName = (formData.get('bank_name') as string)?.trim() || null;
   const bankAccountNumber = (formData.get('bank_account_number') as string)?.trim() || null;
@@ -232,6 +254,8 @@ export async function requestHostPayoutAction(params: {
   if (!session.isAuthenticated || !session.user) {
     return { error: 'Authentication required.' };
   }
+  const maintBlock = await ensureServiceNotInMaintenance(session.role);
+  if (maintBlock) return { error: maintBlock.error };
 
   const { amount, paymentMethod } = params;
   if (!amount || isNaN(amount) || amount <= 0) {
@@ -292,6 +316,8 @@ export async function hostSendEmergencyNoticeAction(params: {
   if (!session.isAuthenticated || !session.user) {
     return { error: 'Authentication required.' };
   }
+  const maintBlock = await ensureServiceNotInMaintenance(session.role);
+  if (maintBlock) return { error: maintBlock.error };
 
   const { bookingId, message } = params;
   if (!message || message.trim().length < 5) {
@@ -329,6 +355,8 @@ export async function submitHostOnboardingKYCAction(formData: FormData) {
   if (!session.isAuthenticated || !session.user) {
     return { error: 'Authentication required. Please sign in.' };
   }
+  const maintBlock = await ensureServiceNotInMaintenance(session.role);
+  if (maintBlock) return { error: maintBlock.error };
 
   const business_name = (formData.get('business_name') as string)?.trim() || null;
   const provider_type = (formData.get('provider_type') as any) || 'individual_residential';
@@ -412,6 +440,8 @@ export async function getHostCalendarDataAction() {
   if (!session.isAuthenticated || !session.user) {
     return { error: 'Authentication required.' };
   }
+  const maintBlock = await ensureServiceNotInMaintenance(session.role);
+  if (maintBlock) return { error: maintBlock.error };
 
   const store = getLocalStore();
   const [spaces, bookings, blocks] = await Promise.all([
@@ -462,6 +492,8 @@ export async function createHostAvailabilityBlockAction(params: {
   if (!session.isAuthenticated || !session.user) {
     return { error: 'Authentication required.' };
   }
+  const maintBlock = await ensureServiceNotInMaintenance(session.role);
+  if (maintBlock) return { error: maintBlock.error };
 
   const { spaceId, startTime, endTime, reason, privateNote, blockType } = params;
   if (!spaceId || !startTime || !endTime) {
@@ -498,6 +530,8 @@ export async function deleteHostAvailabilityBlockAction(blockId: string) {
   if (!session.isAuthenticated || !session.user) {
     return { error: 'Authentication required.' };
   }
+  const maintBlock = await ensureServiceNotInMaintenance(session.role);
+  if (maintBlock) return { error: maintBlock.error };
 
   const result = await availabilityRepo.deleteAvailabilityBlock({
     blockId,
@@ -524,6 +558,8 @@ export async function getHostSpaceDetailAction(spaceId: string) {
   if (!session.isAuthenticated || !session.user) {
     return { error: 'Authentication required.' };
   }
+  const maintBlock = await ensureServiceNotInMaintenance(session.role);
+  if (maintBlock) return { error: maintBlock.error };
 
   const store = getLocalStore();
   const space = store.getSpaceById(spaceId);
@@ -551,6 +587,8 @@ export async function updateHostSpaceFullAction(formData: FormData) {
   if (!session.isAuthenticated || !session.user) {
     return { error: 'Authentication required.' };
   }
+  const maintBlock = await ensureServiceNotInMaintenance(session.role);
+  if (maintBlock) return { error: maintBlock.error };
 
   const spaceId = formData.get('space_id') as string;
   if (!spaceId) {
@@ -690,6 +728,8 @@ export async function getHostReviewsAction() {
   if (!session.isAuthenticated || !session.user) {
     return { error: 'Authentication required.' };
   }
+  const maintBlock = await ensureServiceNotInMaintenance(session.role);
+  if (maintBlock) return { error: maintBlock.error };
 
   const store = getLocalStore();
   const reviews = store.getReviewsByProvider(session.user.id);
@@ -717,6 +757,8 @@ export async function replyToHostReviewAction(params: {
   if (!session.isAuthenticated || !session.user) {
     return { error: 'Authentication required.' };
   }
+  const maintBlock = await ensureServiceNotInMaintenance(session.role);
+  if (maintBlock) return { error: maintBlock.error };
 
   const { reviewId, responseText } = params;
   if (!responseText || responseText.trim().length < 3) {
@@ -760,6 +802,8 @@ export async function reportHostReviewAction(params: {
   if (!session.isAuthenticated || !session.user) {
     return { error: 'Authentication required.' };
   }
+  const maintBlock = await ensureServiceNotInMaintenance(session.role);
+  if (maintBlock) return { error: maintBlock.error };
 
   const { reviewId, reason } = params;
   if (!reason || reason.trim().length < 5) {
@@ -795,6 +839,8 @@ export async function updateHostSettingsAction(formData: FormData) {
   if (!session.isAuthenticated || !session.user) {
     return { error: 'Authentication required.' };
   }
+  const maintBlock = await ensureServiceNotInMaintenance(session.role);
+  if (maintBlock) return { error: maintBlock.error };
 
   const business_name = (formData.get('business_name') as string)?.trim() || null;
   const bank_name = (formData.get('bank_name') as string)?.trim() || null;

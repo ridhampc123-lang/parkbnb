@@ -16,6 +16,7 @@ import { signSessionToken, hashPassword, verifyPassword } from '@/lib/auth/sessi
 import { getSupabaseConfigStatus } from '@/lib/supabase/config';
 import { generateCustomerPublicId, generateOwnerPublicId } from '@/lib/privacy/customer-privacy';
 import { verifyOtpAction } from './otp-actions';
+import { ensureServiceNotInMaintenance } from '@/lib/maintenance/maintenance-service';
 
 export async function loginAction(formData: FormData) {
   try {
@@ -110,6 +111,11 @@ export async function loginAction(formData: FormData) {
     };
   }
 
+  const maintBlock = await ensureServiceNotInMaintenance(authenticatedProfile.role);
+  if (maintBlock) {
+    return maintBlock;
+  }
+
   // 5. Set cryptographically signed session cookie (30 days persistent)
   const cookieStore = await cookies();
   const { token } = signSessionToken({
@@ -136,6 +142,10 @@ export async function loginAction(formData: FormData) {
 
 export async function registerAction(formData: FormData) {
   try {
+  const maintBlock = await ensureServiceNotInMaintenance();
+  if (maintBlock) {
+    return maintBlock;
+  }
   const full_name = (formData.get('full_name') as string)?.trim();
   const email = (formData.get('email') as string)?.trim().toLowerCase();
   const password = formData.get('password') as string;
@@ -478,6 +488,8 @@ export async function updateHostPayoutDetailsAction(formData: FormData) {
   if (!session.isAuthenticated || !session.user) {
     return { error: 'Authentication required. Please sign in as a host.' };
   }
+  const maintBlock = await ensureServiceNotInMaintenance(session.role);
+  if (maintBlock) return { error: maintBlock.error };
 
   const bank_name = (formData.get('bank_name') as string)?.trim() || null;
   const bank_account_holder = (formData.get('bank_account_holder') as string)?.trim() || null;
@@ -548,6 +560,8 @@ export async function updateHostPayoutDetailsAction(formData: FormData) {
  * Direct Mobile OTP Customer Login Action
  */
 export async function customerLoginWithOtpAction(params: { phone: string; otp: string }) {
+  const maintBlock = await ensureServiceNotInMaintenance();
+  if (maintBlock) return { error: maintBlock.error };
   const result = await verifyOtpAction(params);
   if (result.error) {
     return { error: result.error };
@@ -568,6 +582,8 @@ export async function setAccountPasswordWithOtpAction(params: {
   newPassword: string;
   email?: string;
 }) {
+  const maintBlock = await ensureServiceNotInMaintenance();
+  if (maintBlock) return { error: maintBlock.error };
   const { phone, otp, newPassword, email } = params;
 
   if (!newPassword || newPassword.length < 6) {
@@ -632,6 +648,8 @@ export async function completeCustomerOnboardingAction(params: {
   if (!session.isAuthenticated || !session.user) {
     return { error: 'Authentication required. Please verify your mobile number.' };
   }
+  const maintBlock = await ensureServiceNotInMaintenance(session.role);
+  if (maintBlock) return { error: maintBlock.error };
 
   const { fullName, email, password, vehiclePlate, vehicleType } = params;
 

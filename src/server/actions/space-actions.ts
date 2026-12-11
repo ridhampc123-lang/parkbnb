@@ -12,12 +12,15 @@ import { locationRepo } from '@/lib/location/location-repository';
 import { generateSpacePublicId, generateOwnerPublicId } from '@/lib/privacy/customer-privacy';
 import { realtimeBus } from '@/lib/realtime/event-bus';
 import { legalRepository } from '@/lib/legal/legal-repository';
+import { ensureServiceNotInMaintenance } from '@/lib/maintenance/maintenance-service';
 
 export async function createSpaceAction(formData: FormData) {
   const session = await getServerSession();
   if (!session.isAuthenticated || !session.user) {
     return { error: 'Authentication required. Please sign in as a host.' };
   }
+  const maintBlock = await ensureServiceNotInMaintenance(session.role);
+  if (maintBlock) return { error: maintBlock.error };
 
   const vehicleTypes = formData.getAll('vehicle_types') as VehicleType[];
   const securityFeatures = formData.getAll('security_features') as string[];
@@ -94,6 +97,19 @@ export async function createSpaceAction(formData: FormData) {
     });
   }
 
+  const hasEvCharging = formData.get('has_ev_charging') === 'true';
+  const evChargerTypeRaw = (formData.get('ev_charger_type') as string)?.trim() || '';
+  const evPowerKwRaw = (formData.get('ev_power_kw') as string)?.trim() || '';
+
+  const evChargerLabelMap: Record<string, string> = {
+    '15A_3pin': '15A/16A 3-Pin Industrial AC',
+    type2_ac: 'Type-2 AC Fast Socket',
+    bharat_ac001: 'Bharat AC-001 Standard',
+  };
+  const evSpecText = hasEvCharging && (evChargerTypeRaw || evPowerKwRaw)
+    ? `EV Charger: ${evChargerLabelMap[evChargerTypeRaw] || evChargerTypeRaw || 'AC Point'}${evPowerKwRaw ? ` (${evPowerKwRaw} kW)` : ''}.`
+    : '';
+
   const rawData = {
     title: resolvedTitle,
     property_title: propertyTitle,
@@ -111,7 +127,7 @@ export async function createSpaceAction(formData: FormData) {
     hourly_rate: Number(formData.get('hourly_rate')),
     daily_rate: formData.get('daily_rate') ? Number(formData.get('daily_rate')) : undefined,
     monthly_rate: formData.get('monthly_rate') ? Number(formData.get('monthly_rate')) : undefined,
-    has_ev_charging: formData.get('has_ev_charging') === 'true',
+    has_ev_charging: hasEvCharging,
     height_limit_meters: formData.get('height_limit_meters') ? Number(formData.get('height_limit_meters')) : undefined,
     access_instructions: formData.get('access_instructions'),
     security_features: securityFeatures.length > 0 ? securityFeatures : ['cctv', 'gated_security'],
@@ -133,11 +149,11 @@ export async function createSpaceAction(formData: FormData) {
   const upi_id = (formData.get('upi_id') as string)?.trim();
   const payout_preference = (formData.get('payout_preference') as 'bank_transfer' | 'upi') || 'bank_transfer';
 
-  if (bank_account_number || bank_ifsc_code || upi_id) {
+  if (bank_name || bank_account_holder || bank_account_number || bank_ifsc_code || upi_id) {
     const existingProvider = (await repository.getProviderProfile(session.user.id)) || store.getProviderProfile(session.user.id);
     await repository.upsertProviderProfile({
       id: session.user.id,
-      provider_type: 'individual_residential',
+      provider_type: existingProvider?.provider_type || 'individual_residential',
       verification_status: existingProvider?.verification_status || 'approved',
       bank_name: bank_name || existingProvider?.bank_name || null,
       bank_account_holder: bank_account_holder || existingProvider?.bank_account_holder || session.profile?.full_name || null,
@@ -227,6 +243,13 @@ export async function createSpaceAction(formData: FormData) {
   const ownerPublicId = existingProvider?.owner_public_id || generateOwnerPublicId();
   const spacePublicId = generateSpacePublicId();
 
+  const baseDescription =
+    (formData.get('description') as string)?.trim() ||
+    `Covered and secure parking space in ${validation.data.area}, ${validation.data.city}.`;
+  const finalDescription = evSpecText
+    ? `${baseDescription}${baseDescription.endsWith('.') ? '' : '.'} ${evSpecText}`
+    : baseDescription;
+
   const space: ParkingSpace = {
     id: spaceId,
     space_public_id: spacePublicId,
@@ -235,7 +258,7 @@ export async function createSpaceAction(formData: FormData) {
     provider_id: session.user.id,
     identifier: validation.data.identifier,
     title: validation.data.title,
-    description: (formData.get('description') as string) || `Covered and secure parking space in ${validation.data.area}, ${validation.data.city}.`,
+    description: finalDescription,
     landmark,
     google_maps_link: resolvedGoogleMapsLink,
     parking_type: validation.data.parking_type,
@@ -352,6 +375,8 @@ export async function hostUpdatePricingAction(params: {
   if (!session.isAuthenticated || !session.user) {
     return { error: 'Authentication required.' };
   }
+  const maintBlock = await ensureServiceNotInMaintenance(session.role);
+  if (maintBlock) return { error: maintBlock.error };
 
   const { spaceId, hourlyRate, dailyRate, monthlyRate } = params;
   if (!spaceId || isNaN(hourlyRate) || hourlyRate <= 0) {
@@ -399,6 +424,8 @@ export async function hostToggleSpaceStatusAction(spaceId: string, isActive: boo
   if (!session.isAuthenticated || !session.user) {
     return { error: 'Authentication required.' };
   }
+  const maintBlock = await ensureServiceNotInMaintenance(session.role);
+  if (maintBlock) return { error: maintBlock.error };
 
   const space = await repository.getSpaceById(spaceId);
   if (!space) {
@@ -451,6 +478,8 @@ export async function hostDeleteSpaceAction(spaceId: string) {
   if (!session.isAuthenticated || !session.user) {
     return { error: 'Authentication required.' };
   }
+  const maintBlock = await ensureServiceNotInMaintenance(session.role);
+  if (maintBlock) return { error: maintBlock.error };
 
   const store = getLocalStore();
   const space = store.getSpaceById(spaceId);

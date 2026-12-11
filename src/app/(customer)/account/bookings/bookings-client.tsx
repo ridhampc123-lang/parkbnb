@@ -21,6 +21,10 @@ import {
 } from 'lucide-react';
 import { Booking } from '@/types/database';
 import { customerCheckInAction } from '@/server/actions/booking-actions';
+import {
+  evaluateCheckInWindow,
+  isUncheckedInExpiredBooking,
+} from '@/lib/booking/check-in-window';
 
 type FilterTab = 'all' | 'upcoming' | 'active' | 'completed' | 'cancelled';
 
@@ -63,15 +67,21 @@ export function BookingsClient({ initialBookings }: { initialBookings: Booking[]
     }, ['booking', 'cancellation']);
   }, []);
 
-  const now = Date.now();
+  const [now, setNow] = useState<number>(() => Date.now());
+
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 15_000);
+    return () => clearInterval(timer);
+  }, []);
 
   // Categorize bookings
   const categorized = bookings.map((b) => {
     const startMs = new Date(b.start_time).getTime();
     const endMs = new Date(b.end_time).getTime();
+    const expiredNoShow = b.status === 'expired' || isUncheckedInExpiredBooking(b, now);
     let category: 'upcoming' | 'active' | 'completed' | 'cancelled' = 'upcoming';
 
-    if (b.status.includes('cancelled') || b.status.includes('refunded')) {
+    if (b.status.includes('cancelled') || b.status.includes('refunded') || expiredNoShow) {
       category = 'cancelled';
     } else if (b.status === 'active') {
       category = 'active';
@@ -80,14 +90,14 @@ export function BookingsClient({ initialBookings }: { initialBookings: Booking[]
     } else if (b.status === 'confirmed') {
       if (now < startMs) {
         category = 'upcoming';
-      } else if (now >= startMs && now <= endMs) {
+      } else if (now >= startMs && now < endMs) {
         category = 'active';
       } else {
-        category = 'completed';
+        category = 'cancelled';
       }
     }
 
-    return { ...b, category };
+    return { ...b, category, expiredNoShow };
   });
 
   const upcomingCount = categorized.filter((b) => b.category === 'upcoming').length;
@@ -308,10 +318,12 @@ export function BookingsClient({ initialBookings }: { initialBookings: Booking[]
       ) : (
         <div className="space-y-3">
           {paginatedBookings.items.map((b) => {
-            const isLive = b.category === 'active';
-            const isConfirmed = b.status === 'confirmed';
-            const isCompleted = b.category === 'completed';
-            const isCancelled = b.category === 'cancelled';
+            const isLive = b.status === 'active';
+            const isConfirmed = b.status === 'confirmed' && !b.expiredNoShow;
+            const isExpired = b.expiredNoShow;
+            const isCompleted = b.status === 'completed';
+            const isCancelled = (b.status.includes('cancelled') || b.status.includes('refunded')) && !isExpired;
+            const checkInEval = evaluateCheckInWindow(b, now);
 
             return (
               <div
@@ -365,6 +377,11 @@ export function BookingsClient({ initialBookings }: { initialBookings: Booking[]
                           Completed
                         </span>
                       )}
+                      {isExpired && (
+                        <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-300">
+                          Expired (Window Missed)
+                        </span>
+                      )}
                       {isCancelled && (
                         <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-red-50 text-red-700 border border-red-200">
                           {b.status.replace(/_/g, ' ')}
@@ -405,7 +422,7 @@ export function BookingsClient({ initialBookings }: { initialBookings: Booking[]
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
-                      {b.status === 'confirmed' && b.checkout_status !== 'CHECKED_IN' && (
+                      {isConfirmed && checkInEval.allowed && (
                         <button
                           type="button"
                           onClick={() => handleQuickCheckIn(b.id)}
@@ -419,6 +436,12 @@ export function BookingsClient({ initialBookings }: { initialBookings: Booking[]
                           )}
                           <span>{checkingInId === b.id ? 'Checking In...' : 'Check In'}</span>
                         </button>
+                      )}
+                      {isConfirmed && checkInEval.reason === 'not_yet_open' && (
+                        <span className="px-3 py-2 text-[11px] font-semibold text-muted-foreground bg-surface-muted border border-border rounded-control flex items-center gap-1.5 min-h-[40px]">
+                          <Clock className="w-3.5 h-3.5" />
+                          <span>Check-in opens at start time</span>
+                        </span>
                       )}
 
                       <Link

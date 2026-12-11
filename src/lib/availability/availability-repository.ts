@@ -370,21 +370,43 @@ export class AvailabilityRepository {
         if (!bookingsRes.error && bookingsRes.data) {
           bookings = bookingsRes.data as Booking[];
 
-          // Auto-heal & auto-complete past confirmed/active bookings whose end_time already passed
+          // Auto-heal past bookings whose end_time already passed:
+          // - Unchecked-in 'confirmed' reservations expire ('expired')
+          // - Checked-in 'active' sessions auto-complete ('completed')
           const nowMs = Date.now();
           const nowIso = new Date(nowMs).toISOString();
-          const expiredPastIds = bookings
-            .filter(
-              (b) =>
-                (b.status === 'confirmed' || b.status === 'active') &&
-                b.checkout_status !== 'OVERSTAY_CONFIRMED' &&
-                b.occupancy_status !== 'overstay_confirmed' &&
-                !isNaN(new Date(b.end_time).getTime()) &&
-                new Date(b.end_time).getTime() <= nowMs
-            )
+          const pastEligible = bookings.filter(
+            (b) =>
+              (b.status === 'confirmed' || b.status === 'active') &&
+              b.checkout_status !== 'OVERSTAY_CONFIRMED' &&
+              b.occupancy_status !== 'overstay_confirmed' &&
+              !isNaN(new Date(b.end_time).getTime()) &&
+              new Date(b.end_time).getTime() <= nowMs
+          );
+          const expiredNoShowIds = pastEligible
+            .filter((b) => b.status === 'confirmed' && !b.check_in_at && b.checkout_status !== 'CHECKED_IN')
+            .map((b) => b.id);
+          const completedActiveIds = pastEligible
+            .filter((b) => !(b.status === 'confirmed' && !b.check_in_at && b.checkout_status !== 'CHECKED_IN'))
             .map((b) => b.id);
 
-          if (expiredPastIds.length > 0 && supabase) {
+          if (expiredNoShowIds.length > 0 && supabase) {
+            void supabase
+              .from('bookings')
+              .update({
+                status: 'expired',
+                booking_state: 'cancelled',
+                checkout_status: 'CANCELLED',
+                occupancy_status: 'vacant_confirmed',
+                gate_status: 'checked_out',
+                departure_confirmed_at: nowIso,
+                updated_at: nowIso,
+              })
+              .in('id', expiredNoShowIds)
+              .eq('status', 'confirmed');
+          }
+
+          if (completedActiveIds.length > 0 && supabase) {
             void supabase
               .from('bookings')
               .update({
@@ -396,7 +418,7 @@ export class AvailabilityRepository {
                 departure_confirmed_at: nowIso,
                 updated_at: nowIso,
               })
-              .in('id', expiredPastIds)
+              .in('id', completedActiveIds)
               .in('status', ['confirmed', 'active']);
           }
         }

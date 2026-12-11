@@ -28,6 +28,7 @@ import {
   Sparkles,
   Camera,
   MessageSquare,
+  Mail,
   X
 } from 'lucide-react';
 import { BookingChatPanel } from '@/components/messages/booking-chat-panel';
@@ -58,7 +59,7 @@ import {
   savePendingSpaceBookingIntent,
 } from '@/lib/ui/pending-booking-intent';
 import { recoverFromStaleServerAction } from '@/lib/ui/stale-action-recovery';
-import { completeCustomerOnboardingAction } from '@/server/actions/auth-actions';
+import { completeCustomerOnboardingAction, loginAction } from '@/server/actions/auth-actions';
 import {
   checkMobileIdentityAction,
   sendOtpAction,
@@ -125,7 +126,7 @@ export function SpaceDetailClient({
   // 2. Checkout Modal & Customer Memory State
   // -------------------------------------------------------------
   const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
-  const [checkoutStep, setCheckoutStep] = useState<'auth_phone' | 'auth_otp' | 'customer_details' | 'select_vehicle' | 'payment' | 'confirmed'>('auth_phone');
+  const [checkoutStep, setCheckoutStep] = useState<'auth_email' | 'auth_phone' | 'auth_otp' | 'customer_details' | 'select_vehicle' | 'payment' | 'confirmed'>('auth_email');
 
   // Customer Authentication Memory
   const [isAuthenticated, setIsAuthenticated] = useState(false);
@@ -656,11 +657,42 @@ export function SpaceDetailClient({
 
       setCheckoutStep('select_vehicle');
     } else {
-      // Unauthenticated first-time or returning customer on new device
-      setCheckoutStep('auth_phone');
+      // Unauthenticated customer: default to free Email sign-in/signup (Mobile OTP remains optional)
+      setCheckoutStep('auth_email');
     }
 
     setIsCheckoutOpen(true);
+  }
+
+  async function handleEmailLoginInCheckout(e: React.FormEvent) {
+    e.preventDefault();
+    setErrorMessage(null);
+    if (!emailInput.trim() || !passwordInput) {
+      setErrorMessage('Please enter your email address and password.');
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const fd = new FormData();
+      fd.append('email', emailInput.trim());
+      fd.append('password', passwordInput);
+      const res = await loginAction(fd);
+
+      if (res?.error || !res?.success) {
+        setLoading(false);
+        setErrorMessage(res?.error || 'Invalid email or password.');
+        return;
+      }
+
+      await refreshCustomerMemory();
+      setLoading(false);
+      setCheckoutStep('select_vehicle');
+    } catch (err: any) {
+      if (recoverFromStaleServerAction(err)) return;
+      setLoading(false);
+      setErrorMessage(err?.message || 'Unable to sign in right now. Please try again.');
+    }
   }
 
   // -------------------------------------------------------------
@@ -1664,15 +1696,111 @@ export function SpaceDetailClient({
             )}
 
             {/* ------------------------------------------------------------- */}
-            {/* SUB-STEP A: MOBILE NUMBER INPUT (Phase 1, Step 3)             */}
+            {/* SUB-STEP 0: FREE EMAIL SIGN IN / ACCOUNT (DEFAULT)            */}
+            {/* ------------------------------------------------------------- */}
+            {checkoutStep === 'auth_email' && (
+              <form onSubmit={handleEmailLoginInCheckout} className="space-y-4 text-xs">
+                <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-control text-emerald-900 flex items-start gap-2">
+                  <Mail className="w-4 h-4 text-emerald-600 mt-0.5 shrink-0" />
+                  <div>
+                    <strong className="block font-semibold">Sign in with Email</strong>
+                    Your parking gate pass and tax receipt will be emailed to this address free of cost.
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-semibold text-foreground mb-1">
+                    Email Address
+                  </label>
+                  <input
+                    type="email"
+                    value={emailInput}
+                    onChange={(e) => setEmailInput(e.target.value)}
+                    placeholder="name@example.com"
+                    required
+                    autoFocus
+                    className="w-full px-3 py-2 text-sm bg-surface-muted border border-border rounded-control focus:outline-none focus:border-primary text-foreground"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-semibold text-foreground mb-1">
+                    Password
+                  </label>
+                  <input
+                    type="password"
+                    value={passwordInput}
+                    onChange={(e) => setPasswordInput(e.target.value)}
+                    placeholder="••••••••"
+                    required
+                    className="w-full px-3 py-2 text-sm bg-surface-muted border border-border rounded-control focus:outline-none focus:border-primary text-foreground"
+                  />
+                </div>
+
+                <div className="flex gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setIsCheckoutOpen(false)}
+                    className="w-1/3 py-2 px-3 border border-border text-foreground font-semibold rounded-control hover:bg-surface-muted"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={loading || !emailInput.trim() || !passwordInput}
+                    className="w-2/3 py-2 px-3 bg-primary hover:bg-primary-hover text-white font-bold rounded-control shadow transition-colors flex items-center justify-center gap-1.5 disabled:opacity-60"
+                  >
+                    {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <span>Sign In &amp; Continue</span>}
+                  </button>
+                </div>
+
+                <div className="pt-2 border-t border-border flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      savePendingSpaceBookingIntent({
+                        spaceId: space.id,
+                        startDate,
+                        startTime,
+                        endDate,
+                        endTime,
+                        vehicleType,
+                        autoOpenCheckout: true,
+                      });
+                      const redirectTarget =
+                        typeof window !== 'undefined'
+                          ? window.location.pathname
+                          : `/parking/${space.id}`;
+                      router.push(`/register?redirect=${encodeURIComponent(redirectTarget)}`);
+                    }}
+                    className="font-bold text-primary hover:underline"
+                  >
+                    New user? Create Free Email Account &rarr;
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setErrorMessage(null);
+                      setCheckoutStep('auth_phone');
+                    }}
+                    className="text-muted-foreground hover:text-foreground underline"
+                  >
+                    Use Mobile OTP (Optional)
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {/* ------------------------------------------------------------- */}
+            {/* SUB-STEP A: MOBILE NUMBER INPUT (OPTIONAL OTP FLOW)           */}
             {/* ------------------------------------------------------------- */}
             {checkoutStep === 'auth_phone' && (
               <form onSubmit={handleSendOtp} className="space-y-4 text-xs">
                 <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-control text-emerald-900 flex items-start gap-2">
                   <ShieldCheck className="w-4 h-4 text-emerald-600 mt-0.5 shrink-0" />
                   <div>
-                    <strong className="block font-semibold">One-Time Verification</strong>
-                    Verify your mobile number once. You will stay remembered and never need OTP for future bookings.
+                    <strong className="block font-semibold">Optional Mobile Verification</strong>
+                    Verify your mobile number if SMS OTP is enabled, or switch back to free Email sign-in.
                   </div>
                 </div>
 
@@ -1700,10 +1828,10 @@ export function SpaceDetailClient({
                 <div className="flex gap-2 pt-2">
                   <button
                     type="button"
-                    onClick={() => setIsCheckoutOpen(false)}
+                    onClick={() => setCheckoutStep('auth_email')}
                     className="w-1/3 py-2 px-3 border border-border text-foreground font-semibold rounded-control hover:bg-surface-muted"
                   >
-                    Cancel
+                    Back to Email
                   </button>
                   <button
                     type="submit"

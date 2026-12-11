@@ -12,6 +12,12 @@ import { VerificationStatus, PlatformSettings, UserRole } from '@/types/database
 import { hasPermission, isStaffRole } from '@/lib/auth/rbac';
 import { signSessionToken, verifyPassword, hashPassword } from '@/lib/auth/session-token';
 import { notificationService } from '@/lib/notifications/notification-service';
+import {
+  getMaintenanceState,
+  setMaintenanceMode,
+  syncPlatformSettingsToDb,
+} from '@/lib/maintenance/maintenance-service';
+import { realtimeBus } from '@/lib/realtime/event-bus';
 
 // -------------------------------------------------------------
 // DEDICATED ADMIN / STAFF AUTHENTICATION ACTION
@@ -594,9 +600,31 @@ export async function verifySpaceAction(params: {
     target_name: space?.title || 'Parking Space',
     details: params.rejectionReason || `Staff updated space status to ${params.status}.`,
   });
+  repository.invalidateMetricsCache();
+
+  try {
+    await notificationService.sendNotification({
+      userId: space.provider_id,
+      recipientRole: 'provider',
+      eventType: params.status === 'approved' ? 'SPACE_APPROVED' : 'SPACE_REJECTED',
+      title:
+        params.status === 'approved'
+          ? `Space Approved & Live: ${space.title}`
+          : `Listing Verification Update: ${space.title}`,
+      message:
+        params.status === 'approved'
+          ? `Your parking space "${space.title}" (${space.identifier}) is now approved and live in marketplace search.`
+          : `Your parking space "${space.title}" (${space.identifier}) was rejected. Reason: ${params.rejectionReason || 'Incomplete property documentation'}.`,
+      link: `/host/spaces/${space.id}`,
+      idempotencyKey: `space_verify:${space.id}:${params.status}:${Date.now()}`,
+    });
+  } catch (notifyErr) {
+    console.warn('[Admin] Space verification notification failed:', notifyErr);
+  }
 
   revalidatePath('/admin/verifications');
   revalidatePath('/admin/listings');
+  revalidatePath(`/admin/listings/${space.id}`);
   revalidatePath('/admin');
   revalidatePath('/search', 'page');
   revalidatePath('/search', 'layout');
@@ -856,6 +884,32 @@ export async function resolveDisputeAction(params: {
 // -------------------------------------------------------------
 // PLATFORM SETTINGS ACTIONS
 // -------------------------------------------------------------
+export async function toggleMaintenanceModeAction(targetEnabled?: boolean) {
+  const session = await getServerSession();
+  if (!session.isAuthenticated || !hasPermission(session, 'admin:full_access')) {
+    return { error: 'Forbidden: Admin authorization required to toggle maintenance mode.' };
+  }
+
+  const current = await getMaintenanceState();
+  const nextEnabled = typeof targetEnabled === 'boolean' ? targetEnabled : !current.enabled;
+  const state = await setMaintenanceMode({
+    enabled: nextEnabled,
+    adminId: session.user?.id,
+    adminEmail: session.profile?.email || 'admin@parkbnb.in',
+  });
+
+  repository.invalidateAdminMetricsCache();
+  revalidatePath('/admin/settings');
+  revalidatePath('/admin');
+  revalidatePath('/account');
+  revalidatePath('/host');
+  revalidatePath('/search');
+  revalidatePath('/maintenance');
+  revalidatePath('/');
+
+  return { success: true, enabled: state.enabled, state };
+}
+
 export async function updatePlatformSettingsAction(newSettings: Partial<PlatformSettings>) {
   const session = await getServerSession();
   if (!session.isAuthenticated || !hasPermission(session, 'admin:full_access')) {
@@ -863,6 +917,7 @@ export async function updatePlatformSettingsAction(newSettings: Partial<Platform
   }
 
   const store = getLocalStore();
+  const prevMaintenance = store.getPlatformSettings().emergencyMaintenanceMode;
   const updated = store.updatePlatformSettings(
     newSettings,
     session.profile?.email || 'admin@parkbnb.in'
@@ -878,11 +933,38 @@ export async function updatePlatformSettingsAction(newSettings: Partial<Platform
       ruleName: `Admin Rule (${(updated.platformCommissionRate * 100).toFixed(1)}% + ${(updated.gstRate * 100).toFixed(1)}% GST)`,
     });
   }
+
+  await syncPlatformSettingsToDb({
+    settings: updated,
+    adminId: session.user?.id,
+  });
+
+  if (
+    newSettings.emergencyMaintenanceMode !== undefined &&
+    newSettings.emergencyMaintenanceMode !== prevMaintenance
+  ) {
+    realtimeBus.emit({
+      domain: 'system',
+      action: updated.emergencyMaintenanceMode ? 'MAINTENANCE_ENABLED' : 'MAINTENANCE_DISABLED',
+      isPublic: true,
+      patch: {
+        emergencyMaintenanceMode: updated.emergencyMaintenanceMode,
+        supportHotline: updated.supportHotline,
+        supportEmail: updated.supportEmail,
+      },
+    });
+  }
+
   repository.invalidateAdminMetricsCache();
 
   revalidatePath('/admin/settings');
   revalidatePath('/admin/payments');
   revalidatePath('/admin');
+  revalidatePath('/account');
+  revalidatePath('/host');
+  revalidatePath('/search');
+  revalidatePath('/maintenance');
+  revalidatePath('/');
   return { success: true, settings: updated };
 }
 

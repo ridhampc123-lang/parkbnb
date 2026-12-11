@@ -32,6 +32,10 @@ import { notificationService } from '@/lib/notifications/notification-service';
 import { FcmTransportFn } from '@/lib/notifications/fcm-v1';
 import { realtimeBus } from '@/lib/realtime/event-bus';
 import {
+  isPreArrivalReminderDue,
+  isUncheckedInExpiredBooking,
+} from '@/lib/booking/check-in-window';
+import {
   createRazorpayOrder,
   fetchRazorpayOrderPayments,
   getRazorpayServerCredentials,
@@ -1697,21 +1701,151 @@ class OverstayRepository {
   // -------------------------------------------------------------
   // 8. BACKGROUND SCHEDULED JOB RECONCILIATION (IDEMPOTENT)
   // -------------------------------------------------------------
+  async dispatchPreArrivalNotificationIfDue(
+    b: Booking,
+    referenceNowMs: number = Date.now(),
+    pushTransport?: FcmTransportFn
+  ): Promise<boolean> {
+    if (!isPreArrivalReminderDue(b, referenceNowMs)) {
+      return false;
+    }
+
+    const eventKey = `pre_arrival_notif_15m:${b.id}:${b.start_time}`;
+    const recorded = await this.recordCheckoutEvent({
+      bookingId: b.id,
+      eventType: 'pre_arrival_15m',
+      eventKey,
+      actorRole: 'system',
+      payload: { startTime: b.start_time, endTime: b.end_time },
+    });
+    if (!recorded) return false;
+
+    await this.dispatchNotification({
+      bookingId: b.id,
+      recipientId: b.customer_id,
+      recipientRole: 'customer',
+      channel: 'push',
+      eventType: 'PRE_ARRIVAL_REMINDER_15M',
+      title: 'Parking Starts in 15 Minutes',
+      message: `Your booking ${b.booking_reference} at ${b.space?.title || 'ParkBnB Space'} begins at ${formatUtcForParkingTimezone(b.start_time)}. Remember to check in within your booked window before ${formatUtcForParkingTimezone(b.end_time)}.`,
+      link: `/account/bookings/${b.id}`,
+      idempotencyKey: eventKey,
+      pushTransport,
+    });
+
+    return true;
+  }
+
+  async expireUncheckedInBooking(
+    b: Booking,
+    referenceNowMs: number = Date.now(),
+    pushTransport?: FcmTransportFn
+  ): Promise<boolean> {
+    if (!isUncheckedInExpiredBooking(b, referenceNowMs)) {
+      return false;
+    }
+
+    const nowIso = new Date(referenceNowMs).toISOString();
+    const eventKey = `auto_expire_no_checkin:${b.id}:${b.end_time}`;
+    const recorded = await this.recordCheckoutEvent({
+      bookingId: b.id,
+      eventType: 'booking_expired_no_checkin',
+      eventKey,
+      actorRole: 'system',
+      payload: { expiredAt: nowIso, endTime: b.end_time },
+    });
+    if (!recorded) {
+      // Ensure local/DB state matches expired even if event key was already recorded
+      if (b.status === 'confirmed') {
+        await this.updateBookingOverstayState(b.id, {
+          status: 'expired',
+          booking_state: 'cancelled',
+          checkout_status: 'CANCELLED',
+          occupancy_status: 'vacant_confirmed',
+          gate_status: 'checked_out',
+          departure_confirmed_at: b.departure_confirmed_at || nowIso,
+        });
+      }
+      return false;
+    }
+
+    await this.updateBookingOverstayState(
+      b.id,
+      {
+        status: 'expired',
+        booking_state: 'cancelled',
+        checkout_due_notice_sent_at: b.checkout_due_notice_sent_at || nowIso,
+        checkout_status: 'CANCELLED',
+        occupancy_status: 'vacant_confirmed',
+        departure_confirmed_at: nowIso,
+        gate_status: 'checked_out',
+      },
+      {
+        previousBooking: b,
+        actorRole: 'system',
+        reason: 'Booked parking window ended without check-in — reservation automatically expired',
+      }
+    );
+
+    await this.dispatchNotification({
+      bookingId: b.id,
+      recipientId: b.customer_id,
+      recipientRole: 'customer',
+      channel: 'push',
+      eventType: 'BOOKING_EXPIRED',
+      title: 'Reservation Expired — Check-In Window Closed',
+      message: `Your reservation ${b.booking_reference} ended at ${formatUtcForParkingTimezone(b.end_time)} without check-in and has expired automatically. Check-in is no longer available.`,
+      link: `/account/bookings/${b.id}`,
+      idempotencyKey: `cust_${eventKey}`,
+      pushTransport,
+    });
+
+    await this.dispatchNotification({
+      bookingId: b.id,
+      recipientId: b.provider_id,
+      recipientRole: 'provider',
+      channel: 'push',
+      eventType: 'SPACE_VACANCY_CONFIRMED',
+      title: `Reservation Expired (No Check-In) — Spot Free (${b.space?.identifier || 'Slot'})`,
+      message: `Booking ${b.booking_reference} ended at ${formatUtcForParkingTimezone(b.end_time)} without driver check-in and expired automatically. Your space is open for new bookings.`,
+      link: '/host/bookings',
+      idempotencyKey: `owner_${eventKey}`,
+      pushTransport,
+    });
+
+    await notificationService.cancelPendingJobsForBooking(b.id, 'Reservation expired without check-in');
+
+    await repository.recordAuditLog({
+      operator_email: 'system@parkbnb.in',
+      action: 'RESERVATION_AUTO_EXPIRED',
+      category: 'booking',
+      target_id: b.id,
+      target_name: b.booking_reference,
+      details: `Booking ${b.booking_reference} expired automatically after end_time (${b.end_time}) elapsed without check-in.`,
+    });
+
+    return true;
+  }
+
   async runCheckoutAndOverstayReconciliation(
     referenceNowMs: number = Date.now(),
     pushTransport?: FcmTransportFn
   ): Promise<{
     scannedBookings: number;
+    preArrivalRemindersSent: number;
     reminders10mSent: number;
     checkoutDueSent: number;
+    expiredNoShows: number;
     markedOverdue: number;
     expiredHoldsCleaned: number;
     retriedNotifications: number;
     errors: string[];
   }> {
     const errors: string[] = [];
+    let preArrivalRemindersSent = 0;
     let reminders10mSent = 0;
     let checkoutDueSent = 0;
+    let expiredNoShows = 0;
     let markedOverdue = 0;
 
     // Step 1: Cleanup expired 10-min holds & OTPs
@@ -1736,8 +1870,14 @@ class OverstayRepository {
 
     for (const b of activeSet) {
       try {
+        const startMs = new Date(b.start_time).getTime();
         const endMs = new Date(b.end_time).getTime();
         if (isNaN(endMs)) continue;
+
+        const isCheckedIn =
+          b.status === 'active' ||
+          Boolean(b.check_in_at) ||
+          b.checkout_status === 'CHECKED_IN';
 
         const isExplicitOverstayOrDispute =
           b.status === 'disputed' ||
@@ -1745,11 +1885,24 @@ class OverstayRepository {
           b.checkout_status === 'OVERSTAY_CONFIRMED' ||
           b.occupancy_status === 'overstay_confirmed';
 
+        // 0. 15 minutes BEFORE scheduled start_time -> send pre-arrival reminder push/inbox notification
+        if (!isCheckedIn && !isNaN(startMs)) {
+          const sentPreArrival = await this.dispatchPreArrivalNotificationIfDue(
+            b,
+            referenceNowMs,
+            pushTransport
+          );
+          if (sentPreArrival) {
+            preArrivalRemindersSent++;
+          }
+        }
+
         const policy = await this.getOwnerOverstayPolicy(b.provider_id);
         const fifteenMinBeforeMs = endMs - 15 * 60_000;
 
-        // A. 15 minutes BEFORE scheduled checkout -> send reminder with Pay & Extend option
+        // A. 15 minutes BEFORE scheduled checkout (checked-in / active sessions) -> send reminder with Pay & Extend option
         if (
+          isCheckedIn &&
           referenceNowMs >= fifteenMinBeforeMs &&
           referenceNowMs < endMs &&
           !b.checkout_reminder_sent_at &&
@@ -1815,8 +1968,20 @@ class OverstayRepository {
           continue;
         }
 
-        // B. Scheduled end_time finished -> Automatic Checkout & Immediate Space Release
+        // B. Scheduled end_time finished -> Expire unchecked-in reservations OR Auto-Checkout checked-in sessions
         if (referenceNowMs >= endMs && !isExplicitOverstayOrDispute) {
+          if (isUncheckedInExpiredBooking(b, referenceNowMs)) {
+            const didExpire = await this.expireUncheckedInBooking(
+              b,
+              referenceNowMs,
+              pushTransport
+            );
+            if (didExpire) {
+              expiredNoShows++;
+            }
+            continue;
+          }
+
           const eventKey = `auto_checkout:${b.id}:${b.end_time}`;
           const recorded = await this.recordCheckoutEvent({
             bookingId: b.id,
@@ -1888,8 +2053,10 @@ class OverstayRepository {
 
     return {
       scannedBookings: activeSet.length,
+      preArrivalRemindersSent,
       reminders10mSent,
       checkoutDueSent,
+      expiredNoShows,
       markedOverdue,
       expiredHoldsCleaned,
       retriedNotifications: retryRes.retried,

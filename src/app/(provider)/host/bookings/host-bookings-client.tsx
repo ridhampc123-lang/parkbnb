@@ -17,6 +17,10 @@ import {
 } from '@/server/actions/overstay-actions';
 import { submitOwnerUnavailableRequestAction } from '@/server/actions/cancellation-actions';
 import {
+  evaluateCheckInWindow,
+  isUncheckedInExpiredBooking,
+} from '@/lib/booking/check-in-window';
+import {
   Car,
   Clock,
   CheckCircle2,
@@ -613,7 +617,7 @@ export function HostBookingsClient({
                             <Eye className="w-3.5 h-3.5" />
                           </button>
 
-                          {isConfirmed && !isOverdueOrUnconfirmed(b) && (
+                          {isConfirmed && !isOverdueOrUnconfirmed(b) && evaluateCheckInWindow(b, nowMs).allowed && (
                             <>
                               <button
                                 onClick={() => handleCheckIn(b.id)}
@@ -640,6 +644,11 @@ export function HostBookingsClient({
                                 </button>
                               )}
                             </>
+                          )}
+                          {(b.status === 'expired' || isUncheckedInExpiredBooking(b, nowMs)) && (
+                            <span className="px-2 py-0.5 rounded-control bg-amber-50 text-amber-800 border border-amber-300 font-bold text-[10px]">
+                              Expired (No Check-In)
+                            </span>
                           )}
 
                           {b.occupancy_status !== 'vacant_confirmed' &&
@@ -785,7 +794,7 @@ export function HostBookingsClient({
 
                   {/* Touch-Friendly Mobile Action Buttons */}
                   <div className="pt-2 flex flex-wrap items-center gap-2 border-t border-border/60">
-                    {isConfirmed && !isOverdueOrUnconfirmed(b) && (
+                    {isConfirmed && !isOverdueOrUnconfirmed(b) && evaluateCheckInWindow(b, nowMs).allowed && (
                       <>
                         <button
                           type="button"
@@ -962,7 +971,7 @@ export function HostBookingsClient({
             </div>
 
             <div className="pt-3 border-t border-border flex items-center justify-between">
-              {selectedBooking.status === 'confirmed' ? (
+              {selectedBooking.status === 'confirmed' && evaluateCheckInWindow(selectedBooking, nowMs).allowed ? (
                 <button
                   onClick={() => {
                     handleCheckIn(selectedBooking.id);
@@ -973,6 +982,14 @@ export function HostBookingsClient({
                   <Check className="w-4 h-4" />
                   <span>Grant Entry Clearance</span>
                 </button>
+              ) : (selectedBooking.status === 'expired' || isUncheckedInExpiredBooking(selectedBooking, nowMs)) ? (
+                <div className="w-full py-2 px-3 bg-amber-50 text-amber-900 border border-amber-300 rounded-control text-xs font-bold text-center">
+                  Reservation Expired — Check-In Window Missed
+                </div>
+              ) : selectedBooking.status === 'confirmed' ? (
+                <div className="w-full py-2 px-3 bg-surface-muted text-muted-foreground border border-border rounded-control text-xs font-semibold text-center">
+                  {evaluateCheckInWindow(selectedBooking, nowMs).errorMessage}
+                </div>
               ) : selectedBooking.status === 'active' ? (
                 <button
                   onClick={() => {

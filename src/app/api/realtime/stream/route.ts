@@ -1,13 +1,19 @@
 import { getServerSession } from '@/lib/auth/session';
+import { isStaffRole } from '@/lib/auth/rbac';
 import { canUserReceiveEvent, realtimeBus } from '@/lib/realtime/event-bus';
+import { getMaintenanceState } from '@/lib/maintenance/maintenance-service';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 
 export async function GET(request: Request) {
-  const session = await getServerSession();
+  const [session, maintenance] = await Promise.all([
+    getServerSession(),
+    getMaintenanceState(),
+  ]);
   const userId = session.isAuthenticated && session.user ? session.user.id : null;
   const role = session.isAuthenticated ? session.role : 'guest';
+  const isStaff = isStaffRole(role);
 
   const encoder = new TextEncoder();
 
@@ -24,17 +30,23 @@ export async function GET(request: Request) {
         }
       };
 
-      // Send initial connection payload with current bus revision
+      // Send initial connection payload with current bus revision and maintenance state
       safeEnqueue(
         `event: connected\ndata: ${JSON.stringify({
           revision: realtimeBus.getRevision(),
           authenticated: Boolean(userId),
           role,
+          maintenanceMode: maintenance.enabled,
         })}\n\n`
       );
 
-      const unsubscribe = realtimeBus.subscribe((event) => {
+      const unsubscribe = realtimeBus.subscribe(async (event) => {
         if (!canUserReceiveEvent(event, userId, role)) return;
+        // During maintenance mode, never leak non-system operational updates to non-staff clients
+        if (event.domain !== 'system' && !isStaff) {
+          const current = await getMaintenanceState();
+          if (current.enabled) return;
+        }
         safeEnqueue(`event: update\ndata: ${JSON.stringify(event)}\n\n`);
       });
 

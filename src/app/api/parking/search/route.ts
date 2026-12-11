@@ -3,12 +3,15 @@ import { locationRepo } from '@/lib/location/location-repository';
 import { availabilityRepo } from '@/lib/availability/availability-repository';
 import { matchesSpaceSearch } from '@/lib/search/search-normalizer';
 import { VehicleType } from '@/types/database';
+import { rejectIfMaintenanceForApi } from '@/lib/maintenance/maintenance-service';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
 
 export async function GET(request: Request) {
   try {
+    const maintRes = await rejectIfMaintenanceForApi();
+    if (maintRes) return maintRes;
     const { searchParams } = new URL(request.url);
     const cityId = searchParams.get('cityId') || undefined;
     const cityName = searchParams.get('cityName') || searchParams.get('city') || undefined;

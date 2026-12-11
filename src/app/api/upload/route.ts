@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import crypto from 'crypto';
 import { getServerSession } from '@/lib/auth/session';
 import { getSupabaseServiceRoleClient } from '@/lib/supabase/service-role';
+import { rejectIfMaintenanceForApi } from '@/lib/maintenance/maintenance-service';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -29,6 +30,8 @@ export async function POST(req: NextRequest) {
     if (!session.isAuthenticated || !session.user) {
       return NextResponse.json({ error: 'Authentication required to upload media.' }, { status: 401 });
     }
+    const maintRes = await rejectIfMaintenanceForApi(session.role);
+    if (maintRes) return maintRes;
 
     const formData = await req.formData();
     const file = formData.get('file') as File | null;

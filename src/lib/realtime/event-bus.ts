@@ -9,7 +9,8 @@ export type RealtimeDomain =
   | 'review'
   | 'notification'
   | 'message'
-  | 'metrics';
+  | 'metrics'
+  | 'system';
 
 export interface RealtimePortalEvent {
   revision: number;

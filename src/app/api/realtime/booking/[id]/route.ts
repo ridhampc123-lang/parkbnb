@@ -4,6 +4,7 @@ import { repository } from '@/lib/db/supabase-repository';
 import { getLocalStore } from '@/lib/store/marketplace-store';
 import { overstayRepo } from '@/lib/overstay/overstay-repository';
 import { isAdminRealtimeRole } from '@/lib/realtime/event-bus';
+import { rejectIfMaintenanceForApi } from '@/lib/maintenance/maintenance-service';
 
 export const dynamic = 'force-dynamic';
 
@@ -15,6 +16,8 @@ export async function GET(
   if (!session.isAuthenticated || !session.user) {
     return NextResponse.json({ error: 'Authentication required.' }, { status: 401 });
   }
+  const maintRes = await rejectIfMaintenanceForApi(session.role);
+  if (maintRes) return maintRes;
 
   const { id } = await context.params;
   const booking = (await repository.getBookingById(id)) || getLocalStore().getBookingById(id);

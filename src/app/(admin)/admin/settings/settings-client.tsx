@@ -1,6 +1,7 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
+import { useRouter } from 'next/navigation';
 import { PlatformSettings } from '@/types/database';
 import {
   updatePlatformSettingsAction,
@@ -8,6 +9,10 @@ import {
   updateListingTitleOptionAction,
   removeListingTitleOptionAction
 } from '@/server/actions/admin-actions';
+import {
+  dispatchPortalRealtimeEvent,
+  subscribePortalRealtimeEvents,
+} from '@/lib/realtime/use-portal-sync';
 import {
   Sliders,
   Percent,
@@ -30,16 +35,68 @@ import {
 } from 'lucide-react';
 
 export function SettingsClient({ initialSettings }: { initialSettings: PlatformSettings }) {
+  const router = useRouter();
   const [settings, setSettings] = useState<PlatformSettings>(initialSettings);
   const [commissionPercent, setCommissionPercent] = useState<number>(settings.platformCommissionRate * 100);
   const [gstPercent, setGstPercent] = useState<number>(settings.gstRate * 100);
   const [holdMinutes, setHoldMinutes] = useState<number>(settings.temporaryHoldMinutes);
   const [cancellationHours, setCancellationHours] = useState<number>(settings.cancellationWindowHours);
   const [maintenanceMode, setMaintenanceMode] = useState<boolean>(settings.emergencyMaintenanceMode);
+  const [togglingMaintenance, setTogglingMaintenance] = useState(false);
   const [hotline, setHotline] = useState<string>(settings.supportHotline);
   const [email, setEmail] = useState<string>(settings.supportEmail);
   const [isSaving, setIsSaving] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
+
+  useEffect(() => {
+    return subscribePortalRealtimeEvents((evt) => {
+      if (evt.domain === 'system' && typeof evt.patch?.emergencyMaintenanceMode === 'boolean') {
+        setMaintenanceMode(evt.patch.emergencyMaintenanceMode);
+      }
+    }, ['system']);
+  }, []);
+
+  const handleInstantMaintenanceToggle = async () => {
+    const next = !maintenanceMode;
+    setTogglingMaintenance(true);
+    setFeedback(null);
+
+    try {
+      const res = await fetch('/api/admin/maintenance', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        cache: 'no-store',
+        body: JSON.stringify({ enabled: next }),
+      });
+      const data = await res.json().catch(() => ({}));
+
+      if (!res.ok || data.error) {
+        setFeedback(`Error: ${data.error || `Failed (${res.status})`}`);
+        return;
+      }
+
+      if (typeof data.enabled === 'boolean') {
+        setMaintenanceMode(data.enabled);
+        dispatchPortalRealtimeEvent({
+          domain: 'system',
+          action: data.enabled ? 'MAINTENANCE_ENABLED' : 'MAINTENANCE_DISABLED',
+          isPublic: true,
+          patch: { emergencyMaintenanceMode: data.enabled },
+        });
+        setFeedback(
+          data.enabled
+            ? 'Maintenance Mode ENABLED: Customer, Owner, and Marketplace panels are now locked immediately.'
+            : 'Maintenance Mode DISABLED: Customer, Owner, and Marketplace panels are back online.'
+        );
+        router.refresh();
+      }
+    } catch (err: any) {
+      setFeedback(`Error: ${err?.message || 'Network error while updating maintenance mode.'}`);
+    } finally {
+      setTogglingMaintenance(false);
+    }
+  };
 
   // Listing Titles Dropdown Management State
   const [listingTitles, setListingTitles] = useState<string[]>(
@@ -182,8 +239,18 @@ export function SettingsClient({ initialSettings }: { initialSettings: PlatformS
       </div>
 
       {feedback && (
-        <div className="p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-xs font-semibold flex items-center gap-2">
-          <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+        <div
+          className={`p-3.5 rounded-xl text-xs font-semibold flex items-center gap-2 border ${
+            feedback.startsWith('Error:')
+              ? 'bg-rose-500/10 border-rose-500/30 text-rose-300'
+              : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
+          }`}
+        >
+          {feedback.startsWith('Error:') ? (
+            <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
+          ) : (
+            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+          )}
           <span>{feedback}</span>
         </div>
       )}
@@ -431,26 +498,48 @@ export function SettingsClient({ initialSettings }: { initialSettings: PlatformS
             </div>
           </div>
 
-          <div className="p-4 bg-slate-950 border border-slate-800 rounded-xl flex items-center justify-between text-xs">
+          <div className="p-4 bg-slate-950 border border-slate-800 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
             <div className="space-y-0.5">
-              <span className="font-bold text-white">Platform Maintenance Mode</span>
+              <span className="font-bold text-white">Root Platform Maintenance Mode</span>
               <p className="text-[11px] text-slate-400">
-                When enabled, search and checkout are paused across Ahmedabad with a maintenance notice.
+                When enabled, Customer, Owner/Host, and Marketplace panels immediately lock out with a maintenance screen and all non-admin actions &amp; APIs are blocked.
               </p>
             </div>
 
             <button
               type="button"
-              onClick={() => setMaintenanceMode(prev => !prev)}
-              className={`px-4 py-2 rounded-xl text-xs font-bold font-mono transition-colors ${
+              disabled={togglingMaintenance}
+              onClick={handleInstantMaintenanceToggle}
+              className={`px-4 py-2 rounded-xl text-xs font-bold font-mono transition-colors shrink-0 cursor-pointer disabled:opacity-60 ${
                 maintenanceMode
-                  ? 'bg-rose-600 text-white shadow-lg shadow-rose-600/30'
-                  : 'bg-slate-800 text-slate-400 hover:text-white'
+                  ? 'bg-rose-600 hover:bg-rose-500 text-white shadow-lg shadow-rose-600/30'
+                  : 'bg-slate-800 text-slate-300 hover:text-white hover:bg-slate-700'
               }`}
             >
-              {maintenanceMode ? 'ENABLED (PAUSED)' : 'DISABLED (NORMAL)'}
+              {togglingMaintenance
+                ? 'APPLYING...'
+                : maintenanceMode
+                  ? 'ENABLED (PAUSED) — CLICK TO STOP'
+                  : 'DISABLED — CLICK TO START'}
             </button>
           </div>
+
+          {feedback && (
+            <div
+              className={`p-3 rounded-xl text-xs font-semibold flex items-center gap-2 border ${
+                feedback.startsWith('Error:')
+                  ? 'bg-rose-500/10 border-rose-500/30 text-rose-300'
+                  : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
+              }`}
+            >
+              {feedback.startsWith('Error:') ? (
+                <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
+              ) : (
+                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+              )}
+              <span>{feedback}</span>
+            </div>
+          )}
         </div>
 
         {/* Section 4: Operational Dispatch & Support Contacts */}

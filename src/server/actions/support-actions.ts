@@ -5,12 +5,15 @@ import { getServerSession } from '@/lib/auth/session';
 import { repository } from '@/lib/db/supabase-repository';
 import { SupportTicket } from '@/types/database';
 import { realtimeBus } from '@/lib/realtime/event-bus';
+import { ensureServiceNotInMaintenance } from '@/lib/maintenance/maintenance-service';
 
 export async function createSupportTicketAction(formData: FormData) {
   const session = await getServerSession();
   if (!session.isAuthenticated || !session.user) {
     return { error: 'You must be signed in to submit a support request.' };
   }
+  const maintBlock = await ensureServiceNotInMaintenance(session.role);
+  if (maintBlock) return { error: maintBlock.error };
 
   const subject = formData.get('subject') as string;
   const category = formData.get('category') as string;

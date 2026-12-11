@@ -5,6 +5,10 @@ import { getServerSession } from '@/lib/auth/session';
 import { cancellationRepo } from '@/lib/cancellation/cancellation-repository';
 import { notFound, redirect } from 'next/navigation';
 import { BookingDetailClient } from './booking-detail-client';
+import {
+  ensureBookingLifecycleScheduler,
+  reconcileBookingsLifecycle,
+} from '@/lib/booking/pre-arrival-reminder';
 
 export const dynamic = 'force-dynamic';
 
@@ -46,12 +50,15 @@ export default async function BookingDetailPage({ params }: { params: Promise<{ 
     cancellationRepo.getActivePolicy('standard_parking'),
   ]);
 
+  ensureBookingLifecycleScheduler();
+
   // Reconcile any pending Razorpay extension payments first so booking end_time & history match gateway truth
   const extensions = await overstayRepo.getExtensionsForBooking(booking.id, {
     reconcilePending: true,
   });
-  const freshBooking =
+  const candidateBooking =
     (await repository.getBookingById(id)) || store.getBookingById(id) || booking;
+  const { bookings: [freshBooking] } = await reconcileBookingsLifecycle([candidateBooking]);
   const statusHistory = await overstayRepo.getBookingStatusHistory(freshBooking.id);
   const bookingNotifications = store
     .getNotificationEventsForBooking(freshBooking.id)

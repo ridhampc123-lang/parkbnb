@@ -249,17 +249,22 @@ function RegisterForm() {
         </div>
 
         <div>
-          <label className="block text-xs font-semibold text-foreground mb-1">Indian Mobile Number</label>
+          <label className="block text-xs font-semibold text-foreground mb-1">
+            Indian Mobile Number <span className="text-muted-foreground font-normal">(Optional)</span>
+          </label>
           <div className="relative">
             <Phone className="w-4 h-4 text-muted-foreground absolute left-3 top-3" />
             <input
               type="tel"
               name="phone"
-              placeholder="9876543210"
+              placeholder="9876543210 (optional)"
               maxLength={10}
               className="w-full pl-9 pr-3 py-2 text-sm bg-surface-muted border border-border rounded-control focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary text-foreground"
             />
           </div>
+          <p className="text-[11px] text-muted-foreground mt-1">
+            Email is used for sign-in, booking receipts, and parking gate passes.
+          </p>
         </div>
 
         <div>

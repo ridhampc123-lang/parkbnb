@@ -2,6 +2,10 @@ import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import {
+  evaluateCheckInWindow,
+  isUncheckedInExpiredBooking,
+} from '@/lib/booking/check-in-window';
+import {
   Profile,
   ProviderProfile,
   Property,
@@ -2903,6 +2907,18 @@ class MarketplaceStore {
           });
           expiredBookings++;
         }
+      } else if (isUncheckedInExpiredBooking(b, nowMs)) {
+        this.bookings.set(id, {
+          ...b,
+          status: 'expired',
+          booking_state: 'cancelled',
+          checkout_status: 'CANCELLED',
+          occupancy_status: 'vacant_confirmed',
+          gate_status: 'checked_out',
+          departure_confirmed_at: b.departure_confirmed_at || now,
+          updated_at: now,
+        });
+        expiredBookings++;
       }
     }
 
@@ -3072,17 +3088,66 @@ class MarketplaceStore {
     return updated;
   }
 
+  private validateAndAutoExpireForCheckIn(
+    b: Booking,
+    nowMs: number = Date.now()
+  ): { allowed: true } | { allowed: false; error: string; booking?: Booking } {
+    const checkInEval = evaluateCheckInWindow(b, nowMs);
+    if (checkInEval.allowed) {
+      return { allowed: true };
+    }
+
+    if (checkInEval.reason === 'expired' && isUncheckedInExpiredBooking(b, nowMs)) {
+      const nowIso = new Date(nowMs).toISOString();
+      const expired: Booking = {
+        ...b,
+        status: 'expired',
+        booking_state: 'cancelled',
+        checkout_status: 'CANCELLED',
+        occupancy_status: 'vacant_confirmed',
+        gate_status: 'checked_out',
+        departure_confirmed_at: b.departure_confirmed_at || nowIso,
+        updated_at: nowIso,
+      };
+      this.bookings.set(b.id, expired);
+      this.recordAuditLog({
+        operator_email: 'system@parkbnb.in',
+        action: 'RESERVATION_AUTO_EXPIRED',
+        category: 'booking',
+        target_id: b.id,
+        target_name: b.booking_reference,
+        details: `Reservation expired automatically after booked window ended (${b.end_time}) without check-in.`,
+      });
+      this.saveToDisk();
+      return {
+        allowed: false,
+        error: checkInEval.errorMessage || 'Booking expired after end time.',
+        booking: expired,
+      };
+    }
+
+    return {
+      allowed: false,
+      error: checkInEval.errorMessage || 'Check-in is not allowed for this booking.',
+    };
+  }
+
   public hostCheckInBooking(bookingId: string, hostId: string): { success: boolean; error?: string; booking?: Booking } {
     const b = this.bookings.get(bookingId);
     if (!b) return { success: false, error: 'Booking reservation not found.' };
     if (b.provider_id !== hostId) return { success: false, error: 'Unauthorized to manage clearance for this booking.' };
-    if (b.status !== 'confirmed') return { success: false, error: `Only confirmed reservations can be checked in (current status: ${b.status}).` };
 
+    const gateEval = this.validateAndAutoExpireForCheckIn(b, Date.now());
+    if (!gateEval.allowed) {
+      return { success: false, error: gateEval.error, booking: gateEval.booking };
+    }
+
+    const nowIso = new Date().toISOString();
     const updated: Booking = {
       ...b,
       status: 'active',
-      check_in_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
+      check_in_at: nowIso,
+      updated_at: nowIso,
     };
     this.bookings.set(bookingId, updated);
 
@@ -3141,13 +3206,18 @@ class MarketplaceStore {
     const b = this.bookings.get(bookingId);
     if (!b) return { success: false, error: 'Booking reservation not found.' };
     if (b.customer_id !== customerId) return { success: false, error: 'Unauthorized to check in this reservation.' };
-    if (b.status !== 'confirmed') return { success: false, error: `Only confirmed reservations can be checked in (current status: ${b.status}).` };
 
+    const gateEval = this.validateAndAutoExpireForCheckIn(b, Date.now());
+    if (!gateEval.allowed) {
+      return { success: false, error: gateEval.error, booking: gateEval.booking };
+    }
+
+    const nowIso = new Date().toISOString();
     const updated: Booking = {
       ...b,
       status: 'active',
-      check_in_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
+      check_in_at: nowIso,
+      updated_at: nowIso,
     };
     this.bookings.set(bookingId, updated);
 

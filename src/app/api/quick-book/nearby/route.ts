@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { getServerSession } from '@/lib/auth/session';
 import { quickBookService } from '@/lib/quick-book/quick-book-service';
 import { VehicleType } from '@/types/database';
+import { rejectIfMaintenanceForApi } from '@/lib/maintenance/maintenance-service';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -29,6 +30,8 @@ function checkRateLimit(ip: string): boolean {
 
 export async function GET(request: Request) {
   try {
+    const maintRes = await rejectIfMaintenanceForApi();
+    if (maintRes) return maintRes;
     const ip =
       request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
       request.headers.get('x-real-ip') ||

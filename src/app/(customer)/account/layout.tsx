@@ -10,6 +10,9 @@ import { CustomerContextBar } from '@/components/layout/customer-context-bar';
 import { notificationService } from '@/lib/notifications/notification-service';
 import { legalRepository } from '@/lib/legal/legal-repository';
 import { ReconsentBanner } from '@/components/legal/reconsent-banner';
+import { getMaintenanceState } from '@/lib/maintenance/maintenance-service';
+import { MaintenanceGuard } from '@/components/maintenance/maintenance-guard';
+import { MaintenanceScreen } from '@/components/maintenance/maintenance-screen';
 
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = {
@@ -21,7 +24,10 @@ export default async function CustomerLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const session = await getServerSession();
+  const [session, maintenance] = await Promise.all([
+    getServerSession(),
+    getMaintenanceState(),
+  ]);
   if (!hasVerifiedSession(session) || !session.user || !session.profile) {
     redirect('/login');
   }
@@ -30,6 +36,16 @@ export default async function CustomerLayout({
   }
   if (session.role === 'provider') {
     redirect('/host');
+  }
+
+  if (maintenance.enabled) {
+    return (
+      <MaintenanceScreen
+        supportHotline={maintenance.supportHotline}
+        supportEmail={maintenance.supportEmail}
+        portalType="customer"
+      />
+    );
   }
 
   const cookieStore = await cookies();
@@ -49,7 +65,13 @@ export default async function CustomerLayout({
   const firstName = session.profile.full_name?.split(' ')[0] || 'Driver';
 
   return (
-    <div className="min-h-screen flex flex-col bg-background text-foreground pb-20 md:pb-0">
+    <MaintenanceGuard
+      initialEnabled={maintenance.enabled}
+      supportHotline={maintenance.supportHotline}
+      supportEmail={maintenance.supportEmail}
+      portalType="customer"
+    >
+      <div className="min-h-screen flex flex-col bg-background text-foreground pb-20 md:pb-0">
       {/* Dedicated Customer / Driver Portal Navbar */}
       <UserNavbar
         user={{
@@ -91,6 +113,7 @@ export default async function CustomerLayout({
         unreadAlertsCount={unreadAlerts}
         userRole={session.role}
       />
-    </div>
+      </div>
+    </MaintenanceGuard>
   );
 }

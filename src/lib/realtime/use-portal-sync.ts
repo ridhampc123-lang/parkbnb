@@ -85,7 +85,7 @@ export function usePortalRealtimeSync({
       }
       dispatchPortalRealtimeEvent(evt);
       // Only force router.refresh for operational domains relevant to current view
-      if (role !== 'public' || evt.domain === 'space' || evt.domain === 'booking') {
+      if (role !== 'public' || evt.domain === 'space' || evt.domain === 'booking' || evt.domain === 'system') {
         scheduleRouterRefresh();
       }
     };
@@ -99,6 +99,14 @@ export function usePortalRealtimeSync({
           const parsed = JSON.parse(msg.data);
           if (typeof parsed.revision === 'number' && parsed.revision > revisionRef.current) {
             revisionRef.current = parsed.revision;
+          }
+          if (typeof parsed.maintenanceMode === 'boolean') {
+            dispatchPortalRealtimeEvent({
+              domain: 'system',
+              action: parsed.maintenanceMode ? 'MAINTENANCE_ENABLED' : 'MAINTENANCE_DISABLED',
+              isPublic: true,
+              patch: { emergencyMaintenanceMode: parsed.maintenanceMode },
+            });
           }
         } catch {
           // Ignore malformed connect payload
@@ -129,6 +137,14 @@ export function usePortalRealtimeSync({
         const data = await res.json();
         if (typeof data.revision === 'number' && data.revision > revisionRef.current) {
           revisionRef.current = data.revision;
+        }
+        if (typeof data.maintenanceMode === 'boolean') {
+          dispatchPortalRealtimeEvent({
+            domain: 'system',
+            action: data.maintenanceMode ? 'MAINTENANCE_ENABLED' : 'MAINTENANCE_DISABLED',
+            isPublic: true,
+            patch: { emergencyMaintenanceMode: data.maintenanceMode },
+          });
         }
         if (data.changed && Array.isArray(data.events)) {
           for (const evt of data.events as RealtimePortalEvent[]) {
@@ -166,6 +182,25 @@ export function usePortalRealtimeSync({
     if (supabase) {
       try {
         const ch = createUniqueRealtimeChannel(supabase, `portal-sync-${role}-${userId || 'public'}`);
+        ch.on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'platform_settings', filter: 'id=eq.default' },
+          (payload: any) => {
+            const enabled = Boolean(payload?.new?.emergency_maintenance_mode);
+            handleIncomingEvent({
+              revision: Date.now(),
+              timestamp: new Date().toISOString(),
+              domain: 'system',
+              action: enabled ? 'MAINTENANCE_ENABLED' : 'MAINTENANCE_DISABLED',
+              isPublic: true,
+              patch: {
+                emergencyMaintenanceMode: enabled,
+                supportHotline: payload?.new?.support_hotline,
+                supportEmail: payload?.new?.support_email,
+              },
+            });
+          }
+        );
         if (role === 'customer' && userId) {
           ch.on(
             'postgres_changes',

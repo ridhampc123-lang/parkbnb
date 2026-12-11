@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { getServerSession } from '@/lib/auth/session';
 import { quickBookService } from '@/lib/quick-book/quick-book-service';
 import { VehicleType } from '@/types/database';
+import { rejectIfMaintenanceForApi } from '@/lib/maintenance/maintenance-service';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -29,6 +30,8 @@ export async function POST(request: Request) {
         { status: 401 }
       );
     }
+    const maintRes = await rejectIfMaintenanceForApi(session.role);
+    if (maintRes) return maintRes;
 
     if (!checkUserHoldRateLimit(session.user.id)) {
       return NextResponse.json(

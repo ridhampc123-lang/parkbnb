@@ -6,6 +6,7 @@ import { repository } from '@/lib/db/supabase-repository';
 import { getLocalStore } from '@/lib/store/marketplace-store';
 import { InAppNotification, RefundRecord } from '@/types/database';
 import { cancellationRepo } from '@/lib/cancellation/cancellation-repository';
+import { ensureServiceNotInMaintenance } from '@/lib/maintenance/maintenance-service';
 
 /**
  * Updates Customer Profile & Notification Preferences
@@ -15,6 +16,8 @@ export async function updateCustomerProfileAction(formData: FormData) {
   if (!session.isAuthenticated || !session.user) {
     return { error: 'Authentication required. Please sign in.' };
   }
+  const maintBlock = await ensureServiceNotInMaintenance(session.role);
+  if (maintBlock) return { error: maintBlock.error };
 
   const full_name = (formData.get('full_name') as string)?.trim();
   const email = (formData.get('email') as string)?.trim().toLowerCase();
@@ -79,6 +82,8 @@ export async function requestAccountDeletionAction(reason: string) {
   if (!session.isAuthenticated || !session.user) {
     return { error: 'Authentication required.' };
   }
+  const maintBlock = await ensureServiceNotInMaintenance(session.role);
+  if (maintBlock) return { error: maintBlock.error };
 
   if (!reason || reason.trim().length < 5) {
     return { error: 'Please provide a brief reason for account deletion (min 5 characters).' };
@@ -104,6 +109,8 @@ export async function getCustomerPaymentsAndRefundsAction() {
   if (!session.isAuthenticated || !session.user) {
     return { error: 'Authentication required.' };
   }
+  const maintBlock = await ensureServiceNotInMaintenance(session.role);
+  if (maintBlock) return { error: maintBlock.error };
 
   const [bookings, refunds, cancellationRequests] = await Promise.all([
     repository.getBookingsByCustomer(session.user.id),
@@ -153,6 +160,8 @@ export async function requestBookingRefundAction(bookingId: string, reason: stri
   if (!session.isAuthenticated || !session.user) {
     return { error: 'Authentication required.' };
   }
+  const maintBlock = await ensureServiceNotInMaintenance(session.role);
+  if (maintBlock) return { error: maintBlock.error };
 
   if (!reason || reason.trim().length < 5) {
     return { error: 'Please provide a clear reason for the cancellation/refund request (min 5 characters).' };
@@ -186,6 +195,8 @@ export async function getCustomerNotificationsAction() {
   if (!session.isAuthenticated || !session.user) {
     return { error: 'Authentication required.' };
   }
+  const maintBlock = await ensureServiceNotInMaintenance(session.role);
+  if (maintBlock) return { error: maintBlock.error };
 
   const store = getLocalStore();
   const notifications = store.getNotificationsByUser(session.user.id);
@@ -206,6 +217,8 @@ export async function markNotificationReadAction(notificationId: string) {
   if (!session.isAuthenticated || !session.user) {
     return { error: 'Authentication required.' };
   }
+  const maintBlock = await ensureServiceNotInMaintenance(session.role);
+  if (maintBlock) return { error: maintBlock.error };
 
   const store = getLocalStore();
   store.markNotificationRead(notificationId, session.user.id);
@@ -224,6 +237,8 @@ export async function markAllNotificationsReadAction() {
   if (!session.isAuthenticated || !session.user) {
     return { error: 'Authentication required.' };
   }
+  const maintBlock = await ensureServiceNotInMaintenance(session.role);
+  if (maintBlock) return { error: maintBlock.error };
 
   const store = getLocalStore();
   store.markAllNotificationsRead(session.user.id);

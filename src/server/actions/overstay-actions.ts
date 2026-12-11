@@ -8,6 +8,7 @@ import { notificationService } from '@/lib/notifications/notification-service';
 import { getLocalStore } from '@/lib/store/marketplace-store';
 import { getRazorpayServerCredentials } from '@/lib/cancellation/razorpay-gateway';
 import { BookingStatus, CheckoutLifecycleStatus, OccupancyStatus, OwnerOverstayPolicy } from '@/types/database';
+import { ensureServiceNotInMaintenance } from '@/lib/maintenance/maintenance-service';
 
 // Simple in-process rate limiter for sensitive checkout & extension mutations
 const actionRateMap = new Map<string, number[]>();
@@ -43,6 +44,8 @@ export async function customerRespondCheckoutAction(params: {
   if (!session.isAuthenticated || !session.user) {
     return { error: 'Please sign in to submit your checkout response.' };
   }
+  const maintBlock = await ensureServiceNotInMaintenance(session.role);
+  if (maintBlock) return { error: maintBlock.error };
 
   if (!checkRateLimit(`resp:${session.user.id}:${params.bookingId}`, 10, 60_000)) {
     return { error: 'Too many requests. Please wait a moment before trying again.' };
@@ -70,6 +73,8 @@ export async function customerQuoteExtensionAction(params: {
   if (!session.isAuthenticated || !session.user) {
     return { eligible: false, error: 'Please sign in to check extension availability.' };
   }
+  const maintBlock = await ensureServiceNotInMaintenance(session.role);
+  if (maintBlock) return { eligible: false, error: maintBlock.error };
 
   const quote = await overstayRepo.evaluateExtensionEligibility({
     bookingId: params.bookingId,
@@ -97,6 +102,8 @@ export async function customerInitiateExtensionPaymentAction(params: {
   if (!session.isAuthenticated || !session.user) {
     return { error: 'Please sign in to extend parking.' };
   }
+  const maintBlock = await ensureServiceNotInMaintenance(session.role);
+  if (maintBlock) return { error: maintBlock.error };
 
   if (!checkRateLimit(`ext_init:${session.user.id}:${params.bookingId}`, 10, 60_000)) {
     return { error: 'Too many extension attempts. Please wait a moment.' };
@@ -149,6 +156,8 @@ export async function customerConfirmExtensionPaymentAction(params: {
   if (!session.isAuthenticated || !session.user) {
     return { error: 'Unauthorized.' };
   }
+  const maintBlock = await ensureServiceNotInMaintenance(session.role);
+  if (maintBlock) return { error: maintBlock.error };
 
   const ext = await overstayRepo.getExtensionById(params.extensionId);
   if (!ext) {
@@ -209,6 +218,8 @@ export async function customerFailExtensionPaymentAction(params: {
   if (!session.isAuthenticated || !session.user) {
     return { error: 'Unauthorized.' };
   }
+  const maintBlock = await ensureServiceNotInMaintenance(session.role);
+  if (maintBlock) return { error: maintBlock.error };
 
   const ext = await overstayRepo.getExtensionById(params.extensionId);
   if (ext && ext.customer_id !== session.user.id && session.role !== 'admin') {
@@ -241,6 +252,8 @@ export async function ownerConfirmOccupancyAction(params: {
   if (!session.isAuthenticated || !session.user) {
     return { error: 'Authentication required.' };
   }
+  const maintBlock = await ensureServiceNotInMaintenance(session.role);
+  if (maintBlock) return { error: maintBlock.error };
 
   const res = await overstayRepo.confirmOccupancyRemotely({
     bookingId: params.bookingId,
@@ -264,6 +277,8 @@ export async function ownerUpdateOverstayPolicyAction(policy: Partial<OwnerOvers
   if (!session.isAuthenticated || !session.user) {
     return { error: 'Authentication required.' };
   }
+  const maintBlock = await ensureServiceNotInMaintenance(session.role);
+  if (maintBlock) return { error: maintBlock.error };
 
   const res = await overstayRepo.updateOwnerOverstayPolicy({
     providerId: session.user.id,
@@ -289,6 +304,8 @@ export async function escalateOverstayDisputeAction(params: {
   if (!session.isAuthenticated || !session.user) {
     return { error: 'Authentication required.' };
   }
+  const maintBlock = await ensureServiceNotInMaintenance(session.role);
+  if (maintBlock) return { error: maintBlock.error };
 
   const booking = await repository.getBookingById(params.bookingId);
   if (!booking) {
@@ -447,6 +464,8 @@ export async function markNotificationReadAction(notificationId: string) {
   if (!session.isAuthenticated || !session.user) {
     return { error: 'Unauthorized.' };
   }
+  const maintBlock = await ensureServiceNotInMaintenance(session.role);
+  if (maintBlock) return { error: maintBlock.error };
 
   const store = getLocalStore();
   store.markNotificationRead(notificationId, session.user.id);
