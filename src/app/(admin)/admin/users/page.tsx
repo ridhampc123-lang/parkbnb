@@ -3,6 +3,7 @@ import { CustomerManagementClient } from './customer-management-client';
 import { getServerSession } from '@/lib/auth/session';
 import { redirect } from 'next/navigation';
 import { isStaffRole } from '@/lib/auth/rbac';
+import { filterConfirmedBookings } from '@/lib/booking/payment-visibility';
 
 export const dynamic = 'force-dynamic';
 
@@ -12,11 +13,12 @@ export default async function AdminUsersPage() {
     redirect('/admin/login');
   }
 
-  const [profiles, bookings, allVehicles] = await Promise.all([
+  const [profiles, rawBookings, allVehicles] = await Promise.all([
     repository.getAllProfiles(500),
     repository.getAllBookings(500),
     repository.getAllVehicles(1000),
   ]);
+  const bookings = filterConfirmedBookings(rawBookings);
 
   const activeProfiles = profiles.filter((p) => p.status !== 'deleted');
 

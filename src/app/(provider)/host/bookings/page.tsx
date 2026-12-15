@@ -3,6 +3,7 @@ import { repository } from '@/lib/db/supabase-repository';
 import { overstayRepo } from '@/lib/overstay/overstay-repository';
 import { cancellationRepo } from '@/lib/cancellation/cancellation-repository';
 import { HostBookingsClient } from './host-bookings-client';
+import { filterConfirmedBookings } from '@/lib/booking/payment-visibility';
 import { redirect } from 'next/navigation';
 import {
   ensureBookingLifecycleScheduler,
@@ -24,7 +25,8 @@ export default async function HostBookingsPage() {
     cancellationRepo.getCancellationRequests({ ownerId: session.user.id }),
     cancellationRepo.getOwnerCancellationStats(session.user.id),
   ]);
-  const { bookings } = await reconcileBookingsLifecycle(rawBookings);
+  const confirmedRawBookings = filterConfirmedBookings(rawBookings);
+  const { bookings } = await reconcileBookingsLifecycle(confirmedRawBookings);
 
   const extensions = await overstayRepo.getExtensionsForBookingIds(
     bookings.map((b) => b.id),

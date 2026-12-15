@@ -3,6 +3,7 @@ import { getServerSession } from '@/lib/auth/session';
 import { isStaffRole } from '@/lib/auth/rbac';
 import { repository } from '@/lib/db/supabase-repository';
 import { getLocalStore } from '@/lib/store/marketplace-store';
+import { filterConfirmedBookings } from '@/lib/booking/payment-visibility';
 import { HostDetailClient } from './host-detail-client';
 
 export const dynamic = 'force-dynamic';
@@ -18,7 +19,7 @@ export default async function AdminHostDetailPage({
   }
 
   const { id } = await params;
-  const [provider, profile, spaces, hostBookings, allTickets, ledger, commissionRule] = await Promise.all([
+  const [provider, profile, spaces, rawHostBookings, allTickets, ledger, commissionRule] = await Promise.all([
     repository.getProviderProfile(id),
     repository.getProfileById(id),
     repository.getSpacesByProvider(id),
@@ -27,6 +28,7 @@ export default async function AdminHostDetailPage({
     repository.getLedgerEntriesByProvider(id),
     repository.getActiveCommissionRule(),
   ]);
+  const hostBookings = filterConfirmedBookings(rawHostBookings);
 
   if (!provider || !profile) {
     notFound();

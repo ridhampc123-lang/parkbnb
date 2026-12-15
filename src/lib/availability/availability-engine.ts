@@ -411,6 +411,10 @@ export function evaluateSpaceAvailability(
 
   let occupiedConfirmedCount = 0;
   let activeHoldPendingBookingCount = 0;
+  const holdById = new Map<string, BookingHold>();
+  for (const h of holds) {
+    if (h.id) holdById.set(h.id, h);
+  }
 
   for (const booking of bookings) {
     if (excludingBookingId && booking.id === excludingBookingId) {
@@ -437,9 +441,22 @@ export function evaluateSpaceAvailability(
     }
 
     const isConfirmedOrActive = booking.status === 'confirmed' || booking.status === 'active';
-    const isHoldPendingActive =
-      booking.status === 'hold_pending' &&
-      new Date(booking.created_at).getTime() + 10 * 60 * 1000 > now;
+    let isHoldPendingActive = false;
+    if (booking.status === 'hold_pending') {
+      const linkedHold = booking.hold_id ? holdById.get(booking.hold_id) : undefined;
+      if (linkedHold) {
+        isHoldPendingActive =
+          linkedHold.is_active &&
+          (linkedHold.status || 'active') === 'active' &&
+          new Date(linkedHold.expires_at).getTime() > now;
+      } else {
+        const holdTimeoutMs =
+          (booking.source === 'quick_book' || booking.booking_type === 'instant' ? 5 : 10) *
+          60 *
+          1000;
+        isHoldPendingActive = new Date(booking.created_at).getTime() + holdTimeoutMs > now;
+      }
+    }
 
     if (!isConfirmedOrActive && !isHoldPendingActive) continue;
     // Automatically treat past non-overstay bookings as checked-out once end_time has elapsed

@@ -30,6 +30,7 @@ import {
 } from '@/lib/privacy/customer-privacy';
 import { availabilityRepo, withSpaceConcurrencyLock } from '@/lib/availability/availability-repository';
 import { DEFAULT_PARKING_TIMEZONE } from '@/lib/availability/timezone';
+import { isBookingPaymentConfirmed } from '@/lib/booking/payment-visibility';
 
 /**
  * Ensures any identifier passed to PostgreSQL UUID columns is a strictly valid RFC-4122 UUID.
@@ -603,7 +604,7 @@ export class SupabaseRepository {
           supabase.from('profiles').select('id, role, status'),
           supabase.from('provider_profiles').select('id, verification_status, commission_rate'),
           supabase.from('parking_spaces').select('id, status, is_active'),
-          supabase.from('bookings').select('id, status, checkout_status, occupancy_status, total_amount, provider_payout_amount, platform_fee, tax_amount, created_at'),
+          supabase.from('bookings').select('id, status, booking_state, payment_status, captured_amount, checkout_status, occupancy_status, total_amount, provider_payout_amount, platform_fee, tax_amount, created_at'),
           supabase.from('financial_ledger_entries').select('id, entry_type, debit_account, credit_account, amount, created_at'),
           supabase.from('commission_rules').select('rate_percentage, tax_rate_percentage').eq('is_active', true).order('created_at', { ascending: false }).limit(1).maybeSingle(),
           supabase.from('cancellation_requests').select('id', { count: 'exact', head: true }).in('status', ['submitted', 'under_review']),
@@ -641,6 +642,9 @@ export class SupabaseRepository {
         const activeListings = allSpc.filter(s => s.status === 'approved' && s.is_active).length;
         const pendingListings = allSpc.filter(s => s.status === 'submitted' || s.status === 'under_review').length;
         const rejectedListings = allSpc.filter(s => s.status === 'rejected').length;
+
+        // Exclude unconfirmed temporary holds / failed payments from Admin metrics
+        allBk = allBk.filter((b) => isBookingPaymentConfirmed(b));
 
         const upcomingBookings = allBk.filter(b => b.status === 'confirmed').length;
         const activeBookings = allBk.filter(b => b.status === 'active').length;
@@ -1789,6 +1793,12 @@ export class SupabaseRepository {
           duration_minutes: normalizedBooking.duration_minutes ?? Math.round((normalizedBooking.total_hours || 1) * 60),
           assigned_slot_number: normalizedBooking.assigned_slot_number ?? 1,
           pricing_snapshot_json: normalizedBooking.pricing_snapshot_json ?? null,
+          booking_state: normalizedBooking.booking_state || 'pending_payment',
+          payment_status: normalizedBooking.payment_status || 'pending',
+          captured_amount: normalizedBooking.captured_amount ?? 0,
+          checkout_status: normalizedBooking.checkout_status || 'PENDING',
+          occupancy_status: normalizedBooking.occupancy_status || 'reserved',
+          customer_response_status: normalizedBooking.customer_response_status || 'none',
         };
 
         const { data, error } = await supabase
@@ -1850,16 +1860,44 @@ export class SupabaseRepository {
     const supabase = await this.getClient();
     if (supabase) {
       try {
-        const { error } = await supabase
+        const updatePayload: Record<string, unknown> = {
+          status,
+          cancellation_reason: reason || null,
+          cancelled_at: status.includes('cancelled') ? new Date().toISOString() : undefined,
+          check_out_at: status === 'completed' ? new Date().toISOString() : undefined,
+          updated_at: new Date().toISOString(),
+        };
+        if (status === 'payment_failed' || status === 'expired') {
+          updatePayload.booking_state = 'cancelled';
+          updatePayload.checkout_status = 'CANCELLED';
+          updatePayload.occupancy_status = 'vacant_confirmed';
+          if (status === 'payment_failed') {
+            updatePayload.payment_status = 'failed';
+          }
+        } else if (status.includes('cancelled')) {
+          updatePayload.booking_state = 'cancelled';
+          updatePayload.checkout_status = 'CANCELLED';
+          updatePayload.occupancy_status = 'vacant_confirmed';
+        }
+
+        let { error } = await supabase
           .from('bookings')
-          .update({
-            status,
-            cancellation_reason: reason || null,
-            cancelled_at: status.includes('cancelled') ? new Date().toISOString() : undefined,
-            check_out_at: status === 'completed' ? new Date().toISOString() : undefined,
-            updated_at: new Date().toISOString(),
-          })
+          .update(updatePayload)
           .eq('id', validBookingId);
+
+        if (error && error.code === 'PGRST204') {
+          const fallbackRes = await supabase
+            .from('bookings')
+            .update({
+              status,
+              cancellation_reason: reason || null,
+              cancelled_at: status.includes('cancelled') ? new Date().toISOString() : undefined,
+              check_out_at: status === 'completed' ? new Date().toISOString() : undefined,
+              updated_at: new Date().toISOString(),
+            })
+            .eq('id', validBookingId);
+          error = fallbackRes.error;
+        }
 
         if (error) {
           console.error('[Repository] updateBookingStatus error:', error.code, error.message);

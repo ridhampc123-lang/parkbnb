@@ -330,13 +330,19 @@ export function SpaceDetailClient({
           clearInterval(interval);
           setIsHoldActive(false);
           setErrorMessage('Your 10-minute temporary reservation hold has expired. Please select a time slot again.');
+          if (bookingId) {
+            void releaseBookingHoldOnFailureAction({
+              bookingId,
+              reason: '10-minute hold expired before payment completion',
+            });
+          }
           return 0;
         }
         return prev - 1;
       });
     }, 1000);
     return () => clearInterval(interval);
-  }, [isHoldActive]);
+  }, [isHoldActive, bookingId]);
 
   useEffect(() => {
     if (otpCooldown <= 0) return;
@@ -1002,6 +1008,24 @@ export function SpaceDetailClient({
         },
       },
     });
+    rzp.on('payment.failed', async (failureResp: { error?: { description?: string; reason?: string } }) => {
+      const reason =
+        failureResp?.error?.description ||
+        failureResp?.error?.reason ||
+        'Payment failed on Razorpay gateway';
+      try {
+        await releaseBookingHoldOnFailureAction({
+          bookingId,
+          reason,
+        });
+      } catch {
+        // Non-blocking cleanup
+      }
+      setPaymentProcessing(false);
+      setIsHoldActive(false);
+      setErrorMessage(`Payment failed: ${reason}. Your booking was NOT confirmed and the slot hold has been released.`);
+      setRealtimeAvailabilityTick((t) => t + 1);
+    });
     rzp.open();
   }
 
@@ -1661,16 +1685,36 @@ export function SpaceDetailClient({
                 </h3>
               </div>
 
-              {/* Hold timer pill if hold is active */}
-              {isHoldActive && (
-                <div className="text-right">
-                  <div className="text-xs font-mono font-bold text-danger bg-red-50 px-2 py-0.5 rounded-control inline-block">
-                    {Math.floor(holdSecondsRemaining / 60)}:
-                    {(holdSecondsRemaining % 60).toString().padStart(2, '0')}
+              {/* Hold timer pill + Close button */}
+              <div className="flex items-center gap-3 shrink-0">
+                {isHoldActive && (
+                  <div className="text-right">
+                    <div className="text-xs font-mono font-bold text-danger bg-red-50 px-2 py-0.5 rounded-control inline-block">
+                      {Math.floor(holdSecondsRemaining / 60)}:
+                      {(holdSecondsRemaining % 60).toString().padStart(2, '0')}
+                    </div>
+                    <div className="text-[10px] text-muted-foreground">Hold expires</div>
                   </div>
-                  <div className="text-[10px] text-muted-foreground">Hold expires</div>
-                </div>
-              )}
+                )}
+                <button
+                  type="button"
+                  onClick={async () => {
+                    if (checkoutStep === 'payment' && bookingId) {
+                      await releaseBookingHoldOnFailureAction({
+                        bookingId,
+                        reason: 'Customer closed checkout modal before payment completion',
+                      });
+                      setIsHoldActive(false);
+                      setRealtimeAvailabilityTick((t) => t + 1);
+                    }
+                    setIsCheckoutOpen(false);
+                  }}
+                  aria-label="Close checkout"
+                  className="p-1.5 rounded-full text-muted-foreground hover:text-foreground hover:bg-surface-muted transition-colors"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
             </div>
 
             {/* Error Banner */}

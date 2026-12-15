@@ -53,22 +53,22 @@ export function UserNavbar({ user }: UserNavbarProps) {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex items-center justify-between h-16">
           {/* Brand Logo & Portal Badge */}
-          <div className="flex items-center gap-3">
-            <Link href="/account" className="flex items-center gap-2 font-bold text-lg text-primary tracking-tight">
-              <div className="bg-primary text-white p-1.5 rounded-control flex items-center justify-center shadow-xs">
+          <div className="flex items-center gap-2.5 shrink-0">
+            <Link href="/account" className="flex items-center gap-2 font-bold text-lg text-primary tracking-tight whitespace-nowrap shrink-0">
+              <div className="bg-primary text-white p-1.5 rounded-control flex items-center justify-center shadow-xs shrink-0">
                 <Car className="w-4 h-4" />
               </div>
               <span className="font-extrabold text-foreground">
                 Park<span className="text-accent">BnB</span>
               </span>
             </Link>
-            <span className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-blue-50 text-blue-700 border border-blue-200">
+            <span className="hidden xl:inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-blue-50 text-blue-700 border border-blue-200 whitespace-nowrap shrink-0">
               Customer Portal
             </span>
           </div>
 
           {/* Center Navigation Links (Desktop) */}
-          <nav className="hidden md:flex items-center space-x-1 lg:space-x-1.5">
+          <nav className="hidden lg:flex items-center space-x-0.5 xl:space-x-1 min-w-0">
             {navLinks.map((link) => {
               const Icon = link.icon;
               const isActive = pathname === link.href;
@@ -76,13 +76,13 @@ export function UserNavbar({ user }: UserNavbarProps) {
                 <Link
                   key={link.href}
                   href={link.href}
-                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-control text-xs font-semibold transition-all ${
+                  className={`inline-flex items-center gap-1.5 px-2 py-1.5 rounded-control text-xs font-semibold whitespace-nowrap shrink-0 transition-all ${
                     isActive
                       ? 'bg-primary-soft text-primary shadow-xs font-bold'
                       : 'text-muted-foreground hover:text-foreground hover:bg-surface-muted'
                   }`}
                 >
-                  <Icon className={`w-3.5 h-3.5 ${isActive ? 'text-primary' : 'text-muted-foreground'}`} />
+                  <Icon className={`w-3.5 h-3.5 shrink-0 ${isActive ? 'text-primary' : 'text-muted-foreground'}`} />
                   <span>{link.label}</span>
                 </Link>
               );
@@ -90,53 +90,55 @@ export function UserNavbar({ user }: UserNavbarProps) {
           </nav>
 
           {/* Right Action Menu */}
-          <div className="hidden md:flex items-center gap-2.5">
+          <div className="hidden md:flex items-center gap-2 shrink-0">
             <Link
               href="/quick-book"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-control bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 transition-colors"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-bold rounded-control bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 transition-colors whitespace-nowrap shrink-0"
             >
-              <Zap className="w-3.5 h-3.5 text-amber-600" />
+              <Zap className="w-3.5 h-3.5 text-amber-600 shrink-0" />
               <span>Park Now</span>
             </Link>
 
             {/* Find Parking Search CTA */}
             <Link
               href="/search"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-control bg-primary hover:bg-primary-hover text-white shadow-xs transition-colors"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold rounded-control bg-primary hover:bg-primary-hover text-white shadow-xs transition-colors whitespace-nowrap shrink-0"
             >
-              <Search className="w-3.5 h-3.5" />
+              <Search className="w-3.5 h-3.5 shrink-0" />
               <span>Find Parking</span>
             </Link>
 
             {user.id && (
-              <NotificationBell userId={user.id} centerHref="/account/notifications" />
+              <div className="shrink-0">
+                <NotificationBell userId={user.id} centerHref="/account/notifications" />
+              </div>
             )}
 
             {/* Switch to Host if provider */}
             {user.role === 'provider' && (
               <Link
                 href="/host"
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-control border border-border text-foreground hover:bg-surface-muted transition-colors"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-control border border-border text-foreground hover:bg-surface-muted transition-colors whitespace-nowrap shrink-0"
                 title="Switch to Host Portal"
               >
-                <LayoutDashboard className="w-3.5 h-3.5 text-accent" />
-                <span className="hidden lg:inline">Host Portal</span>
+                <LayoutDashboard className="w-3.5 h-3.5 text-accent shrink-0" />
+                <span className="hidden xl:inline">Host Portal</span>
               </Link>
             )}
 
             {/* User Profile Pill */}
-            <Link href="/account/profile" className="flex items-center gap-2 pl-2 border-l border-border hover:opacity-80 transition-opacity">
-              <div className="w-8 h-8 rounded-full bg-primary-soft text-primary font-bold text-xs flex items-center justify-center border border-primary/20">
+            <Link href="/account/profile" className="flex items-center gap-2 pl-2 border-l border-border hover:opacity-80 transition-opacity whitespace-nowrap shrink-0">
+              <div className="w-8 h-8 rounded-full bg-primary-soft text-primary font-bold text-xs flex items-center justify-center border border-primary/20 shrink-0">
                 {user.fullName?.charAt(0) || 'U'}
               </div>
-              <div className="text-left text-xs leading-tight hidden lg:block">
+              <div className="text-left text-xs leading-tight hidden xl:block">
                 <div className="font-bold text-foreground truncate max-w-[110px]">{user.fullName}</div>
                 <div className="text-[10px] text-muted-foreground truncate max-w-[110px]">Verified Driver</div>
               </div>
             </Link>
 
             {/* Logout Action */}
-            <form action={logoutAction} className="inline-flex items-center">
+            <form action={logoutAction} className="inline-flex items-center shrink-0">
               <button
                 type="submit"
                 title="Sign out of your account"
@@ -148,7 +150,7 @@ export function UserNavbar({ user }: UserNavbarProps) {
           </div>
 
           {/* Mobile Menu Button */}
-          <div className="flex items-center gap-2 md:hidden">
+          <div className="flex items-center gap-2 lg:hidden shrink-0">
             {user.id && (
               <NotificationBell userId={user.id} centerHref="/account/notifications" />
             )}
@@ -171,7 +173,7 @@ export function UserNavbar({ user }: UserNavbarProps) {
 
       {/* Mobile Dropdown Menu */}
       {mobileMenuOpen && (
-        <div className="md:hidden border-t border-border bg-white px-4 pt-3 pb-5 space-y-3 shadow-lg">
+        <div className="lg:hidden border-t border-border bg-white px-4 pt-3 pb-5 space-y-3 shadow-lg">
           <div className="flex items-center gap-2.5 pb-2 border-b border-border">
             <div className="w-9 h-9 rounded-full bg-primary-soft text-primary font-bold text-sm flex items-center justify-center">
               {user.fullName?.charAt(0) || 'U'}

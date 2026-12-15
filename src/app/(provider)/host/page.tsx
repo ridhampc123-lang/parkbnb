@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { getServerSession } from '@/lib/auth/session';
 import { repository } from '@/lib/db/supabase-repository';
+import { filterConfirmedBookings } from '@/lib/booking/payment-visibility';
 import { Building, DollarSign, Calendar, ShieldCheck, ArrowRight, Plus, Lock } from 'lucide-react';
 import { redirect } from 'next/navigation';
 
@@ -12,11 +13,12 @@ export default async function HostDashboardPage() {
     redirect('/login');
   }
 
-  const [provider, hostSpaces, hostBookings] = await Promise.all([
+  const [provider, hostSpaces, rawHostBookings] = await Promise.all([
     repository.getProviderProfile(session.user.id),
     repository.getSpacesByProvider(session.user.id),
     repository.getBookingsByProvider(session.user.id),
   ]);
+  const hostBookings = filterConfirmedBookings(rawHostBookings);
 
   const eligibleBookings = hostBookings.filter(b => b.status === 'confirmed' || b.status === 'completed' || b.status === 'active');
   const totalGrossRevenue = eligibleBookings.reduce((sum, b) => sum + b.total_amount, 0);

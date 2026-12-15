@@ -25,11 +25,15 @@ import {
   evaluateCheckInWindow,
   isUncheckedInExpiredBooking,
 } from '@/lib/booking/check-in-window';
+import {
+  filterConfirmedBookings,
+  isBookingPaymentConfirmed,
+} from '@/lib/booking/payment-visibility';
 
 type FilterTab = 'all' | 'upcoming' | 'active' | 'completed' | 'cancelled';
 
 export function BookingsClient({ initialBookings }: { initialBookings: Booking[] }) {
-  const [bookings, setBookings] = useState<Booking[]>(initialBookings);
+  const [bookings, setBookings] = useState<Booking[]>(() => filterConfirmedBookings(initialBookings));
   const [activeTab, setActiveTab] = useState<FilterTab>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [page, setPage] = useState(1);
@@ -38,7 +42,7 @@ export function BookingsClient({ initialBookings }: { initialBookings: Booking[]
   const [quickToast, setQuickToast] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
   useEffect(() => {
-    setBookings(initialBookings);
+    setBookings(filterConfirmedBookings(initialBookings));
   }, [initialBookings]);
 
   useEffect(() => {
@@ -46,7 +50,9 @@ export function BookingsClient({ initialBookings }: { initialBookings: Booking[]
       if (evt.domain !== 'booking' && evt.domain !== 'cancellation') return;
       if (evt.bookingId && evt.patch) {
         setBookings((prev) =>
-          prev.map((b) => (b.id === evt.bookingId ? ({ ...b, ...evt.patch } as Booking) : b))
+          filterConfirmedBookings(
+            prev.map((b) => (b.id === evt.bookingId ? ({ ...b, ...evt.patch } as Booking) : b))
+          )
         );
       }
       if (evt.bookingId) {
@@ -54,6 +60,10 @@ export function BookingsClient({ initialBookings }: { initialBookings: Booking[]
           .then((r) => (r.ok ? r.json() : null))
           .then((data) => {
             if (data?.success && data.booking) {
+              if (!isBookingPaymentConfirmed(data.booking)) {
+                setBookings((prev) => prev.filter((b) => b.id !== data.booking.id));
+                return;
+              }
               setBookings((prev) => {
                 const exists = prev.some((b) => b.id === data.booking.id);
                 return exists

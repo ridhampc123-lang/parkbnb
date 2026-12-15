@@ -5,6 +5,7 @@ import { repository } from '@/lib/db/supabase-repository';
 import { overstayRepo } from '@/lib/overstay/overstay-repository';
 import { getLocalStore } from '@/lib/store/marketplace-store';
 import { BookingsClient } from './bookings-client';
+import { filterConfirmedBookings } from '@/lib/booking/payment-visibility';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,13 +15,14 @@ export default async function AdminBookingsPage() {
     redirect('/admin/login');
   }
 
-  const [bookings, profiles, spaces, providerProfiles, allExtensions] = await Promise.all([
+  const [rawBookings, profiles, spaces, providerProfiles, allExtensions] = await Promise.all([
     repository.getAllBookings(500),
     repository.getAllProfiles(500),
     repository.getAllSpaces(500),
     repository.getAllProviderProfiles(500),
     overstayRepo.getAllExtensions(300),
   ]);
+  const bookings = filterConfirmedBookings(rawBookings);
 
   const profileMap = new Map(profiles.map((p) => [p.id, p]));
   const spaceMap = new Map(spaces.map((s) => [s.id, s]));

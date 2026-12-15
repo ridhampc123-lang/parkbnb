@@ -155,7 +155,7 @@ export function HostCalendarClient({
   const spaceBookings = useMemo(
     () =>
       initialBookings.filter(
-        (b) => (!activeSpace || b.space_id === activeSpace.id) && ['confirmed', 'active', 'hold_pending'].includes(b.status)
+        (b) => (!activeSpace || b.space_id === activeSpace.id) && ['confirmed', 'active'].includes(b.status)
       ),
     [initialBookings, activeSpace]
   );
@@ -165,11 +165,8 @@ export function HostCalendarClient({
     [blocks, activeSpace]
   );
 
-  const spaceHolds = useMemo(() => {
-    if (!activeSpace) return [];
-    const now = Date.now();
-    return (initialHoldsBySpace[activeSpace.id] || []).filter((h) => h.is_active && new Date(h.expires_at).getTime() > now);
-  }, [initialHoldsBySpace, activeSpace]);
+  // Unpaid 10-minute checkout holds must protect availability silently without appearing on the owner's calendar panel
+  const spaceHolds: BookingHold[] = [];
 
   const spaceAuditLogs = useMemo(() => (activeSpace ? auditLogsMap[activeSpace.id] || [] : []), [auditLogsMap, activeSpace]);
 
@@ -397,14 +394,9 @@ export function HostCalendarClient({
       const dayBookings = spaceBookings.filter((b) => {
         const s = new Date(b.start_time).getTime();
         const e = new Date(b.end_time).getTime();
-        return s < dayEndMs && e > dayStartMs && b.status !== 'hold_pending';
+        return s < dayEndMs && e > dayStartMs;
       });
-      const dayHolds = [
-        ...spaceHolds.filter((h) => new Date(h.start_time).getTime() < dayEndMs && new Date(h.end_time).getTime() > dayStartMs),
-        ...spaceBookings.filter(
-          (b) => b.status === 'hold_pending' && new Date(b.start_time).getTime() < dayEndMs && new Date(b.end_time).getTime() > dayStartMs
-        ),
-      ];
+      const dayHolds: BookingHold[] = [];
       const dayBlocks = spaceBlocks.filter(
         (blk) => new Date(blk.start_time).getTime() < dayEndMs && new Date(blk.end_time).getTime() > dayStartMs
       );
@@ -675,9 +667,6 @@ export function HostCalendarClient({
               <span className="w-2.5 h-2.5 rounded-xs bg-blue-200 border border-blue-400" /> Reserved
             </span>
             <span className="flex items-center gap-1">
-              <span className="w-2.5 h-2.5 rounded-xs bg-purple-200 border border-purple-400" /> Held (10m)
-            </span>
-            <span className="flex items-center gap-1">
               <span className="w-2.5 h-2.5 rounded-xs bg-slate-300 border border-slate-400" /> Blocked
             </span>
             <span className="flex items-center gap-1">
@@ -816,7 +805,7 @@ export function HostCalendarClient({
         {/* Blocks & Bookings */}
         <div className="bg-surface rounded-card border border-border p-4 sm:p-5 space-y-4">
           <h2 className="text-sm font-bold text-foreground uppercase tracking-wider">
-            Active Blocks ({spaceBlocks.length}), Bookings ({spaceBookings.length}) & Holds ({spaceHolds.length})
+            Active Blocks ({spaceBlocks.length}) & Confirmed Bookings ({spaceBookings.length})
           </h2>
 
           {spaceHolds.map((h) => (

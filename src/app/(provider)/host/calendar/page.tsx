@@ -4,6 +4,7 @@ import { repository } from '@/lib/db/supabase-repository';
 import { availabilityRepo } from '@/lib/availability/availability-repository';
 import { getLocalStore } from '@/lib/store/marketplace-store';
 import { HostCalendarClient } from './calendar-client';
+import { filterConfirmedBookings } from '@/lib/booking/payment-visibility';
 import { AvailabilityAuditLog, BookingHold, WeeklyScheduleRule } from '@/types/database';
 
 export const dynamic = 'force-dynamic';
@@ -21,11 +22,12 @@ export default async function HostCalendarPage({
   const resolvedParams = searchParams ? await searchParams : {};
   const store = getLocalStore();
 
-  const [spaces, bookings, blocks] = await Promise.all([
+  const [spaces, rawBookings, blocks] = await Promise.all([
     repository.getSpacesByProvider(session.user.id),
     repository.getBookingsByProvider(session.user.id),
     availabilityRepo.getProviderBlocks(session.user.id),
   ]);
+  const bookings = filterConfirmedBookings(rawBookings);
 
   const weeklyRulesBySpace: Record<string, WeeklyScheduleRule[]> = {};
   const holdsBySpace: Record<string, BookingHold[]> = {};
@@ -38,7 +40,7 @@ export default async function HostCalendarPage({
         availabilityRepo.getSpaceAuditLogs(space.id),
       ]);
       weeklyRulesBySpace[space.id] = rules;
-      holdsBySpace[space.id] = store.getActiveHoldsForSpace(space.id);
+      holdsBySpace[space.id] = [];
       auditLogsBySpace[space.id] = logs.slice(0, 20);
     })
   );

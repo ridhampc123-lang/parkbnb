@@ -3,6 +3,7 @@ import { cookies } from 'next/headers';
 import { getServerSession } from '@/lib/auth/session';
 import { hasVerifiedSession, isStaffRole } from '@/lib/auth/rbac';
 import { repository } from '@/lib/db/supabase-repository';
+import { filterConfirmedBookings } from '@/lib/booking/payment-visibility';
 import { Car, Calendar, MapPin, ArrowRight, ShieldCheck, Plus, Lock, UserCheck, Zap } from 'lucide-react';
 import { redirect } from 'next/navigation';
 
@@ -26,10 +27,11 @@ export default async function CustomerDashboardPage() {
     session.profile?.preferred_city ||
     null;
 
-  const [customerBookings, customerVehicles] = await Promise.all([
+  const [rawCustomerBookings, customerVehicles] = await Promise.all([
     repository.getBookingsByCustomer(session.user.id),
     repository.getVehiclesByCustomer(session.user.id),
   ]);
+  const customerBookings = filterConfirmedBookings(rawCustomerBookings);
   const profile = session.profile;
 
   const nextBooking = customerBookings.find(b => b.status === 'confirmed' || b.status === 'active');

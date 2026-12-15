@@ -28,6 +28,9 @@ import {
   dispatchPreArrivalEmailForBooking,
   ensureBookingLifecycleScheduler,
 } from '@/lib/booking/pre-arrival-reminder';
+import { realtimeBus } from '@/lib/realtime/event-bus';
+import { getSupabaseServiceRoleClient } from '@/lib/supabase/service-role';
+import { getSupabaseConfigStatus } from '@/lib/supabase/config';
 
 export async function initiateBookingHoldAction(params: {
   spaceId: string;
@@ -123,8 +126,24 @@ export async function initiateBookingHoldAction(params: {
     };
   }
 
+  // Expire any stale unpaid hold_pending bookings by this customer on this space before creating the new hold
+  const priorCustomerBookings = await repository.getBookingsByCustomer(session.user.id);
+  for (const prev of priorCustomerBookings) {
+    if (prev.space_id === spaceId && prev.status === 'hold_pending') {
+      await repository.updateBookingStatus(
+        prev.id,
+        'expired',
+        'Superseded by new checkout hold attempt'
+      );
+    }
+  }
+
   // Concurrency-locked & atomic 10-minute temporary inventory reservation
-  const hold = await repository.createHold(spaceId, session.user.id, startTime, endTime, 10);
+  const hold = await repository.createHold(spaceId, session.user.id, startTime, endTime, 10, {
+    vehicleId: resolvedVehicle.id,
+    bookingType: 'scheduled',
+    source: 'scheduled',
+  });
   if (!hold) {
     return { error: 'This time slot is no longer available. Another driver has reserved or is booking it.' };
   }
@@ -200,11 +219,36 @@ export async function initiateBookingHoldAction(params: {
     tax_amount: pricing.taxAmount,
     total_amount: pricing.totalAmount,
     provider_payout_amount: pricing.providerPayoutAmount,
+    booking_type: 'scheduled',
+    source: 'scheduled',
+    hold_id: hold.id,
     created_at: new Date().toISOString(),
     updated_at: new Date().toISOString(),
   };
 
   await repository.createBooking(booking);
+
+  // Link booking_id onto the hold so expiry & release keep hold + booking in sync
+  store.updateHoldRecord(hold.id, { booking_id: bookingId });
+  if (getSupabaseConfigStatus().isConfigured && process.env.NODE_ENV !== 'test') {
+    const svc = getSupabaseServiceRoleClient();
+    if (svc) {
+      try {
+        await svc.from('booking_holds').update({ booking_id: bookingId }).eq('id', hold.id);
+      } catch {
+        // Non-blocking if pre-migration
+      }
+    }
+  }
+
+  realtimeBus.emit({
+    domain: 'booking',
+    action: 'booking_hold_created',
+    spaceId,
+    bookingId,
+    customerId: session.user.id,
+    isPublic: true,
+  });
 
   await repository.recordAuditLog({
     operator_email: session.user.email || 'customer',
@@ -471,8 +515,19 @@ export async function confirmBookingPaymentAction(params: {
   const confirmedBooking = (await repository.getBookingById(booking.id)) || {
     ...booking,
     status: 'confirmed' as const,
+    payment_status: 'captured' as const,
     checkout_status: 'CONFIRMED' as const,
   };
+
+  realtimeBus.emit({
+    domain: 'booking',
+    action: 'booking_confirmed',
+    bookingId: confirmedBooking.id,
+    spaceId: confirmedBooking.space_id,
+    customerId: confirmedBooking.customer_id,
+    providerId: confirmedBooking.provider_id,
+    isPublic: true,
+  });
 
   // Notify customer & owner (Supabase-only In-App + Realtime for Quick Book; In-App + FCM Push for Scheduled)
   const policy = await overstayRepo.getOwnerOverstayPolicy(confirmedBooking.provider_id);
@@ -815,6 +870,14 @@ export async function releaseBookingHoldOnFailureAction(params: {
       params.reason || 'Payment cancelled or failed before confirmation'
     );
     await repository.releaseHold(booking.space_id, booking.customer_id);
+    realtimeBus.emit({
+      domain: 'booking',
+      action: 'booking_hold_released',
+      spaceId: booking.space_id,
+      bookingId: booking.id,
+      customerId: booking.customer_id,
+      isPublic: true,
+    });
     revalidatePath(`/parking/${booking.space_id}`);
   }
 
@@ -839,8 +902,20 @@ export async function checkSpaceAvailabilityAction(params: {
     return { available: false, error: 'Departure time must be strictly after arrival time.' };
   }
 
+  let effectiveCustomerId = customerId;
+  if (!effectiveCustomerId) {
+    try {
+      const session = await getServerSession();
+      if (session.isAuthenticated && session.user) {
+        effectiveCustomerId = session.user.id;
+      }
+    } catch {
+      // Outside request context
+    }
+  }
+
   const evaluation = await availabilityRepo.evaluateSpace(spaceId, startTime, endTime, {
-    excludingCustomerId: customerId,
+    excludingCustomerId: effectiveCustomerId,
     vehicleType,
   });
   const localDateStr = getLocalPartsInTimezone(startMs, evaluation.timezone || DEFAULT_PARKING_TIMEZONE).dateStr;

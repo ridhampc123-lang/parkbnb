@@ -5,6 +5,7 @@ import { getLocalStore } from '@/lib/store/marketplace-store';
 import { overstayRepo } from '@/lib/overstay/overstay-repository';
 import { isAdminRealtimeRole } from '@/lib/realtime/event-bus';
 import { rejectIfMaintenanceForApi } from '@/lib/maintenance/maintenance-service';
+import { isBookingPaymentConfirmed } from '@/lib/booking/payment-visibility';
 
 export const dynamic = 'force-dynamic';
 
@@ -42,9 +43,31 @@ export async function GET(
   const freshBooking =
     (await repository.getBookingById(id)) || getLocalStore().getBookingById(id) || booking;
 
+  // Never expose unconfirmed temporary holds to Owner/Host or Admin realtime subscribers
+  const confirmed = isBookingPaymentConfirmed(freshBooking);
+  if (!confirmed && freshBooking.customer_id !== session.user.id) {
+    return NextResponse.json(
+      {
+        success: true,
+        hiddenUntilConfirmed: true,
+        booking: null,
+        extensions: [],
+        history: [],
+        timestamp: new Date().toISOString(),
+      },
+      {
+        status: 200,
+        headers: {
+          'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0',
+        },
+      }
+    );
+  }
+
   return NextResponse.json(
     {
       success: true,
+      hiddenUntilConfirmed: !confirmed,
       booking: freshBooking,
       extensions,
       history,

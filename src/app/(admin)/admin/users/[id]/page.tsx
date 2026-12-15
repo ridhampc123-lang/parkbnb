@@ -5,6 +5,7 @@ import { repository } from '@/lib/db/supabase-repository';
 import { cancellationRepo } from '@/lib/cancellation/cancellation-repository';
 import { notificationService } from '@/lib/notifications/notification-service';
 import { getLocalStore } from '@/lib/store/marketplace-store';
+import { filterConfirmedBookings } from '@/lib/booking/payment-visibility';
 import { UserDetailClient } from './user-detail-client';
 
 export const dynamic = 'force-dynamic';
@@ -27,7 +28,7 @@ export default async function AdminUserDetailPage({
 
   const [
     vehicles,
-    userBookings,
+    rawUserBookings,
     allTickets,
     userCancelRequests,
     refunds,
@@ -44,6 +45,7 @@ export default async function AdminUserDetailPage({
     notificationService.getUserDevicesForClient(id, false),
     repository.getProviderProfile(id),
   ]);
+  const userBookings = filterConfirmedBookings(rawUserBookings);
 
   const userBookingIds = new Set(userBookings.map((b) => b.id));
   const userTickets = allTickets.filter((t) => t.user_id === id);

@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { getServerSession } from '@/lib/auth/session';
 import { availabilityRepo } from '@/lib/availability/availability-repository';
 import { DEFAULT_PARKING_TIMEZONE, getLocalPartsInTimezone } from '@/lib/availability/timezone';
 import { VehicleType } from '@/types/database';
@@ -23,7 +24,13 @@ export async function GET(request: Request) {
       );
     }
 
-    const evaluation = await availabilityRepo.evaluateSpace(spaceId, startTime, endTime, { vehicleType });
+    const session = await getServerSession();
+    const excludingCustomerId = session.isAuthenticated && session.user ? session.user.id : undefined;
+
+    const evaluation = await availabilityRepo.evaluateSpace(spaceId, startTime, endTime, {
+      excludingCustomerId,
+      vehicleType,
+    });
     const startMs = new Date(startTime).getTime();
     const localDateStr = !isNaN(startMs)
       ? getLocalPartsInTimezone(startMs, evaluation.timezone || DEFAULT_PARKING_TIMEZONE).dateStr

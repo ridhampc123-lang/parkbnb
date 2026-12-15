@@ -11,6 +11,7 @@ import { notificationService } from '@/lib/notifications/notification-service';
 import { cancellationRepo } from '@/lib/cancellation/cancellation-repository';
 import { overstayRepo } from '@/lib/overstay/overstay-repository';
 import { realtimeBus } from '@/lib/realtime/event-bus';
+import { isBookingPaymentConfirmed } from '@/lib/booking/payment-visibility';
 import {
   Booking,
   BookingHold,
@@ -977,19 +978,7 @@ class QuickBookService {
       }
     }
 
-    // Supabase-only notification (NO Firebase/FCM/Email)
-    await notificationService.sendNotification({
-      userId: params.customerId,
-      recipientRole: 'customer',
-      eventType: 'QUICK_BOOK_HOLD_CREATED',
-      title: `Quick Book Hold Active (${holdMinutes} min)`,
-      message: `Spot held at ${space.title} for ${quoteData.pricing.durationMinutes} min. Complete payment before the timer expires.`,
-      bookingId,
-      link: `/account/bookings/${bookingId}`,
-      idempotencyKey: `qb_hold_created:${hold.id}`,
-      skipPush: true,
-    });
-
+    // Keep temporary hold invisible from customer/owner/admin booking panels until payment is confirmed
     await repository.recordAuditLog({
       operator_email: params.customerEmail || 'customer',
       action: 'QUICK_BOOK_HOLD_CREATED',
@@ -1226,7 +1215,9 @@ class QuickBookService {
     }
 
     const quickBookBookings = allBookings.filter(
-      (b) => b.source === 'quick_book' || b.booking_type === 'instant' || b.booking_reference?.startsWith('PKB-QB-')
+      (b) =>
+        isBookingPaymentConfirmed(b) &&
+        (b.source === 'quick_book' || b.booking_type === 'instant' || b.booking_reference?.startsWith('PKB-QB-'))
     );
 
     const spacesWithSettings = allSpaces.map((sp) => ({

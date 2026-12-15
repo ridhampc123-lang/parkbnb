@@ -5,6 +5,7 @@ import {
   evaluateCheckInWindow,
   isUncheckedInExpiredBooking,
 } from '@/lib/booking/check-in-window';
+import { isBookingPaymentConfirmed } from '@/lib/booking/payment-visibility';
 import {
   Profile,
   ProviderProfile,
@@ -2720,7 +2721,22 @@ class MarketplaceStore {
 
       if (isMatch) {
         const isActive = b.status === 'confirmed' || b.status === 'active';
-        const isHoldPending = b.status === 'hold_pending' && new Date(b.created_at).getTime() + 10 * 60 * 1000 > now;
+        let isHoldPending = false;
+        if (b.status === 'hold_pending') {
+          const linkedHold = b.hold_id ? this.holds.get(b.hold_id) : undefined;
+          if (linkedHold) {
+            isHoldPending =
+              linkedHold.is_active &&
+              (linkedHold.status || 'active') === 'active' &&
+              new Date(linkedHold.expires_at).getTime() > now;
+          } else {
+            const timeoutMs =
+              b.source === 'quick_book' || b.booking_type === 'instant'
+                ? (this.settings.quickBookHoldMinutes || 5) * 60_000
+                : (this.settings.temporaryHoldMinutes || 10) * 60_000;
+            isHoldPending = new Date(b.created_at).getTime() + timeoutMs > now;
+          }
+        }
         if (isActive || isHoldPending) {
           if (!dateStr || b.start_time.startsWith(dateStr) || b.end_time.startsWith(dateStr)) {
             intervals.push({
@@ -3066,6 +3082,24 @@ class MarketplaceStore {
     const updated: Booking = {
       ...existing,
       status,
+      booking_state:
+        status === 'payment_failed' || status === 'expired' || status.includes('cancelled')
+          ? 'cancelled'
+          : status === 'confirmed' || status === 'active'
+            ? 'confirmed'
+            : status === 'completed'
+              ? 'completed'
+              : existing.booking_state,
+      payment_status:
+        status === 'payment_failed' ? 'failed' : existing.payment_status,
+      checkout_status:
+        status === 'payment_failed' || status === 'expired' || status.includes('cancelled')
+          ? 'CANCELLED'
+          : existing.checkout_status,
+      occupancy_status:
+        status === 'payment_failed' || status === 'expired' || status.includes('cancelled')
+          ? 'vacant_confirmed'
+          : existing.occupancy_status,
       cancellation_reason: reason || existing.cancellation_reason,
       cancelled_at: status.includes('cancelled') ? new Date().toISOString() : existing.cancelled_at,
       check_out_at: status === 'completed' ? new Date().toISOString() : existing.check_out_at,
@@ -4081,7 +4115,9 @@ class MarketplaceStore {
   // REAL OPERATIONAL METRICS (WITH DATE RANGE SUPPORT)
   // =============================================================
   public getAdminMetrics(options?: { startDate?: string; endDate?: string }) {
-    let filteredBookings = Array.from(this.bookings.values());
+    let filteredBookings = Array.from(this.bookings.values()).filter((b) =>
+      isBookingPaymentConfirmed(b)
+    );
 
     if (options?.startDate) {
       const startMs = new Date(options.startDate).getTime();

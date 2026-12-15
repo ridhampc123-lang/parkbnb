@@ -7,6 +7,7 @@ import { getLocalStore } from '@/lib/store/marketplace-store';
 import { InAppNotification, RefundRecord } from '@/types/database';
 import { cancellationRepo } from '@/lib/cancellation/cancellation-repository';
 import { ensureServiceNotInMaintenance } from '@/lib/maintenance/maintenance-service';
+import { filterConfirmedBookings } from '@/lib/booking/payment-visibility';
 
 /**
  * Updates Customer Profile & Notification Preferences
@@ -112,11 +113,12 @@ export async function getCustomerPaymentsAndRefundsAction() {
   const maintBlock = await ensureServiceNotInMaintenance(session.role);
   if (maintBlock) return { error: maintBlock.error };
 
-  const [bookings, refunds, cancellationRequests] = await Promise.all([
+  const [rawBookings, refunds, cancellationRequests] = await Promise.all([
     repository.getBookingsByCustomer(session.user.id),
     cancellationRepo.getRefunds({ customerId: session.user.id }),
     cancellationRepo.getCancellationRequests({ customerId: session.user.id }),
   ]);
+  const bookings = filterConfirmedBookings(rawBookings);
 
   const payments = bookings.map(b => ({
     id: b.id,

@@ -21,6 +21,10 @@ import {
   isUncheckedInExpiredBooking,
 } from '@/lib/booking/check-in-window';
 import {
+  filterConfirmedBookings,
+  isBookingPaymentConfirmed,
+} from '@/lib/booking/payment-visibility';
+import {
   Car,
   Clock,
   CheckCircle2,
@@ -65,10 +69,10 @@ export function HostBookingsClient({
   };
 }) {
   const router = useRouter();
-  const [bookings, setBookings] = useState<Booking[]>(initialBookings);
+  const [bookings, setBookings] = useState<Booking[]>(() => filterConfirmedBookings(initialBookings));
 
   useEffect(() => {
-    setBookings(initialBookings);
+    setBookings(filterConfirmedBookings(initialBookings));
   }, [initialBookings]);
 
   useEffect(() => {
@@ -76,7 +80,9 @@ export function HostBookingsClient({
       if (evt.domain !== 'booking' && evt.domain !== 'cancellation') return;
       if (evt.bookingId && evt.patch) {
         setBookings((prev) =>
-          prev.map((b) => (b.id === evt.bookingId ? ({ ...b, ...evt.patch } as Booking) : b))
+          filterConfirmedBookings(
+            prev.map((b) => (b.id === evt.bookingId ? ({ ...b, ...evt.patch } as Booking) : b))
+          )
         );
       }
       if (evt.bookingId) {
@@ -84,6 +90,10 @@ export function HostBookingsClient({
           .then((r) => (r.ok ? r.json() : null))
           .then((data) => {
             if (data?.success && data.booking) {
+              if (!isBookingPaymentConfirmed(data.booking)) {
+                setBookings((prev) => prev.filter((b) => b.id !== data.booking.id));
+                return;
+              }
               setBookings((prev) => {
                 const exists = prev.some((b) => b.id === data.booking.id);
                 return exists

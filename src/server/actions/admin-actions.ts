@@ -18,6 +18,7 @@ import {
   syncPlatformSettingsToDb,
 } from '@/lib/maintenance/maintenance-service';
 import { realtimeBus } from '@/lib/realtime/event-bus';
+import { filterConfirmedBookings } from '@/lib/booking/payment-visibility';
 
 // -------------------------------------------------------------
 // DEDICATED ADMIN / STAFF AUTHENTICATION ACTION
@@ -1138,7 +1139,7 @@ export async function exportAdminReportAction(reportType: 'customers' | 'hosts' 
       csvContent += `"${h.provider.owner_public_id || h.provider.id}","${h.profile.full_name}","${h.profile.email || ''}","${h.profile.phone || ''}","${h.provider.business_name || 'Individual'}","${((h.provider.commission_rate ?? 0.15) * 100).toFixed(1)}%","${h.provider.verification_status}","${h.spacesCount}","${h.totalEarnings}","${h.unpaidBalance}"\n`;
     }
   } else if (reportType === 'bookings') {
-    const bookings = await repository.getAllBookings();
+    const bookings = filterConfirmedBookings(await repository.getAllBookings());
     csvContent = 'Booking_Ref,Customer_ID,Owner_ID,Status,Hours,Base_INR,Commission_INR,Tax_INR,Total_Amount,Start_Time\n';
     for (const b of bookings) {
       csvContent += `"${b.booking_reference}","${b.customer_public_id || b.customer_id}","${b.owner_public_id || b.provider_id}","${b.status}","${b.total_hours}","${b.base_amount}","${b.platform_fee}","${b.tax_amount}","${b.total_amount}","${b.start_time}"\n`;

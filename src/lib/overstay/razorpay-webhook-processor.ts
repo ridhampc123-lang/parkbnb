@@ -6,6 +6,7 @@ import { getSupabaseServiceRoleClient } from '@/lib/supabase/service-role';
 import { cancellationRepo } from '@/lib/cancellation/cancellation-repository';
 import { quickBookService } from '@/lib/quick-book/quick-book-service';
 import { notificationService } from '@/lib/notifications/notification-service';
+import { realtimeBus } from '@/lib/realtime/event-bus';
 
 const processedWebhookIds = new Set<string>();
 
@@ -157,6 +158,14 @@ export async function processRazorpayWebhookEvent(payload: any): Promise<{
               reason: `Slot unavailable at webhook confirmation (${recheck.reasonCode || 'CONFLICT'})`,
             });
             await repository.releaseHold(booking.space_id, booking.customer_id);
+        realtimeBus.emit({
+          domain: 'booking',
+          action: 'booking_hold_released',
+          spaceId: booking.space_id,
+          bookingId: booking.id,
+          customerId: booking.customer_id,
+          isPublic: true,
+        });
             await repository.recordAuditLog({
               operator_email: 'webhook-razorpay',
               action: 'WEBHOOK_PAYMENT_CONFLICT_BLOCKED',
@@ -199,6 +208,14 @@ export async function processRazorpayWebhookEvent(payload: any): Promise<{
                 'Database conflict on webhook confirmation'
               );
               await repository.releaseHold(booking.space_id, booking.customer_id);
+        realtimeBus.emit({
+          domain: 'booking',
+          action: 'booking_hold_released',
+          spaceId: booking.space_id,
+          bookingId: booking.id,
+          customerId: booking.customer_id,
+          isPublic: true,
+        });
               return { status: 'conflict_blocked' };
             }
             throw err;
@@ -241,6 +258,14 @@ export async function processRazorpayWebhookEvent(payload: any): Promise<{
             await quickBookService.markHoldConverted(booking.hold_id, bookingId, payment.id);
           }
           await repository.releaseHold(booking.space_id, booking.customer_id);
+        realtimeBus.emit({
+          domain: 'booking',
+          action: 'booking_hold_released',
+          spaceId: booking.space_id,
+          bookingId: booking.id,
+          customerId: booking.customer_id,
+          isPublic: true,
+        });
 
           const confirmedBooking = (await repository.getBookingById(bookingId)) || {
             ...booking,
@@ -283,6 +308,16 @@ export async function processRazorpayWebhookEvent(payload: any): Promise<{
             target_name: booking.booking_reference,
             details: `Webhook payment ${payment.id} processed. Booking confirmed.`,
           });
+
+          realtimeBus.emit({
+            domain: 'booking',
+            action: 'booking_confirmed',
+            bookingId: confirmedBooking.id,
+            spaceId: confirmedBooking.space_id,
+            customerId: confirmedBooking.customer_id,
+            providerId: confirmedBooking.provider_id,
+            isPublic: true,
+          });
         }
       }
     }
@@ -308,6 +343,14 @@ export async function processRazorpayWebhookEvent(payload: any): Promise<{
           'Payment failed on gateway'
         );
         await repository.releaseHold(booking.space_id, booking.customer_id);
+        realtimeBus.emit({
+          domain: 'booking',
+          action: 'booking_hold_released',
+          spaceId: booking.space_id,
+          bookingId: booking.id,
+          customerId: booking.customer_id,
+          isPublic: true,
+        });
         await repository.recordAuditLog({
           operator_email: 'webhook-razorpay',
           action: 'WEBHOOK_PAYMENT_FAILED_HOLD_RELEASED',

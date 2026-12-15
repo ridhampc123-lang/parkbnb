@@ -2,6 +2,7 @@ import { getServerSession } from '@/lib/auth/session';
 import { repository } from '@/lib/db/supabase-repository';
 import { redirect } from 'next/navigation';
 import { BookingsClient } from './bookings-client';
+import { filterConfirmedBookings } from '@/lib/booking/payment-visibility';
 import {
   ensureBookingLifecycleScheduler,
   reconcileBookingsLifecycle,
@@ -16,7 +17,9 @@ export default async function CustomerBookingsPage() {
   }
 
   ensureBookingLifecycleScheduler();
-  const rawBookings = await repository.getBookingsByCustomer(session.user.id);
+  const rawBookings = filterConfirmedBookings(
+    await repository.getBookingsByCustomer(session.user.id)
+  );
   const { bookings } = await reconcileBookingsLifecycle(rawBookings);
 
   return <BookingsClient initialBookings={bookings} />;

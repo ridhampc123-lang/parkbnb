@@ -38,6 +38,7 @@ import {
   formatCheckInTimeLabel,
   isUncheckedInExpiredBooking,
 } from '@/lib/booking/check-in-window';
+import { isBookingPassVisible } from '@/lib/booking/payment-visibility';
 import { loadRazorpayCheckoutScript } from '@/lib/ui/razorpay-checkout';
 import {
   customerCheckInAction,
@@ -621,6 +622,61 @@ export function BookingDetailClient({
       currentBooking.checkout_status === 'OVERSTAY_CONFIRMED' ||
       currentBooking.occupancy_status === 'overstay_confirmed');
   const overstayMinutes = isPastScheduledEnd ? Math.max(1, Math.floor((now - endMs) / (1000 * 60))) : 0;
+  const isPaymentConfirmed = isBookingPassVisible(currentBooking);
+
+  if (!isPaymentConfirmed) {
+    const isActiveHold = currentBooking.status === 'hold_pending';
+    return (
+      <div className="max-w-2xl mx-auto space-y-6 pb-24 md:pb-6">
+        <Link
+          href="/account/bookings"
+          className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary hover:underline"
+        >
+          <ArrowLeft className="w-4 h-4" /> Back to My Bookings
+        </Link>
+
+        <div className="bg-surface rounded-card border-2 border-amber-300 p-6 sm:p-8 shadow-sm space-y-4">
+          <div className="flex items-start gap-3">
+            <div className="p-2.5 rounded-xl bg-amber-50 text-amber-700 border border-amber-200 shrink-0">
+              <Lock className="w-6 h-6" />
+            </div>
+            <div className="space-y-1.5">
+              <span className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 inline-block">
+                {isActiveHold ? 'Payment Pending • Temporary Hold' : 'Payment Not Confirmed'}
+              </span>
+              <h1 className="text-lg sm:text-xl font-black text-foreground">
+                {isActiveHold
+                  ? 'Complete Payment to Unlock Your Gate Pass & Details'
+                  : 'Reservation Not Confirmed — No Gate Pass Issued'}
+              </h1>
+              <p className="text-xs text-muted-foreground leading-relaxed">
+                {isActiveHold
+                  ? 'Your 10-minute checkout hold is protecting this time slot while payment is pending. Gate access instructions, QR pass, slot details, and tax receipts unlock only after payment confirmation.'
+                  : 'Payment for this reservation attempt was not completed or confirmed. No space booking was finalized and no gate pass or QR code was generated.'}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-border">
+            {isActiveHold && currentBooking.space_id && (
+              <Link
+                href={`/parking/${currentBooking.space_id}`}
+                className="px-4 py-2 bg-primary hover:bg-primary-hover text-white text-xs font-bold rounded-control shadow-xs"
+              >
+                Return to Parking Space Checkout
+              </Link>
+            )}
+            <Link
+              href="/search"
+              className="px-4 py-2 bg-surface-muted hover:bg-surface border border-border text-foreground text-xs font-semibold rounded-control"
+            >
+              Find Parking Spaces
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="max-w-4xl mx-auto space-y-6 pb-24 md:pb-6">

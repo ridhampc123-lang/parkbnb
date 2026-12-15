@@ -717,6 +717,25 @@ export function QuickBookClient({
     };
 
     const rzp = new (window as any).Razorpay(options);
+    rzp.on('payment.failed', async (failureResp: { error?: { description?: string; reason?: string } }) => {
+      const reason =
+        failureResp?.error?.description ||
+        failureResp?.error?.reason ||
+        'Payment declined on Razorpay gateway';
+      if (activeHold?.id) {
+        try {
+          await fetch(`/api/quick-book/holds/${activeHold.id}`, { method: 'DELETE' });
+        } catch {
+          // Non-blocking cleanup
+        }
+      }
+      setDrawerLoading(false);
+      setActiveHold(null);
+      setHoldBookingId(null);
+      setHoldBookingRef(null);
+      setDrawerError(`Payment failed: ${reason}. No booking was confirmed and the hold has been released.`);
+      void fetchDiscovery({ silent: true });
+    });
     rzp.open();
   }
 

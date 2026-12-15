@@ -320,7 +320,8 @@ export class AvailabilityRepository {
             .from('booking_holds')
             .select('*')
             .eq('space_id', validSpaceId)
-            .eq('is_active', true),
+            .order('created_at', { ascending: false })
+            .limit(100),
           supabase
             .from('provider_profiles')
             .select('*')
@@ -424,6 +425,47 @@ export class AvailabilityRepository {
         }
         if (!holdsRes.error && holdsRes.data) {
           holds = holdsRes.data as BookingHold[];
+        }
+
+        // Auto-heal expired/released hold_pending bookings in DB so stale unconfirmed holds never linger
+        if (bookings.length > 0 && supabase) {
+          const nowMsForHold = Date.now();
+          const nowIsoForHold = new Date(nowMsForHold).toISOString();
+          const holdMap = new Map<string, BookingHold>(holds.map((h) => [h.id, h]));
+          const staleHoldPendingIds = bookings
+            .filter((b) => {
+              if (b.status !== 'hold_pending') return false;
+              const linked = b.hold_id ? holdMap.get(b.hold_id) : undefined;
+              if (linked) {
+                return (
+                  !linked.is_active ||
+                  (linked.status && linked.status !== 'active') ||
+                  new Date(linked.expires_at).getTime() <= nowMsForHold
+                );
+              }
+              if (b.hold_id && holds.length > 0) {
+                return true;
+              }
+              const timeoutMs =
+                (b.source === 'quick_book' || b.booking_type === 'instant' ? 5 : 10) * 60_000;
+              return new Date(b.created_at).getTime() + timeoutMs <= nowMsForHold;
+            })
+            .map((b) => b.id);
+
+          if (staleHoldPendingIds.length > 0) {
+            bookings = bookings.filter((b) => !staleHoldPendingIds.includes(b.id));
+            void supabase
+              .from('bookings')
+              .update({
+                status: 'expired',
+                booking_state: 'cancelled',
+                checkout_status: 'CANCELLED',
+                occupancy_status: 'vacant_confirmed',
+                updated_at: nowIsoForHold,
+              })
+              .in('id', staleHoldPendingIds)
+              .eq('status', 'hold_pending');
+          }
         }
         if (!provRes.error && provRes.data) {
           ownerVerified =
@@ -1009,18 +1051,36 @@ export class AvailabilityRepository {
 
     if (supabase && this.isLivePostgres()) {
       try {
-        const { data: liveBookings } = await supabase
-          .from('bookings')
-          .select('start_time, end_time, status, created_at, checkout_status, occupancy_status')
-          .eq('space_id', validSpaceId)
-          .in('status', ['confirmed', 'active', 'hold_pending']);
+        const [{ data: liveBookings }, { data: liveHolds }] = await Promise.all([
+          supabase
+            .from('bookings')
+            .select('start_time, end_time, status, created_at, checkout_status, occupancy_status, hold_id, source, booking_type')
+            .eq('space_id', validSpaceId)
+            .in('status', ['confirmed', 'active', 'hold_pending']),
+          supabase
+            .from('booking_holds')
+            .select('id, is_active, status, expires_at')
+            .eq('space_id', validSpaceId)
+            .eq('is_active', true),
+        ]);
+
+        const activeHoldMap = new Map<string, any>((liveHolds || []).map((h: any) => [h.id, h]));
 
         for (const b of (liveBookings || []) as any[]) {
           const bEndMs = new Date(b.end_time).getTime();
           const isOverstay =
             b.occupancy_status === 'overstay_confirmed' || b.checkout_status === 'OVERSTAY_CONFIRMED';
           if (b.status === 'hold_pending') {
-            if (new Date(b.created_at).getTime() + 10 * 60_000 <= nowMs) continue;
+            if (b.hold_id) {
+              const linked = activeHoldMap.get(b.hold_id);
+              if (!linked || !linked.is_active || (linked.status && linked.status !== 'active') || new Date(linked.expires_at).getTime() <= nowMs) {
+                continue;
+              }
+            } else {
+              const holdTimeoutMs =
+                (b.source === 'quick_book' || b.booking_type === 'instant' ? 5 : 10) * 60_000;
+              if (new Date(b.created_at).getTime() + holdTimeoutMs <= nowMs) continue;
+            }
           } else if (!isOverstay && !isNaN(bEndMs) && bEndMs <= nowMs) {
             continue;
           }
