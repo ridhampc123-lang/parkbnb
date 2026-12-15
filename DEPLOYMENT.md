@@ -49,3 +49,17 @@ supabase db push
 Or execute the SQL files in order:
 1. `supabase/migrations/20261121000001_initial_schema.sql`
 2. `supabase/migrations/20261121000002_ahmedabad_seed.sql`
+
+## 5. Vercel Hobby Cron and Booking Automation
+
+`vercel.json` contains only the daily cleanup schedule, which is supported on Vercel Hobby. The five-minute `/api/cron/checkout-monitor` API route remains available but is invoked by Supabase Cron (`pg_cron` + `pg_net`) so booking automation is not reduced to daily processing.
+
+Before applying `20261215000001_schedule_booking_lifecycle_via_pg_cron.sql`:
+
+1. Set a random, server-only `CRON_SECRET` in Vercel Project Settings → Environment Variables for Production and redeploy.
+2. Enable `pg_cron`, `pg_net`, and Vault for the Supabase project.
+3. Add Vault secrets named `parkbnb_app_url` (production base URL, no trailing slash) and `parkbnb_cron_secret` (the same value as Vercel's `CRON_SECRET`).
+4. Run `supabase db push`. The migration configures `parkbnb-booking-lifecycle-every-five-minutes` to POST to `/api/cron/checkout-monitor` every five minutes with a Bearer authorization header.
+5. Verify the schedule and execution history in Supabase Dashboard → Integrations → Cron. The route returns HTTP 401 for a wrong/missing bearer token, 503 if `CRON_SECRET` is not configured, and 500 for failed reconciliation.
+
+The existing daily Vercel cleanup remains a backup and the existing Supabase notification-queue schedule remains independent. No booking business rules or database tables are changed by the scheduler migration.

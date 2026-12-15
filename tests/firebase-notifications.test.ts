@@ -346,6 +346,12 @@ describe('Firebase Cloud Messaging (FCM HTTP v1) + Supabase Realtime Notificatio
     const now = Date.now();
     const endMs = now - 5 * 60_000;
     const bk = f.createConfirmedBooking(endMs - 120 * 60_000, endMs);
+    // Simulate checked-in active session completing checkout cleanly at end_time
+    bk.status = 'active';
+    bk.checkout_status = 'CHECKED_IN';
+    bk.occupancy_status = 'occupied';
+    bk.check_in_at = new Date(endMs - 120 * 60_000).toISOString();
+    f.store.createBooking(bk);
 
     await notificationService.registerDeviceToken({
       userId: f.ownerId,

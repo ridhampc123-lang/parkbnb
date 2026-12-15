@@ -1,24 +1,39 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { repository } from '@/lib/db/supabase-repository';
 import { runFullBookingLifecycleSweep } from '@/lib/booking/pre-arrival-reminder';
+import { authorizeCronRequest } from '@/lib/cron/auth';
 
 export const dynamic = 'force-dynamic';
+
+function cronAuthResponse(req: NextRequest): NextResponse | null {
+  const result = authorizeCronRequest(req.headers.get('authorization'));
+  if (result.authorized) return null;
+
+  if (result.status === 503) {
+    console.error('[Cron Cleanup] CRON_SECRET is not configured.');
+  }
+
+  return NextResponse.json(
+    { error: result.error },
+    { status: result.status, headers: { 'Cache-Control': 'no-store' } }
+  );
+}
 
 /**
  * Scheduled Cron Worker Endpoint
  * Cleans up expired temporary 10-minute holds, stale OTPs, AND reconciles checkout/overstay lifecycles.
  */
 export async function GET(req: NextRequest) {
+  const authResponse = cronAuthResponse(req);
+  if (authResponse) return authResponse;
+
   try {
-    const cronSecret = process.env.CRON_SECRET;
-    const authHeader = req.headers.get('authorization');
-
-    if (cronSecret && authHeader !== `Bearer ${cronSecret}`) {
-      return NextResponse.json({ error: 'Unauthorized cron trigger' }, { status: 401 });
-    }
-
     const result = await repository.cleanupExpiredHoldsAndOtps();
     const { monitor, preArrivalEmailsDispatched } = await runFullBookingLifecycleSweep(Date.now());
+
+    if (monitor.errors.length > 0) {
+      console.error('[Cron Cleanup] Lifecycle reconciliation errors:', monitor.errors);
+    }
 
     await repository.recordAuditLog({
       operator_email: 'cron-worker',
@@ -27,15 +42,24 @@ export async function GET(req: NextRequest) {
       details: `Released ${result.expiredHolds} holds, ${result.expiredBookings} bookings expired, purged ${result.expiredOtps} OTPs. OverstayMonitor: preArrivalEmails=${preArrivalEmailsDispatched}, expiredNoShows=${monitor.expiredNoShows}, reminders=${monitor.reminders10mSent}, overdue=${monitor.markedOverdue}`,
     });
 
-    return NextResponse.json({
-      status: 'ok',
-      cleaned: result,
-      checkoutMonitor: monitor,
-      timestamp: new Date().toISOString(),
-    });
+    return NextResponse.json(
+      {
+        status: monitor.errors.length === 0 ? 'ok' : 'error',
+        cleaned: result,
+        checkoutMonitor: monitor,
+        timestamp: new Date().toISOString(),
+      },
+      {
+        status: monitor.errors.length === 0 ? 200 : 500,
+        headers: { 'Cache-Control': 'no-store' },
+      }
+    );
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : 'Unknown error';
-    return NextResponse.json({ error: message }, { status: 500 });
+    console.error('[Cron Cleanup] Failed to run cleanup and lifecycle sweep:', error);
+    return NextResponse.json(
+      { error: 'Cron cleanup and lifecycle reconciliation failed' },
+      { status: 500, headers: { 'Cache-Control': 'no-store' } }
+    );
   }
 }
 

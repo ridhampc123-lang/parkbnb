@@ -2907,18 +2907,6 @@ class MarketplaceStore {
           });
           expiredBookings++;
         }
-      } else if (isUncheckedInExpiredBooking(b, nowMs)) {
-        this.bookings.set(id, {
-          ...b,
-          status: 'expired',
-          booking_state: 'cancelled',
-          checkout_status: 'CANCELLED',
-          occupancy_status: 'vacant_confirmed',
-          gate_status: 'checked_out',
-          departure_confirmed_at: b.departure_confirmed_at || now,
-          updated_at: now,
-        });
-        expiredBookings++;
       }
     }
 

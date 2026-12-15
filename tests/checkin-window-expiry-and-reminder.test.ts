@@ -28,30 +28,32 @@ function createCheckInLifecycleFixture() {
     full_name: 'Aarav Patel',
     email: `aarav.${suffix}@parkbnb.in`,
     phone: '+919876543210',
+    phone_verified: true,
     role: 'customer',
-    is_phone_verified: true,
-    is_email_verified: true,
+    status: 'active',
     created_at: new Date().toISOString(),
+    updated_at: new Date().toISOString(),
   };
-  store.saveProfile(customerProfile);
+  store.createProfile(customerProfile);
 
   const ownerProfile: Profile = {
     id: ownerId,
     full_name: 'Host Mehta',
     email: `host.${suffix}@parkbnb.in`,
+    phone_verified: true,
     role: 'provider',
-    is_phone_verified: true,
-    is_email_verified: true,
+    status: 'active',
     created_at: new Date().toISOString(),
+    updated_at: new Date().toISOString(),
   };
-  store.saveProfile(ownerProfile);
+  store.createProfile(ownerProfile);
 
   const providerProfile: ProviderProfile = {
-    user_id: ownerId,
+    id: ownerId,
     owner_public_id: `PBN-O-${suffix.toUpperCase()}`,
     provider_type: 'individual_residential',
     verification_status: 'approved',
-    submitted_at: new Date().toISOString(),
+    created_at: new Date().toISOString(),
     updated_at: new Date().toISOString(),
   };
   store.saveProviderProfile(providerProfile);

@@ -31,8 +31,9 @@ Implemented the complete, production-ready **Late Checkout, Overstay Management 
 ### Server Actions, Cron Jobs & Webhooks
 - [overstay-actions.ts](file:///d:/parkbnb/src/server/actions/overstay-actions.ts), [booking-actions.ts](file:///d:/parkbnb/src/server/actions/booking-actions.ts), and [host-actions.ts](file:///d:/parkbnb/src/server/actions/host-actions.ts): Exposed authenticated Customer, Owner, and Admin actions with ownership/RBAC enforcement.
 - [checkout-monitor/route.ts](file:///d:/parkbnb/src/app/api/cron/checkout-monitor/route.ts), [cleanup/route.ts](file:///d:/parkbnb/src/app/api/cron/cleanup/route.ts), and [vercel.json](file:///d:/parkbnb/vercel.json):
-  - `/api/cron/checkout-monitor` runs every 5 minutes (`*/5 * * * *`) with optional `CRON_SECRET` Bearer auth, triggering `overstayRepo.runCheckoutAndOverstayReconciliation` and recording system audit logs.
-  - `/api/cron/cleanup` continues running daily (`0 0 * * *`).
+  - `/api/cron/checkout-monitor` is called every five minutes by Supabase `pg_cron` + `pg_net`, protected by required server-only `CRON_SECRET` Bearer auth, and records system audit logs.
+  - `/api/cron/cleanup` continues running daily on Vercel (`0 0 * * *`), compatible with the Hobby plan.
+  - Checkout and reminder lifecycle events remain idempotent through unique database event keys.
 - [razorpay-webhook-processor.ts](file:///d:/parkbnb/src/lib/overstay/razorpay-webhook-processor.ts) & [webhooks/razorpay/route.ts](file:///d:/parkbnb/src/app/api/webhooks/razorpay/route.ts): Idempotent Razorpay webhook processing for both initial bookings and parking extensions (`notes.payment_purpose === 'booking_extension'`).
 
 ### Customer, Owner & Admin Dashboards

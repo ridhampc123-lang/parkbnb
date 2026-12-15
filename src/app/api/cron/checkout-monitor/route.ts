@@ -1,8 +1,23 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { repository } from '@/lib/db/supabase-repository';
 import { runFullBookingLifecycleSweep } from '@/lib/booking/pre-arrival-reminder';
+import { authorizeCronRequest } from '@/lib/cron/auth';
 
 export const dynamic = 'force-dynamic';
+
+function cronAuthResponse(req: NextRequest): NextResponse | null {
+  const result = authorizeCronRequest(req.headers.get('authorization'));
+  if (result.authorized) return null;
+
+  if (result.status === 503) {
+    console.error('[Checkout Monitor] CRON_SECRET is not configured.');
+  }
+
+  return NextResponse.json(
+    { error: result.error },
+    { status: result.status, headers: { 'Cache-Control': 'no-store' } }
+  );
+}
 
 /**
  * Scheduled Checkout & Overstay Monitor Cron Endpoint.
@@ -10,16 +25,16 @@ export const dynamic = 'force-dynamic';
  * flag OVERDUE_UNCONFIRMED bookings, retry failed notifications, and clean expired holds.
  */
 export async function GET(req: NextRequest) {
+  const authResponse = cronAuthResponse(req);
+  if (authResponse) return authResponse;
+
   try {
-    const cronSecret = process.env.CRON_SECRET;
-    const authHeader = req.headers.get('authorization');
-
-    if (cronSecret && authHeader !== `Bearer ${cronSecret}`) {
-      return NextResponse.json({ error: 'Unauthorized cron trigger' }, { status: 401 });
-    }
-
     const { monitor, preArrivalEmailsDispatched } = await runFullBookingLifecycleSweep(Date.now());
     const stats = { ...monitor, preArrivalEmailsDispatched };
+
+    if (stats.errors.length > 0) {
+      console.error('[Checkout Monitor] Lifecycle reconciliation errors:', stats.errors);
+    }
 
     await repository.recordAuditLog({
       operator_email: 'cron-checkout-monitor',
@@ -28,14 +43,23 @@ export async function GET(req: NextRequest) {
       details: `Scanned=${stats.scannedBookings}, PreArrivalEmails=${preArrivalEmailsDispatched}, ExpiredNoShows=${stats.expiredNoShows}, Reminders10m=${stats.reminders10mSent}, DueSent=${stats.checkoutDueSent}, Overdue=${stats.markedOverdue}, ExpiredHolds=${stats.expiredHoldsCleaned}, Retried=${stats.retriedNotifications}, Errors=${stats.errors.length}`,
     });
 
-    return NextResponse.json({
-      status: 'ok',
-      stats,
-      timestamp: new Date().toISOString(),
-    });
+    return NextResponse.json(
+      {
+        status: stats.errors.length === 0 ? 'ok' : 'error',
+        stats,
+        timestamp: new Date().toISOString(),
+      },
+      {
+        status: stats.errors.length === 0 ? 200 : 500,
+        headers: { 'Cache-Control': 'no-store' },
+      }
+    );
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : 'Unknown error';
-    return NextResponse.json({ error: message }, { status: 500 });
+    console.error('[Checkout Monitor] Failed to run lifecycle sweep:', error);
+    return NextResponse.json(
+      { error: 'Checkout and overstay reconciliation failed' },
+      { status: 500, headers: { 'Cache-Control': 'no-store' } }
+    );
   }
 }
 

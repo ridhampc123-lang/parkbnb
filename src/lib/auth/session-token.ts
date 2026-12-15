@@ -15,8 +15,10 @@ export interface SessionPayload {
 const SESSION_SECRET =
   process.env.SESSION_SECRET ||
   process.env.SUPABASE_SECRET_KEY ||
-  process.env.CRON_SECRET ||
   'parkbnb-auth-sec-k9x7v2-salt-2026-production-hmac';
+const LEGACY_SESSION_SECRETS = process.env.CRON_SECRET
+  ? [process.env.CRON_SECRET]
+  : [];
 
 /**
  * Base64URL encode buffer/string
@@ -94,24 +96,26 @@ export function verifySessionToken(token: string): SessionPayload | null {
 
   const [encodedHeader, encodedPayload, signature] = parts;
 
-  // Recompute HMAC signature
-  const expectedSignature = crypto
-    .createHmac('sha256', SESSION_SECRET)
-    .update(`${encodedHeader}.${encodedPayload}`)
-    .digest('base64')
-    .replace(/=/g, '')
-    .replace(/\+/g, '-')
-    .replace(/\//g, '_');
-
   const sigBuffer = Buffer.from(signature);
-  const expectedSigBuffer = Buffer.from(expectedSignature);
+  const signingInput = `${encodedHeader}.${encodedPayload}`;
+  const matchesSecret = (secret: string) => {
+    const expectedSignature = crypto
+      .createHmac('sha256', secret)
+      .update(signingInput)
+      .digest('base64')
+      .replace(/=/g, '')
+      .replace(/\+/g, '-')
+      .replace(/\//g, '_');
+    const expectedSigBuffer = Buffer.from(expectedSignature);
 
-  if (sigBuffer.length !== expectedSigBuffer.length) {
-    return null;
-  }
+    return (
+      sigBuffer.length === expectedSigBuffer.length &&
+      crypto.timingSafeEqual(sigBuffer, expectedSigBuffer)
+    );
+  };
 
-  // Constant-time signature verification to prevent timing attacks
-  if (!crypto.timingSafeEqual(sigBuffer, expectedSigBuffer)) {
+  // Keep existing sessions valid when CRON_SECRET is configured independently.
+  if (![SESSION_SECRET, ...LEGACY_SESSION_SECRETS].some(matchesSecret)) {
     return null;
   }
 

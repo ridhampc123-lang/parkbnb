@@ -16,7 +16,25 @@ This document lists all environment variables, their purpose, scope, and instruc
 | `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY`| Public / Browser | Optional | Google Maps JavaScript API key restricted by HTTP referrers (Leaflet used if absent) |
 | `EMAIL_PROVIDER_API_KEY` | Server-Only | Optional | Resend or Postmark API key for transactional emails |
 | `EMAIL_FROM` | Server-Only | Optional | Verified sender address (e.g. `notifications@parkbnb.in`) |
-| `CRON_SECRET` | Server-Only | Optional | Bearer secret protecting automated hold expiry and reconciliation endpoints |
+| `CRON_SECRET` | Server-Only | Required in production | Random bearer secret required by both scheduled API endpoints; store it in Vercel and Supabase Vault, never in a `NEXT_PUBLIC_` variable |
+
+### Scheduled booking lifecycle
+
+Vercel Hobby only accepts daily cron schedules. The daily cleanup remains on Vercel; the five-minute booking lifecycle monitor is scheduled through Supabase `pg_cron` + `pg_net` and calls the existing `/api/cron/checkout-monitor` endpoint. The repository migration requires the Supabase `pg_cron`, `pg_net`, and Vault extensions, plus the two Vault secrets below, before it is applied.
+
+1. Generate a random secret locally, for example with `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"`.
+2. Add it as `CRON_SECRET` in Vercel Project Settings → Environment Variables for Production, then redeploy. Keep it server-only.
+3. In Supabase, enable the `pg_cron`, `pg_net`, and Vault extensions. In the SQL Editor, store the production app URL and the same secret in Vault (use your actual production URL and generated secret; do not commit them):
+
+   ```sql
+   select vault.create_secret('https://your-production-domain', 'parkbnb_app_url');
+   select vault.create_secret('YOUR_GENERATED_CRON_SECRET', 'parkbnb_cron_secret');
+   ```
+
+4. Apply migrations with `supabase db push`. This creates or replaces the five-minute Supabase Cron job. Verify it in Supabase Dashboard → Integrations → Cron; its name is `parkbnb-booking-lifecycle-every-five-minutes`.
+5. To rotate the secret, update `CRON_SECRET` in Vercel and `parkbnb_cron_secret` in Vault to the same new value, then redeploy. Existing session cookies remain verifiable during this change.
+
+The existing Supabase `process-notifications` minute job is separate and remains unchanged. The lifecycle monitor performs booking expiry, pre-arrival and checkout reminders, automatic checkout/overstay reconciliation, expired-hold cleanup, and failed-notification retries. Checkout events and scheduled notification jobs use unique idempotency keys to prevent duplicate processing.
 
 ---
 
