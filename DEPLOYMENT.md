@@ -62,4 +62,4 @@ Before applying `20261215000001_schedule_booking_lifecycle_via_pg_cron.sql`:
 4. Run `supabase db push`. The migration configures `parkbnb-booking-lifecycle-every-five-minutes` to POST to `/api/cron/checkout-monitor` every five minutes with a Bearer authorization header.
 5. Verify the schedule and execution history in Supabase Dashboard → Integrations → Cron. The route returns HTTP 401 for a wrong/missing bearer token, 503 if `CRON_SECRET` is not configured, and 500 for failed reconciliation.
 
-The existing daily Vercel cleanup remains a backup and the existing Supabase notification-queue schedule remains independent. No booking business rules or database tables are changed by the scheduler migration.
+The existing daily Vercel cleanup remains a backup and the existing Supabase notification-queue schedule remains independent. The scheduled job uses the existing unique checkout-event and notification-job keys for duplicate prevention; the migration adds a cron schedule only, not booking tables or business rules. The in-process timer remains useful locally but is not relied on as a persistent Vercel background worker.

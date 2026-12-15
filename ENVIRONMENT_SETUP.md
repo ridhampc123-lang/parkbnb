@@ -10,6 +10,7 @@ This document lists all environment variables, their purpose, scope, and instruc
 | `NEXT_PUBLIC_SUPABASE_URL` | Public / Browser | Yes | Supabase project API URL (e.g. `https://xyzproject.supabase.co`) |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Public / Browser | Yes | Supabase public anonymous API key for client queries governed by RLS |
 | `SUPABASE_SERVICE_ROLE_KEY` | Server-Only | Yes | Supabase private administrative key for webhook processing & system RPCs |
+| `SESSION_SECRET` | Server-Only | Optional | Stable secret used to sign local authentication sessions; keep unchanged to preserve existing sessions |
 | `NEXT_PUBLIC_RAZORPAY_KEY_ID` | Public / Browser | Yes | Razorpay publishable Key ID for client checkout modal (`rzp_test_...` or `rzp_live_...`) |
 | `RAZORPAY_KEY_SECRET` | Server-Only | Yes | Razorpay private secret key for order generation |
 | `RAZORPAY_WEBHOOK_SECRET` | Server-Only | Yes | Secret string configured in Razorpay dashboard for HMAC-SHA256 signature verification |
@@ -32,9 +33,9 @@ Vercel Hobby only accepts daily cron schedules. The daily cleanup remains on Ver
    ```
 
 4. Apply migrations with `supabase db push`. This creates or replaces the five-minute Supabase Cron job. Verify it in Supabase Dashboard → Integrations → Cron; its name is `parkbnb-booking-lifecycle-every-five-minutes`.
-5. To rotate the secret, update `CRON_SECRET` in Vercel and `parkbnb_cron_secret` in Vault to the same new value, then redeploy. Existing session cookies remain verifiable during this change.
+5. To rotate the cron secret, update `CRON_SECRET` in Vercel and `parkbnb_cron_secret` in Vault to the same new value, then redeploy. Adding `CRON_SECRET` no longer changes session signing. If the old `CRON_SECRET` was previously being used to sign sessions, set its old value as `SESSION_SECRET` before rotating it.
 
-The existing Supabase `process-notifications` minute job is separate and remains unchanged. The lifecycle monitor performs booking expiry, pre-arrival and checkout reminders, automatic checkout/overstay reconciliation, expired-hold cleanup, and failed-notification retries. Checkout events and scheduled notification jobs use unique idempotency keys to prevent duplicate processing.
+The existing Supabase `process-notifications` minute job is separate and remains unchanged. The lifecycle monitor performs booking expiry, pre-arrival and checkout reminders, automatic checkout/overstay reconciliation, expired-hold cleanup, and failed-notification retries. Checkout events and scheduled notification jobs use unique database idempotency keys to prevent duplicate processing. The in-process timer remains useful locally but is not relied on as a persistent Vercel background worker.
 
 ---
 

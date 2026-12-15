@@ -210,7 +210,6 @@ class OverstayRepository {
     actorRole: string;
     payload?: Record<string, unknown>;
   }): Promise<boolean> {
-    const store = getLocalStore();
     const evt: BookingCheckoutEvent = {
       id: crypto.randomUUID(),
       booking_id: params.bookingId,
@@ -221,11 +220,6 @@ class OverstayRepository {
       payload: params.payload || null,
       created_at: new Date().toISOString(),
     };
-
-    const recordedInStore = store.recordCheckoutEvent(evt);
-    if (!recordedInStore) {
-      return false;
-    }
 
     const supabase = await this.getAdminClient();
     if (supabase) {
@@ -240,13 +234,21 @@ class OverstayRepository {
           payload: evt.payload,
         });
         if (error && error.code === '23505') {
+          getLocalStore().recordCheckoutEvent(evt);
           return false; // Duplicate event_key already recorded
         }
+        if (error) {
+          throw new Error(error.message);
+        }
       } catch (e) {
-        console.warn('[OverstayRepo] recordCheckoutEvent notice:', e);
+        console.error('[OverstayRepo] Failed to persist checkout event:', e);
+        throw new Error('Failed to persist checkout event');
       }
+      getLocalStore().recordCheckoutEvent(evt);
+      return true;
     }
-    return true;
+
+    return getLocalStore().recordCheckoutEvent(evt);
   }
 
   async recordStatusHistory(entry: Omit<BookingStatusHistoryEntry, 'id' | 'created_at'>): Promise<void> {
