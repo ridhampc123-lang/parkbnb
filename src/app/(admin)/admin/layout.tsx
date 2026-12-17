@@ -29,7 +29,7 @@ export default async function AdminLayout({
 
   const [metrics, maintenanceState] = await Promise.all([
     repository.getAdminMetrics(),
-    getMaintenanceState(),
+    getMaintenanceState(true),
   ]);
   const store = getLocalStore();
   const dbStatus = getSupabaseConfigStatus();

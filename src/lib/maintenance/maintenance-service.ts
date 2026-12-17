@@ -25,14 +25,19 @@ function ensureValidUuid(id?: string | null): string | null {
   return null;
 }
 
+const MAINTENANCE_ROW_ID = 'system_maintenance';
+const MAINTENANCE_ON_MARKER = 'MAINTENANCE_ON';
+const MAINTENANCE_OFF_MARKER = 'MAINTENANCE_OFF';
+
 let maintenanceStateCache: { state: MaintenanceState; expiresAt: number } | null = null;
 
 /**
- * Reads authoritative maintenance state from Supabase `platform_settings` when configured,
- * keeping the local store synchronized so both cloud and local/test modes share one source of truth.
+ * Reads authoritative maintenance state from Supabase (`platform_settings`, or `legal_business_settings`
+ * marker row when `platform_settings` is not yet migrated), keeping local store synchronized.
  */
-export async function getMaintenanceState(): Promise<MaintenanceState> {
+export async function getMaintenanceState(forceFresh = false): Promise<MaintenanceState> {
   if (
+    !forceFresh &&
     process.env.NODE_ENV !== 'test' &&
     maintenanceStateCache &&
     Date.now() < maintenanceStateCache.expiresAt
@@ -43,7 +48,7 @@ export async function getMaintenanceState(): Promise<MaintenanceState> {
   const store = getLocalStore();
   const local = store.getPlatformSettings();
 
-  if (getSupabaseConfigStatus().isConfigured) {
+  if (getSupabaseConfigStatus().isConfigured && process.env.NODE_ENV !== 'test') {
     try {
       const client = getSupabaseServiceRoleClient() || (await getSupabaseServerClient());
       if (client) {
@@ -72,9 +77,38 @@ export async function getMaintenanceState(): Promise<MaintenanceState> {
             supportEmail,
             updatedAt: data.updated_at || undefined,
           };
-          if (process.env.NODE_ENV !== 'test') {
-            maintenanceStateCache = { state, expiresAt: Date.now() + 5000 };
+          maintenanceStateCache = { state, expiresAt: Date.now() + 1000 };
+          return state;
+        }
+
+        // Fallback when `platform_settings` is not yet migrated in Supabase:
+        // read authoritative live row `legal_business_settings(id = 'system_maintenance')`.
+        const { data: markerRow, error: markerErr } = await client
+          .from('legal_business_settings')
+          .select('brand_name, support_phone, support_email, updated_at')
+          .eq('id', MAINTENANCE_ROW_ID)
+          .maybeSingle();
+
+        if (!markerErr && markerRow) {
+          const enabled = markerRow.brand_name === MAINTENANCE_ON_MARKER;
+          const supportHotline = String(markerRow.support_phone || local.supportHotline || '+91 79 4900 1234');
+          const supportEmail = String(markerRow.support_email || local.supportEmail || 'ops@parkbnb.in');
+
+          if (local.emergencyMaintenanceMode !== enabled) {
+            store.updatePlatformSettings({
+              emergencyMaintenanceMode: enabled,
+              supportHotline,
+              supportEmail,
+            });
           }
+
+          const state: MaintenanceState = {
+            enabled,
+            supportHotline,
+            supportEmail,
+            updatedAt: markerRow.updated_at || undefined,
+          };
+          maintenanceStateCache = { state, expiresAt: Date.now() + 1000 };
           return state;
         }
       }
@@ -89,14 +123,14 @@ export async function getMaintenanceState(): Promise<MaintenanceState> {
     supportEmail: local.supportEmail || 'ops@parkbnb.in',
   };
   if (process.env.NODE_ENV !== 'test') {
-    maintenanceStateCache = { state: fallbackState, expiresAt: Date.now() + 5000 };
+    maintenanceStateCache = { state: fallbackState, expiresAt: Date.now() + 1000 };
   }
   return fallbackState;
 }
 
 /**
- * Persists emergency maintenance mode across both Supabase `platform_settings` and local store,
- * records an audit event, and immediately broadcasts a realtime `system` event to all open tabs.
+ * Persists emergency maintenance mode across Supabase (`platform_settings` + `legal_business_settings` marker)
+ * and local store, records an audit event, and broadcasts a realtime `system` event to all open tabs.
  */
 export async function setMaintenanceMode(params: {
   enabled: boolean;
@@ -114,20 +148,37 @@ export async function setMaintenanceMode(params: {
   store.saveToDisk(true);
   maintenanceStateCache = null;
 
-  if (getSupabaseConfigStatus().isConfigured) {
+  const nowIso = new Date().toISOString();
+  const hotline = updated.supportHotline || current.supportHotline || '+91 79 4900 1234';
+  const email = updated.supportEmail || current.supportEmail || 'ops@parkbnb.in';
+
+  if (getSupabaseConfigStatus().isConfigured && process.env.NODE_ENV !== 'test') {
     try {
       const client = getSupabaseServiceRoleClient() || (await getSupabaseServerClient());
       if (client) {
-        const { error: dbErr } = await client.from('platform_settings').upsert({
-          id: 'default',
-          emergency_maintenance_mode: params.enabled,
-          support_hotline: updated.supportHotline || current.supportHotline,
-          support_email: updated.supportEmail || current.supportEmail,
-          updated_by: ensureValidUuid(params.adminId),
-          updated_at: new Date().toISOString(),
-        });
-        if (dbErr) {
-          console.warn('[MaintenanceService] platform_settings upsert notice:', dbErr.message);
+        const [psRes, lbsRes] = await Promise.allSettled([
+          client.from('platform_settings').upsert({
+            id: 'default',
+            emergency_maintenance_mode: params.enabled,
+            support_hotline: hotline,
+            support_email: email,
+            updated_by: ensureValidUuid(params.adminId),
+            updated_at: nowIso,
+          }),
+          client.from('legal_business_settings').upsert({
+            id: MAINTENANCE_ROW_ID,
+            brand_name: params.enabled ? MAINTENANCE_ON_MARKER : MAINTENANCE_OFF_MARKER,
+            support_phone: hotline,
+            support_email: email,
+            updated_by: ensureValidUuid(params.adminId),
+            updated_at: nowIso,
+          }),
+        ]);
+        if (psRes.status === 'fulfilled' && psRes.value.error && psRes.value.error.code !== 'PGRST205') {
+          console.warn('[MaintenanceService] platform_settings upsert notice:', psRes.value.error.message);
+        }
+        if (lbsRes.status === 'fulfilled' && lbsRes.value.error) {
+          console.warn('[MaintenanceService] marker row upsert notice:', lbsRes.value.error.message);
         }
       }
     } catch (err) {
@@ -178,23 +229,36 @@ export async function syncPlatformSettingsToDb(params: {
   };
   adminId?: string | null;
 }): Promise<void> {
-  if (!getSupabaseConfigStatus().isConfigured) return;
+  if (!getSupabaseConfigStatus().isConfigured || process.env.NODE_ENV === 'test') return;
   maintenanceStateCache = null;
+  const nowIso = new Date().toISOString();
   try {
     const client = getSupabaseServiceRoleClient() || (await getSupabaseServerClient());
     if (!client) return;
-    await client.from('platform_settings').upsert({
-      id: 'default',
-      platform_commission_rate: params.settings.platformCommissionRate,
-      gst_rate: params.settings.gstRate,
-      temporary_hold_minutes: params.settings.temporaryHoldMinutes,
-      cancellation_window_hours: params.settings.cancellationWindowHours,
-      emergency_maintenance_mode: params.settings.emergencyMaintenanceMode,
-      support_hotline: params.settings.supportHotline,
-      support_email: params.settings.supportEmail,
-      updated_by: ensureValidUuid(params.adminId),
-      updated_at: new Date().toISOString(),
-    });
+    await Promise.allSettled([
+      client.from('platform_settings').upsert({
+        id: 'default',
+        platform_commission_rate: params.settings.platformCommissionRate,
+        gst_rate: params.settings.gstRate,
+        temporary_hold_minutes: params.settings.temporaryHoldMinutes,
+        cancellation_window_hours: params.settings.cancellationWindowHours,
+        emergency_maintenance_mode: params.settings.emergencyMaintenanceMode,
+        support_hotline: params.settings.supportHotline,
+        support_email: params.settings.supportEmail,
+        updated_by: ensureValidUuid(params.adminId),
+        updated_at: nowIso,
+      }),
+      client.from('legal_business_settings').upsert({
+        id: MAINTENANCE_ROW_ID,
+        brand_name: params.settings.emergencyMaintenanceMode
+          ? MAINTENANCE_ON_MARKER
+          : MAINTENANCE_OFF_MARKER,
+        support_phone: params.settings.supportHotline,
+        support_email: params.settings.supportEmail,
+        updated_by: ensureValidUuid(params.adminId),
+        updated_at: nowIso,
+      }),
+    ]);
   } catch (err) {
     console.warn('[MaintenanceService] syncPlatformSettingsToDb error:', err);
   }

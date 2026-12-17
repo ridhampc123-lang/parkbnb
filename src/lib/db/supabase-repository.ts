@@ -2132,9 +2132,62 @@ export class SupabaseRepository {
   // 6. SUPPORT TICKETS
   // -------------------------------------------------------------
 
+  private async hydrateSupportTicketMessages(rows: any[], supabase: any): Promise<SupportTicket[]> {
+    if (!rows || rows.length === 0) return [];
+    const ticketIds = rows.map((r) => r.id).filter(Boolean);
+    const messagesByTicket = new Map<string, any[]>();
+
+    if (supabase && ticketIds.length > 0) {
+      try {
+        const { data: msgRows, error: msgErr } = await supabase
+          .from('support_messages')
+          .select('id, ticket_id, sender_id, message, attachment_url, created_at')
+          .in('ticket_id', ticketIds)
+          .order('created_at', { ascending: true });
+
+        if (!msgErr && Array.isArray(msgRows)) {
+          for (const msg of msgRows) {
+            const list = messagesByTicket.get(msg.ticket_id) || [];
+            list.push(msg);
+            messagesByTicket.set(msg.ticket_id, list);
+          }
+        }
+      } catch (e) {
+        console.warn('[Repository] hydrateSupportTicketMessages error:', e);
+      }
+    }
+
+    return rows.map((row) => {
+      const dbMsgs = (messagesByTicket.get(row.id) || []).map((m) => ({
+        id: m.id,
+        sender_id: m.sender_id,
+        sender_role: m.sender_id === row.user_id ? 'reporter' : 'support',
+        body: m.message,
+        message: m.message,
+        attachment_url: m.attachment_url ?? null,
+        created_at: m.created_at,
+      }));
+      const inlineMsgs = Array.isArray(row.messages) ? row.messages : [];
+      const seen = new Set(dbMsgs.map((m) => m.id));
+      const merged = [...dbMsgs];
+      for (const m of inlineMsgs) {
+        if (m && (!m.id || !seen.has(m.id))) {
+          merged.push(m);
+        }
+      }
+      return {
+        ...(row as SupportTicket),
+        messages: merged,
+      };
+    });
+  }
+
   async getSupportTicketsByUser(userId: string): Promise<SupportTicket[]> {
     const validUserId = ensureValidUuid(userId);
     const supabase = await this.getClient();
+    const isLive = Boolean(
+      supabase && getSupabaseConfigStatus().isConfigured && process.env.NODE_ENV !== 'test'
+    );
     if (supabase) {
       try {
         const { data, error } = await supabase
@@ -2143,8 +2196,11 @@ export class SupabaseRepository {
           .eq('user_id', validUserId)
           .order('created_at', { ascending: false });
 
-        if (!error && data && data.length > 0) {
-          return data as SupportTicket[];
+        if (!error && data && (isLive || data.length > 0)) {
+          return await this.hydrateSupportTicketMessages(data, supabase);
+        }
+        if (error) {
+          console.warn('[Repository] getSupportTicketsByUser Supabase error:', error.message);
         }
       } catch (e) {
         console.warn('[Repository] getSupportTicketsByUser error:', e);
@@ -2156,45 +2212,100 @@ export class SupabaseRepository {
   async createSupportTicket(ticket: SupportTicket): Promise<SupportTicket> {
     const validTicketId = ensureValidUuid(ticket.id);
     const validUserId = ensureValidUuid(ticket.user_id);
+    const validBookingId = ticket.booking_id ? ensureValidUuid(ticket.booking_id) : null;
+    const now = new Date().toISOString();
 
     const normalizedTicket: SupportTicket = {
       ...ticket,
       id: validTicketId,
       user_id: validUserId,
+      booking_id: validBookingId,
+      ticket_number:
+        ticket.ticket_number || 'TKT-' + Math.floor(100000 + Math.random() * 900000),
+      category: ticket.category || 'general',
+      priority: ticket.priority || 'medium',
+      status: ticket.status || 'open',
+      created_at: ticket.created_at || now,
+      updated_at: ticket.updated_at || now,
     };
 
-    getLocalStore().createSupportTicket(normalizedTicket);
-
     const supabase = await this.getClient();
-    if (supabase) {
-      try {
-        const { data, error } = await supabase
-          .from('support_tickets')
-          .insert({
-            id: validTicketId,
-            user_id: validUserId,
-            subject: normalizedTicket.subject,
-            category: normalizedTicket.category,
-            priority: normalizedTicket.priority || 'medium',
-            status: normalizedTicket.status || 'open',
-            messages: normalizedTicket.messages || [],
-          })
-          .select()
-          .single();
+    const isLive = Boolean(
+      supabase && getSupabaseConfigStatus().isConfigured && process.env.NODE_ENV !== 'test'
+    );
 
-        if (!error && data) {
-          return data as SupportTicket;
+    if (supabase) {
+      const insertPayload: Record<string, unknown> = {
+        id: validTicketId,
+        ticket_number: normalizedTicket.ticket_number,
+        user_id: validUserId,
+        subject: normalizedTicket.subject,
+        category: normalizedTicket.category,
+        priority: normalizedTicket.priority,
+        status: normalizedTicket.status,
+      };
+      if (validBookingId) {
+        insertPayload.booking_id = validBookingId;
+      }
+
+      const { data, error } = await supabase
+        .from('support_tickets')
+        .insert(insertPayload)
+        .select('*')
+        .single();
+
+      if (error || !data) {
+        console.error('[Repository] createSupportTicket Supabase error:', error?.message || error);
+        if (isLive) {
+          throw new Error(error?.message || 'Failed to save support ticket to database.');
         }
-      } catch (e) {
-        console.warn('[Repository] createSupportTicket error:', e);
+      } else {
+        const initialMessages = Array.isArray(normalizedTicket.messages)
+          ? normalizedTicket.messages
+          : [];
+        if (initialMessages.length > 0) {
+          const msgRows = initialMessages
+            .map((m: any) => ({
+              id: ensureValidUuid(m?.id),
+              ticket_id: validTicketId,
+              sender_id: ensureValidUuid(m?.sender_id || validUserId),
+              message: String(m?.body || m?.message || '').trim(),
+              attachment_url: m?.attachment_url || null,
+              created_at: m?.created_at || now,
+            }))
+            .filter((r) => r.message.length > 0);
+
+          if (msgRows.length > 0) {
+            const { error: msgError } = await supabase.from('support_messages').insert(msgRows);
+            if (msgError) {
+              console.warn(
+                '[Repository] createSupportTicket initial message insert warning:',
+                msgError.message
+              );
+            }
+          }
+        }
+
+        const hydrated: SupportTicket = {
+          ...(data as SupportTicket),
+          internal_notes: normalizedTicket.internal_notes ?? (data as any).internal_notes ?? null,
+          messages: normalizedTicket.messages || [],
+        };
+        getLocalStore().createSupportTicket(hydrated);
+        this.invalidateMetricsCache();
+        return hydrated;
       }
     }
 
+    getLocalStore().createSupportTicket(normalizedTicket);
     return normalizedTicket;
   }
 
   async getAllTickets(limit = 300): Promise<SupportTicket[]> {
     const supabase = await this.getClient();
+    const isLive = Boolean(
+      supabase && getSupabaseConfigStatus().isConfigured && process.env.NODE_ENV !== 'test'
+    );
     if (supabase) {
       try {
         const { data, error } = await supabase
@@ -2203,8 +2314,11 @@ export class SupabaseRepository {
           .order('created_at', { ascending: false })
           .limit(limit);
 
-        if (!error && data && data.length > 0) {
-          return data as SupportTicket[];
+        if (!error && data && (isLive || data.length > 0)) {
+          return await this.hydrateSupportTicketMessages(data, supabase);
+        }
+        if (error) {
+          console.warn('[Repository] getAllTickets Supabase error:', error.message);
         }
       } catch (e) {
         console.warn('[Repository] getAllTickets error:', e);
@@ -2221,23 +2335,98 @@ export class SupabaseRepository {
     const supabase = await this.getClient();
     if (supabase) {
       try {
-        const dbUpdates: Record<string, unknown> = {
+        const validTicketId = ensureValidUuid(ticketId);
+        const coreUpdates: Record<string, unknown> = {
           updated_at: new Date().toISOString(),
         };
-        if (updates.status !== undefined) dbUpdates.status = updates.status;
-        if (updates.internal_notes !== undefined) dbUpdates.internal_notes = updates.internal_notes;
-        if (updates.assigned_to !== undefined) dbUpdates.assigned_to = updates.assigned_to;
-        if (updates.messages !== undefined) dbUpdates.messages = updates.messages;
-        if (updates.priority !== undefined) dbUpdates.priority = updates.priority;
+        if (updates.status !== undefined) coreUpdates.status = updates.status;
+        if (updates.priority !== undefined) coreUpdates.priority = updates.priority;
 
-        const { data } = await supabase
+        const { data, error } = await supabase
           .from('support_tickets')
-          .update(dbUpdates)
-          .eq('id', ensureValidUuid(ticketId))
-          .select()
+          .update(coreUpdates)
+          .eq('id', validTicketId)
+          .select('*')
           .maybeSingle();
 
-        if (data) return data as SupportTicket;
+        if (error) {
+          console.warn('[Repository] updateSupportTicket core update error:', error.message);
+        }
+
+        if (data) {
+          // Best-effort update of optional migrated columns without failing on pre-migration schemas
+          if (updates.internal_notes !== undefined || updates.assigned_to !== undefined) {
+            const extUpdates: Record<string, unknown> = {};
+            if (updates.internal_notes !== undefined) extUpdates.internal_notes = updates.internal_notes;
+            if (updates.assigned_to !== undefined) {
+              extUpdates.assigned_to = updates.assigned_to ? ensureValidUuid(updates.assigned_to) : null;
+            }
+            const { error: extError } = await supabase
+              .from('support_tickets')
+              .update(extUpdates)
+              .eq('id', validTicketId);
+            if (extError && !String(extError.message || '').includes('column')) {
+              console.warn('[Repository] updateSupportTicket optional fields error:', extError.message);
+            }
+          }
+
+          // Persist any new reply messages into support_messages
+          if (Array.isArray(updates.messages) && updates.messages.length > 0) {
+            const { data: existingMsgRows } = await supabase
+              .from('support_messages')
+              .select('id, sender_id, message')
+              .eq('ticket_id', validTicketId);
+
+            const existingIds = new Set((existingMsgRows || []).map((r: any) => r.id));
+            const existingTextKeys = new Set(
+              (existingMsgRows || []).map((r: any) => `${r.sender_id}:${String(r.message || '').trim()}`)
+            );
+
+            const newRows = updates.messages
+              .map((m: any) => {
+                const msgId = ensureValidUuid(m?.id);
+                const senderId = ensureValidUuid(m?.sender_id || (data as any).user_id);
+                const text = String(m?.body || m?.message || '').trim();
+                return {
+                  id: msgId,
+                  ticket_id: validTicketId,
+                  sender_id: senderId,
+                  message: text,
+                  attachment_url: m?.attachment_url || null,
+                  created_at: m?.created_at || new Date().toISOString(),
+                };
+              })
+              .filter(
+                (r) =>
+                  r.message.length > 0 &&
+                  !existingIds.has(r.id) &&
+                  !existingTextKeys.has(`${r.sender_id}:${r.message}`)
+              );
+
+            if (newRows.length > 0) {
+              const { error: insertMsgErr } = await supabase
+                .from('support_messages')
+                .insert(newRows);
+              if (insertMsgErr) {
+                console.warn(
+                  '[Repository] updateSupportTicket message insert warning:',
+                  insertMsgErr.message
+                );
+              }
+            }
+          }
+
+          const [hydrated] = await this.hydrateSupportTicketMessages([data], supabase);
+          const mergedResult: SupportTicket = {
+            ...(hydrated || (data as SupportTicket)),
+            internal_notes:
+              updates.internal_notes !== undefined
+                ? updates.internal_notes
+                : (hydrated as any)?.internal_notes ?? localUpdated?.internal_notes ?? null,
+          };
+          this.invalidateMetricsCache();
+          return mergedResult;
+        }
       } catch (e) {
         console.warn('[Repository] updateSupportTicket error:', e);
       }

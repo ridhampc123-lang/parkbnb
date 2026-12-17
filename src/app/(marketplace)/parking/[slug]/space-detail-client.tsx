@@ -1155,11 +1155,9 @@ export function SpaceDetailClient({
         </Link>
       </div>
 
-      {/* Main Grid: Gallery & Info + Public Selection Panel */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
-        {/* Left Column (8 cols): Photos, Description, Specifications, Rules */}
-        <div className="lg:col-span-8 space-y-6">
-          {/* Main Photo Gallery */}
+      {/* Main Content Flow: Photos, Title, Location Box, Immediate Time & Booking Box, then Details */}
+      <div className="space-y-6">
+        {/* Main Photo Gallery */}
           <div className="space-y-2">
             <div className="rounded-card overflow-hidden h-72 sm:h-96 bg-surface-muted relative border border-border shadow-card">
               {space.photos && space.photos.length > 0 && space.photos[selectedPhotoIdx] ? (
@@ -1282,6 +1280,295 @@ export function SpaceDetailClient({
                 </span>
               </div>
             )}
+          </div>
+
+          {/* Arrival & Departure Time Selection & Booking Card (Placed directly after Location Box) */}
+          <div
+            id="booking-time-section"
+            className="bg-surface rounded-card border-2 border-primary/25 p-5 sm:p-6 shadow-card space-y-5 scroll-mt-24"
+          >
+            <div className="border-b border-border pb-4 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div className="text-[10px] uppercase font-bold tracking-wider text-primary flex items-center gap-1.5">
+                  <Calendar className="w-3.5 h-3.5" />
+                  <span>Select Arrival &amp; Departure Time</span>
+                </div>
+                <div className="flex items-baseline gap-1.5 mt-0.5">
+                  <span className="text-2xl font-black text-foreground">₹{space.hourly_rate}</span>
+                  <span className="text-xs text-muted-foreground">/ hour</span>
+                </div>
+              </div>
+              <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                Instant Confirmation
+              </span>
+            </div>
+
+            {errorMessage && (
+              <div className="p-3 bg-red-50 border border-red-200 text-danger rounded-control text-xs flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
+                <span>{errorMessage}</span>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-start">
+              {/* Left: Arrival, Departure, Vehicle & Availability */}
+              <div className="md:col-span-7 space-y-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {/* Arrival */}
+                  <div className="p-3 rounded-control bg-surface-muted/60 border border-border space-y-2">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-primary flex items-center gap-1">
+                      <Clock className="w-3 h-3" /> Arrival
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="block text-[11px] font-semibold text-foreground mb-1">Arrival Date</label>
+                        <input
+                          type="date"
+                          value={startDate}
+                          onChange={(e) => {
+                            const nextStart = e.target.value;
+                            setStartDate(nextStart);
+                            if (nextStart && (!endDate || nextStart > endDate)) {
+                              setEndDate(nextStart);
+                            }
+                          }}
+                          required
+                          min={todayStr}
+                          className="w-full px-2.5 py-2 text-xs bg-surface border border-border rounded-control focus:outline-none focus:border-primary text-foreground min-h-[40px]"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-foreground mb-1">Arrival Time</label>
+                        <input
+                          type="time"
+                          value={startTime}
+                          onChange={(e) => setStartTime(e.target.value)}
+                          required
+                          className="w-full px-2.5 py-2 text-xs bg-surface border border-border rounded-control focus:outline-none focus:border-primary text-foreground min-h-[40px]"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Departure */}
+                  <div className="p-3 rounded-control bg-surface-muted/60 border border-border space-y-2">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-primary flex items-center gap-1">
+                      <Clock className="w-3 h-3" /> Departure
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="block text-[11px] font-semibold text-foreground mb-1">Departure Date</label>
+                        <input
+                          type="date"
+                          value={endDate}
+                          onChange={(e) => setEndDate(e.target.value)}
+                          required
+                          min={startDate}
+                          className="w-full px-2.5 py-2 text-xs bg-surface border border-border rounded-control focus:outline-none focus:border-primary text-foreground min-h-[40px]"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-foreground mb-1">Departure Time</label>
+                        <input
+                          type="time"
+                          value={endTime}
+                          onChange={(e) => setEndTime(e.target.value)}
+                          required
+                          className="w-full px-2.5 py-2 text-xs bg-surface border border-border rounded-control focus:outline-none focus:border-primary text-foreground min-h-[40px]"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Vehicle Type Selection */}
+                <div>
+                  <label className="block text-[11px] font-semibold text-foreground mb-1">Vehicle Type</label>
+                  <select
+                    value={vehicleType}
+                    onChange={(e) => setVehicleType(e.target.value as VehicleType)}
+                    className="w-full px-3 py-2 text-xs bg-surface-muted border border-border rounded-control focus:outline-none focus:border-primary text-foreground min-h-[40px]"
+                  >
+                    <option value="car_sedan">Sedan (GJ / Other)</option>
+                    <option value="car_suv">SUV / MUV</option>
+                    <option value="car_hatchback">Hatchback</option>
+                    <option value="two_wheeler">Two-Wheeler / Scooter</option>
+                    <option value="ev_four_wheeler">Electric Car (EV)</option>
+                  </select>
+                </div>
+
+                {/* Real-Time Availability Conflict Warning Banner */}
+                {isCheckingAvailability && clientScheduleCheck.available ? (
+                  <div className="p-3 bg-surface-muted border border-border rounded-control text-xs flex items-center gap-2 text-muted-foreground animate-pulse">
+                    <Loader2 className="w-4 h-4 animate-spin text-primary shrink-0" />
+                    <span>Checking slot availability for selected hours...</span>
+                  </div>
+                ) : isExplicitlyUnavailable ? (
+                  <div className="p-3.5 bg-red-50 border border-red-300 text-red-900 rounded-control text-xs space-y-2 animate-in fade-in">
+                    <div className="flex items-start gap-2">
+                      <AlertCircle className="w-4 h-4 mt-0.5 text-red-600 shrink-0" />
+                      <div>
+                        <strong className="block font-bold text-red-800 text-[12px]">
+                          {effectiveReasonCode === 'OUTSIDE_WEEKLY_SCHEDULE'
+                            ? '⚠️ Closed on Selected Day / Operating Hours'
+                            : effectiveReasonCode === 'CLOSED_BY_OWNER' ||
+                                effectiveReasonCode === 'ADMIN_FORCE_CLOSED' ||
+                                effectiveReasonCode === 'LISTING_UNPUBLISHED'
+                              ? '⚠️ Listing Not Accepting Bookings'
+                              : effectiveReasonCode === 'INVALID_TIME_RANGE'
+                                ? '⚠️ Invalid Arrival / Departure Range'
+                                : effectiveReasonCode === 'DURATION_OUT_OF_RANGE'
+                                  ? '⚠️ Booking Duration Out of Range'
+                                  : effectiveReasonCode === 'VEHICLE_INCOMPATIBLE'
+                                    ? '⚠️ Vehicle Type Not Supported'
+                                    : effectiveReasonCode === 'LEAD_TIME_NOT_MET'
+                                      ? '⚠️ Advance Notice Required'
+                                      : effectiveReasonCode === 'ACTIVE_HOLD_CONFLICT'
+                                        ? '⏳ Temporarily Held by Another Driver'
+                                        : effectiveReasonCode === 'OVERSTAY_OCCUPIED' || effectiveReasonCode === 'UNCONFIRMED_DEPARTURE'
+                                          ? '⚠️ Ongoing Occupancy Protection'
+                                          : effectiveReasonCode === 'BLOCKED_BY_OWNER'
+                                            ? '⚠️ Space Blocked by Host for Selected Time'
+                                            : '⚠️ Slot Already Booked for this Time'}
+                        </strong>
+                        <span className="text-[11px] text-red-700 leading-tight block mt-0.5">
+                          {effectiveUnavailableMessage}
+                        </span>
+                      </div>
+                    </div>
+                    {bookedIntervals.length > 0 && effectiveReasonCode === 'BOOKED_CONFLICT' && (
+                      <div className="pt-2 border-t border-red-200/80 text-[10px] text-red-700">
+                        <span className="font-semibold">Occupied windows on {startDate}:</span>
+                        <div className="flex flex-wrap gap-1.5 mt-1">
+                          {bookedIntervals.map((int, i) => (
+                            <span
+                              key={i}
+                              className="px-2 py-0.5 rounded bg-red-100 text-red-800 font-mono font-medium border border-red-200"
+                            >
+                              {new Date(int.startTime).toLocaleTimeString('en-IN', {
+                                timeZone: listingTimezone,
+                                hour: '2-digit',
+                                minute: '2-digit',
+                                hour12: true,
+                              })}{' '}
+                              –{' '}
+                              {new Date(int.endTime).toLocaleTimeString('en-IN', {
+                                timeZone: listingTimezone,
+                                hour: '2-digit',
+                                minute: '2-digit',
+                                hour12: true,
+                              })}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                ) : isEffectivelyAvailable ? (
+                  <div className="p-2.5 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-control text-xs flex items-center gap-2 font-medium">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                    <span>Slot is available for these hours!</span>
+                  </div>
+                ) : availabilityMessage ? (
+                  <div className="p-2.5 bg-amber-50 border border-amber-200 text-amber-800 rounded-control text-xs flex items-center gap-2 font-medium">
+                    <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
+                    <span>{availabilityMessage}</span>
+                  </div>
+                ) : null}
+              </div>
+
+              {/* Right: Live Price Estimation & Book Now Action */}
+              <div className="md:col-span-5 space-y-4">
+                {livePricing && (
+                  <div className="border border-border rounded-control p-3.5 space-y-1.5 text-xs bg-surface-muted">
+                    <div className="flex justify-between text-muted-foreground text-[11px]">
+                      <span>Parking Rate ({livePricing.totalHours} hr{livePricing.totalHours > 1 ? 's' : ''} × ₹{space.hourly_rate})</span>
+                      <span className="font-mono text-foreground">₹{livePricing.baseAmount.toFixed(2)}</span>
+                    </div>
+                    <div className="flex justify-between text-muted-foreground text-[11px]">
+                      <span>Convenience Fee</span>
+                      <span className="font-mono text-emerald-700 font-semibold">₹0.00</span>
+                    </div>
+                    <div className="border-t border-border pt-1.5 flex justify-between font-bold text-sm text-foreground">
+                      <span>Estimated Total</span>
+                      <span className="font-mono text-primary font-black">₹{livePricing.totalAmount.toFixed(2)}</span>
+                    </div>
+                  </div>
+                )}
+
+                {/* Clear Book Now Action */}
+                {isNonCustomerSignedIn ? (
+                  <div className="p-3.5 bg-amber-50 border-2 border-amber-300 text-amber-950 rounded-control text-xs space-y-2">
+                    <div className="flex items-start gap-2 font-bold">
+                      <AlertCircle className="w-4 h-4 text-amber-700 mt-0.5 shrink-0" />
+                      <span>
+                        {sessionRole === 'provider'
+                          ? 'Signed in as Parking Owner (Host)'
+                          : 'Signed in as ParkBnB Staff / Admin'}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-amber-900 leading-relaxed">
+                      {sessionRole === 'provider'
+                        ? 'Parking Owners cannot book parking or open the Driver booking panel. To book a slot, sign out and sign in with a Driver / Customer account.'
+                        : 'Staff / Admin accounts cannot book parking from the Driver booking panel.'}
+                    </p>
+                    <Link
+                      href={getPortalHomePath(sessionRole)}
+                      className="inline-flex items-center justify-center w-full py-2 px-3 bg-primary hover:bg-primary-hover text-white text-xs font-bold rounded-control transition-colors"
+                    >
+                      Open {sessionRole === 'provider' ? 'Host Portal' : 'Admin Console'} &rarr;
+                    </Link>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={handleBookNowClick}
+                    disabled={!isEffectivelyAvailable}
+                    className={`w-full py-3 px-4 text-white text-sm font-bold rounded-control shadow-md transition-all flex items-center justify-center gap-2 min-h-[46px] ${
+                      isExplicitlyUnavailable
+                        ? 'bg-red-600/85 cursor-not-allowed hover:bg-red-600'
+                        : 'bg-primary hover:bg-primary-hover disabled:opacity-60 disabled:cursor-not-allowed'
+                    }`}
+                  >
+                    {isCheckingAvailability && clientScheduleCheck.available ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                        <span>Verifying Slot...</span>
+                      </>
+                    ) : space.availability_status === 'closed' || space.admin_availability_override === 'force_closed' ? (
+                      <>
+                        <AlertCircle className="w-4 h-4" />
+                        <span>Currently Not Accepting Bookings</span>
+                      </>
+                    ) : effectiveReasonCode === 'OUTSIDE_WEEKLY_SCHEDULE' ? (
+                      <>
+                        <AlertCircle className="w-4 h-4" />
+                        <span>Closed on Selected Day / Hours</span>
+                      </>
+                    ) : isExplicitlyUnavailable ? (
+                      <>
+                        <AlertCircle className="w-4 h-4" />
+                        <span>Unavailable for Selected Time</span>
+                      </>
+                    ) : !isEffectivelyAvailable ? (
+                      <>
+                        <AlertCircle className="w-4 h-4" />
+                        <span>Select Available Time</span>
+                      </>
+                    ) : (
+                      <>
+                        <span>Book Now</span>
+                        <ChevronRight className="w-4 h-4" />
+                      </>
+                    )}
+                  </button>
+                )}
+
+                <div className="text-center text-[11px] text-muted-foreground flex items-center justify-center gap-1 pt-0.5">
+                  <Lock className="w-3 h-3 text-muted-foreground" /> No pre-registration needed to check slots
+                </div>
+              </div>
+            </div>
           </div>
 
           {/* Specifications Card */}
@@ -1495,296 +1782,44 @@ export function SpaceDetailClient({
               </p>
             </div>
           </div>
-        </div>
-
-        {/* Right Column (4 cols): Public Booking Selection (Phase 1, Step 2) */}
-        <div className="lg:col-span-4">
-          <div className="bg-surface rounded-card border border-border p-6 shadow-card sticky top-24 space-y-5">
-            <div className="border-b border-border pb-4 flex items-center justify-between">
-              <div>
-                <span className="text-2xl font-black text-foreground">₹{space.hourly_rate}</span>
-                <span className="text-xs text-muted-foreground"> / hour</span>
-              </div>
-              <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
-                Instant Confirmation
-              </span>
-            </div>
-
-            {errorMessage && (
-              <div className="p-3 bg-red-50 border border-red-200 text-danger rounded-control text-xs flex items-start gap-2">
-                <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
-                <span>{errorMessage}</span>
-              </div>
-            )}
-
-            <div className="space-y-4">
-              {/* Arrival */}
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className="block text-[11px] font-semibold text-foreground mb-1">Arrival Date</label>
-                  <input
-                    type="date"
-                    value={startDate}
-                    onChange={(e) => {
-                      const nextStart = e.target.value;
-                      setStartDate(nextStart);
-                      if (nextStart && (!endDate || nextStart > endDate)) {
-                        setEndDate(nextStart);
-                      }
-                    }}
-                    required
-                    min={todayStr}
-                    className="w-full px-2.5 py-1.5 text-xs bg-surface-muted border border-border rounded-control focus:outline-none focus:border-primary text-foreground"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-semibold text-foreground mb-1">Arrival Time</label>
-                  <input
-                    type="time"
-                    value={startTime}
-                    onChange={(e) => setStartTime(e.target.value)}
-                    required
-                    className="w-full px-2.5 py-1.5 text-xs bg-surface-muted border border-border rounded-control focus:outline-none focus:border-primary text-foreground"
-                  />
-                </div>
-              </div>
-
-              {/* Departure */}
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className="block text-[11px] font-semibold text-foreground mb-1">Departure Date</label>
-                  <input
-                    type="date"
-                    value={endDate}
-                    onChange={(e) => setEndDate(e.target.value)}
-                    required
-                    min={startDate}
-                    className="w-full px-2.5 py-1.5 text-xs bg-surface-muted border border-border rounded-control focus:outline-none focus:border-primary text-foreground"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-semibold text-foreground mb-1">Departure Time</label>
-                  <input
-                    type="time"
-                    value={endTime}
-                    onChange={(e) => setEndTime(e.target.value)}
-                    required
-                    className="w-full px-2.5 py-1.5 text-xs bg-surface-muted border border-border rounded-control focus:outline-none focus:border-primary text-foreground"
-                  />
-                </div>
-              </div>
-
-              {/* Vehicle Type Selection */}
-              <div>
-                <label className="block text-[11px] font-semibold text-foreground mb-1">Vehicle Type</label>
-                <select
-                  value={vehicleType}
-                  onChange={(e) => setVehicleType(e.target.value as VehicleType)}
-                  className="w-full px-2.5 py-1.5 text-xs bg-surface-muted border border-border rounded-control focus:outline-none focus:border-primary text-foreground"
-                >
-                  <option value="car_sedan">Sedan (GJ / Other)</option>
-                  <option value="car_suv">SUV / MUV</option>
-                  <option value="car_hatchback">Hatchback</option>
-                  <option value="two_wheeler">Two-Wheeler / Scooter</option>
-                  <option value="ev_four_wheeler">Electric Car (EV)</option>
-                </select>
-              </div>
-
-              {/* Live Price Estimation */}
-              {livePricing && (
-                <div className="border border-border rounded-control p-3 space-y-1.5 text-xs bg-surface-muted">
-                  <div className="flex justify-between text-muted-foreground text-[11px]">
-                    <span>Parking Rate ({livePricing.totalHours} hr{livePricing.totalHours > 1 ? 's' : ''} × ₹{space.hourly_rate})</span>
-                    <span className="font-mono text-foreground">₹{livePricing.baseAmount.toFixed(2)}</span>
-                  </div>
-                  <div className="flex justify-between text-muted-foreground text-[11px]">
-                    <span>Convenience Fee</span>
-                    <span className="font-mono text-emerald-700 font-semibold">₹0.00</span>
-                  </div>
-                  <div className="border-t border-border pt-1.5 flex justify-between font-bold text-sm text-foreground">
-                    <span>Estimated Total</span>
-                    <span className="font-mono text-primary font-black">₹{livePricing.totalAmount.toFixed(2)}</span>
-                  </div>
-                </div>
-              )}
-
-              {/* Real-Time Availability Conflict Warning Banner */}
-              {isCheckingAvailability && clientScheduleCheck.available ? (
-                <div className="p-3 bg-surface-muted border border-border rounded-control text-xs flex items-center gap-2 text-muted-foreground animate-pulse">
-                  <Loader2 className="w-4 h-4 animate-spin text-primary shrink-0" />
-                  <span>Checking slot availability for selected hours...</span>
-                </div>
-              ) : isExplicitlyUnavailable ? (
-                <div className="p-3.5 bg-red-50 border border-red-300 text-red-900 rounded-control text-xs space-y-2 animate-in fade-in">
-                  <div className="flex items-start gap-2">
-                    <AlertCircle className="w-4 h-4 mt-0.5 text-red-600 shrink-0" />
-                    <div>
-                      <strong className="block font-bold text-red-800 text-[12px]">
-                        {effectiveReasonCode === 'OUTSIDE_WEEKLY_SCHEDULE'
-                          ? '⚠️ Closed on Selected Day / Operating Hours'
-                          : effectiveReasonCode === 'CLOSED_BY_OWNER' ||
-                              effectiveReasonCode === 'ADMIN_FORCE_CLOSED' ||
-                              effectiveReasonCode === 'LISTING_UNPUBLISHED'
-                            ? '⚠️ Listing Not Accepting Bookings'
-                            : effectiveReasonCode === 'INVALID_TIME_RANGE'
-                              ? '⚠️ Invalid Arrival / Departure Range'
-                              : effectiveReasonCode === 'DURATION_OUT_OF_RANGE'
-                                ? '⚠️ Booking Duration Out of Range'
-                                : effectiveReasonCode === 'VEHICLE_INCOMPATIBLE'
-                                  ? '⚠️ Vehicle Type Not Supported'
-                                  : effectiveReasonCode === 'LEAD_TIME_NOT_MET'
-                                    ? '⚠️ Advance Notice Required'
-                                    : effectiveReasonCode === 'ACTIVE_HOLD_CONFLICT'
-                                      ? '⏳ Temporarily Held by Another Driver'
-                                      : effectiveReasonCode === 'OVERSTAY_OCCUPIED' || effectiveReasonCode === 'UNCONFIRMED_DEPARTURE'
-                                        ? '⚠️ Ongoing Occupancy Protection'
-                                        : effectiveReasonCode === 'BLOCKED_BY_OWNER'
-                                          ? '⚠️ Space Blocked by Host for Selected Time'
-                                          : '⚠️ Slot Already Booked for this Time'}
-                      </strong>
-                      <span className="text-[11px] text-red-700 leading-tight block mt-0.5">
-                        {effectiveUnavailableMessage}
-                      </span>
-                    </div>
-                  </div>
-                  {bookedIntervals.length > 0 && effectiveReasonCode === 'BOOKED_CONFLICT' && (
-                    <div className="pt-2 border-t border-red-200/80 text-[10px] text-red-700">
-                      <span className="font-semibold">Occupied windows on {startDate}:</span>
-                      <div className="flex flex-wrap gap-1.5 mt-1">
-                        {bookedIntervals.map((int, i) => (
-                          <span
-                            key={i}
-                            className="px-2 py-0.5 rounded bg-red-100 text-red-800 font-mono font-medium border border-red-200"
-                          >
-                            {new Date(int.startTime).toLocaleTimeString('en-IN', {
-                              timeZone: listingTimezone,
-                              hour: '2-digit',
-                              minute: '2-digit',
-                              hour12: true,
-                            })}{' '}
-                            –{' '}
-                            {new Date(int.endTime).toLocaleTimeString('en-IN', {
-                              timeZone: listingTimezone,
-                              hour: '2-digit',
-                              minute: '2-digit',
-                              hour12: true,
-                            })}
-                          </span>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              ) : isEffectivelyAvailable ? (
-                <div className="p-2.5 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-control text-xs flex items-center gap-2 font-medium">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                  <span>Slot is available for these hours!</span>
-                </div>
-              ) : availabilityMessage ? (
-                <div className="p-2.5 bg-amber-50 border border-amber-200 text-amber-800 rounded-control text-xs flex items-center gap-2 font-medium">
-                  <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
-                  <span>{availabilityMessage}</span>
-                </div>
-              ) : null}
-
-              {/* Clear Book Now Action */}
-              {isNonCustomerSignedIn ? (
-                <div className="p-3.5 bg-amber-50 border-2 border-amber-300 text-amber-950 rounded-control text-xs space-y-2">
-                  <div className="flex items-start gap-2 font-bold">
-                    <AlertCircle className="w-4 h-4 text-amber-700 mt-0.5 shrink-0" />
-                    <span>
-                      {sessionRole === 'provider'
-                        ? 'Signed in as Parking Owner (Host)'
-                        : 'Signed in as ParkBnB Staff / Admin'}
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-amber-900 leading-relaxed">
-                    {sessionRole === 'provider'
-                      ? 'Parking Owners cannot book parking or open the Driver booking panel. To book a slot, sign out and sign in with a Driver / Customer account.'
-                      : 'Staff / Admin accounts cannot book parking from the Driver booking panel.'}
-                  </p>
-                  <Link
-                    href={getPortalHomePath(sessionRole)}
-                    className="inline-flex items-center justify-center w-full py-2 px-3 bg-primary hover:bg-primary-hover text-white text-xs font-bold rounded-control transition-colors"
-                  >
-                    Open {sessionRole === 'provider' ? 'Host Portal' : 'Admin Console'} &rarr;
-                  </Link>
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  onClick={handleBookNowClick}
-                  disabled={!isEffectivelyAvailable}
-                  className={`w-full py-3 px-4 text-white text-sm font-bold rounded-control shadow-md transition-all flex items-center justify-center gap-2 ${
-                    isExplicitlyUnavailable
-                      ? 'bg-red-600/85 cursor-not-allowed hover:bg-red-600'
-                      : 'bg-primary hover:bg-primary-hover disabled:opacity-60 disabled:cursor-not-allowed'
-                  }`}
-                >
-                  {isCheckingAvailability && clientScheduleCheck.available ? (
-                    <>
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                      <span>Verifying Slot...</span>
-                    </>
-                  ) : space.availability_status === 'closed' || space.admin_availability_override === 'force_closed' ? (
-                    <>
-                      <AlertCircle className="w-4 h-4" />
-                      <span>Currently Not Accepting Bookings</span>
-                    </>
-                  ) : effectiveReasonCode === 'OUTSIDE_WEEKLY_SCHEDULE' ? (
-                    <>
-                      <AlertCircle className="w-4 h-4" />
-                      <span>Closed on Selected Day / Hours</span>
-                    </>
-                  ) : isExplicitlyUnavailable ? (
-                    <>
-                      <AlertCircle className="w-4 h-4" />
-                      <span>Unavailable for Selected Time</span>
-                    </>
-                  ) : !isEffectivelyAvailable ? (
-                    <>
-                      <AlertCircle className="w-4 h-4" />
-                      <span>Select Available Time</span>
-                    </>
-                  ) : (
-                    <>
-                      <span>Book Now</span>
-                      <ChevronRight className="w-4 h-4" />
-                    </>
-                  )}
-                </button>
-              )}
-
-              <div className="text-center text-[11px] text-muted-foreground flex items-center justify-center gap-1 pt-1">
-                <Lock className="w-3 h-3 text-muted-foreground" /> No pre-registration needed to check slots
-              </div>
-            </div>
-          </div>
-        </div>
       </div>
 
       {/* ------------------------------------------------------------- */}
       {/* MOBILE STICKY BOTTOM ACTION BAR (md:hidden)                  */}
       {/* ------------------------------------------------------------- */}
-      <div className="md:hidden fixed bottom-16 left-0 right-0 z-30 bg-surface/95 backdrop-blur-md border-t border-border p-3 px-4 shadow-lg flex items-center justify-between pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-        <div>
+      <div className="md:hidden fixed bottom-16 left-0 right-0 z-30 bg-surface/95 backdrop-blur-md border-t border-border p-3 px-4 shadow-lg flex items-center justify-between gap-2 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+        <div className="min-w-0">
           <div className="flex items-baseline gap-1">
             <span className="text-lg font-black text-foreground">₹{space.hourly_rate}</span>
             <span className="text-xs text-muted-foreground">/ hr</span>
+            {livePricing && !isExplicitlyUnavailable && (
+              <span className="text-[11px] font-semibold text-primary ml-1">
+                • Est. ₹{livePricing.totalAmount.toFixed(0)} ({livePricing.totalHours}h)
+              </span>
+            )}
           </div>
-          {isExplicitlyUnavailable ? (
-            <div className="text-[11px] font-bold text-red-600">
-              {effectiveReasonCode === 'OUTSIDE_WEEKLY_SCHEDULE'
-                ? 'Closed on selected day'
-                : 'Unavailable for selected hours'}
-            </div>
-          ) : livePricing ? (
-            <div className="text-[11px] font-semibold text-primary">
-              Est. ₹{livePricing.totalAmount.toFixed(0)} ({livePricing.totalHours} hr{livePricing.totalHours > 1 ? 's' : ''})
-            </div>
-          ) : (
-            <div className="text-[10px] text-muted-foreground">Select valid date &amp; time</div>
-          )}
+          <div className="flex items-center gap-1.5 text-[10px]">
+            {isExplicitlyUnavailable ? (
+              <span className="font-bold text-red-600 truncate">
+                {effectiveReasonCode === 'OUTSIDE_WEEKLY_SCHEDULE'
+                  ? 'Closed on selected day'
+                  : 'Unavailable for selected hours'}
+              </span>
+            ) : (
+              <span className="text-muted-foreground font-mono truncate">
+                {startDate} {startTime} → {endDate !== startDate ? `${endDate} ` : ''}{endTime}
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                document.getElementById('booking-time-section')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+              }}
+              className="text-primary font-bold underline shrink-0"
+            >
+              Edit
+            </button>
+          </div>
         </div>
 
         <button
@@ -1896,6 +1931,33 @@ export function SpaceDetailClient({
 
               {/* Scrollable Sheet Body */}
               <div className="flex-1 min-h-0 overflow-y-auto px-5 pt-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:p-6 space-y-4">
+
+            {/* Selected Schedule Summary (Visible before payment so user can always verify/edit time) */}
+            {checkoutStep !== 'confirmed' && checkoutStep !== 'payment' && (
+              <div className="p-2.5 bg-primary-soft/60 border border-primary/20 rounded-control flex items-center justify-between gap-2 text-[11px]">
+                <div className="min-w-0">
+                  <span className="font-bold text-primary block uppercase tracking-wider text-[9px]">
+                    Selected Parking Schedule
+                  </span>
+                  <span className="font-mono font-semibold text-foreground truncate block">
+                    {startDate} {startTime} → {endDate !== startDate ? `${endDate} ` : ''}{endTime}
+                    {livePricing ? ` • ${livePricing.totalHours} hr(s) • ₹${livePricing.totalAmount.toFixed(0)}` : ''}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsCheckoutOpen(false);
+                    setTimeout(() => {
+                      document.getElementById('booking-time-section')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    }, 100);
+                  }}
+                  className="px-2.5 py-1 bg-white border border-primary/30 text-primary font-bold rounded-control hover:bg-primary-soft shrink-0"
+                >
+                  Change Time
+                </button>
+              </div>
+            )}
 
             {/* Role Mismatch Warning Banner */}
             {roleMismatchWarning && (

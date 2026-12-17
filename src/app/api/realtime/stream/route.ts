@@ -50,6 +50,33 @@ export async function GET(request: Request) {
         safeEnqueue(`event: update\ndata: ${JSON.stringify(event)}\n\n`);
       });
 
+      let lastKnownMaintenance = maintenance.enabled;
+      const maintCheckInterval = setInterval(async () => {
+        if (closed) return;
+        try {
+          const latest = await getMaintenanceState();
+          if (latest.enabled !== lastKnownMaintenance) {
+            lastKnownMaintenance = latest.enabled;
+            safeEnqueue(
+              `event: update\ndata: ${JSON.stringify({
+                revision: Date.now(),
+                timestamp: new Date().toISOString(),
+                domain: 'system',
+                action: latest.enabled ? 'MAINTENANCE_ENABLED' : 'MAINTENANCE_DISABLED',
+                isPublic: true,
+                patch: {
+                  emergencyMaintenanceMode: latest.enabled,
+                  supportHotline: latest.supportHotline,
+                  supportEmail: latest.supportEmail,
+                },
+              })}\n\n`
+            );
+          }
+        } catch {
+          // Ignore transient polling errors
+        }
+      }, 3_000);
+
       const heartbeat = setInterval(() => {
         safeEnqueue(`: keepalive ${Date.now()}\n\n`);
       }, 25_000);
@@ -57,6 +84,7 @@ export async function GET(request: Request) {
       const cleanup = () => {
         if (closed) return;
         closed = true;
+        clearInterval(maintCheckInterval);
         clearInterval(heartbeat);
         unsubscribe();
         try {

@@ -1,7 +1,9 @@
 import { getServerSession } from '@/lib/auth/session';
-import { getLocalStore } from '@/lib/store/marketplace-store';
+import { repository } from '@/lib/db/supabase-repository';
 import { redirect } from 'next/navigation';
 import { SupportClient } from './support-client';
+
+export const dynamic = 'force-dynamic';
 
 export default async function CustomerSupportPage() {
   const session = await getServerSession();
@@ -9,8 +11,7 @@ export default async function CustomerSupportPage() {
     redirect('/login');
   }
 
-  const store = getLocalStore();
-  const tickets = store.getTicketsByUser(session.user.id);
+  const tickets = await repository.getSupportTicketsByUser(session.user.id);
 
   return <SupportClient initialTickets={tickets} />;
 }

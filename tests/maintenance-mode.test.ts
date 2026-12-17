@@ -128,4 +128,17 @@ describe('Root Platform Maintenance Mode Security, Isolation & Live Lockout', ()
     assert.ok(authLayoutSrc.includes('MaintenanceScreen'));
     assert.ok(adminLayoutSrc.includes('AdminMaintenanceToggle'));
   });
+
+  it('5. Middleware skips RSC rewrite and MaintenanceGuard locks in-place without blank white screen race', () => {
+    const middlewareSrc = fs.readFileSync('src/middleware.ts', 'utf8');
+    const guardSrc = fs.readFileSync('src/components/maintenance/maintenance-guard.tsx', 'utf8');
+    const syncSrc = fs.readFileSync('src/lib/realtime/use-portal-sync.ts', 'utf8');
+    const streamSrc = fs.readFileSync('src/app/api/realtime/stream/route.ts', 'utf8');
+
+    assert.ok(middlewareSrc.includes('isRscRequest'));
+    assert.ok(middlewareSrc.includes('if (!isRscRequest)'));
+    assert.ok(!guardSrc.includes("from 'next/navigation'"));
+    assert.ok(syncSrc.includes('evt.patch?.emergencyMaintenanceMode === true'));
+    assert.ok(streamSrc.includes('maintCheckInterval'));
+  });
 });

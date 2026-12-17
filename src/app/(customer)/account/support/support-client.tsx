@@ -1,15 +1,28 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
+import { useRouter } from 'next/navigation';
 import { createSupportTicketAction } from '@/server/actions/support-actions';
+import { subscribePortalRealtimeEvents } from '@/lib/realtime/use-portal-sync';
 import { LifeBuoy, AlertCircle, CheckCircle2, Loader2, Plus, HelpCircle } from 'lucide-react';
 import { SupportTicket } from '@/types/database';
 
 export function SupportClient({ initialTickets }: { initialTickets: SupportTicket[] }) {
+  const router = useRouter();
   const [tickets, setTickets] = useState<SupportTicket[]>(initialTickets);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+
+  useEffect(() => {
+    setTickets(initialTickets);
+  }, [initialTickets]);
+
+  useEffect(() => {
+    return subscribePortalRealtimeEvents(() => {
+      router.refresh();
+    }, ['dispute']);
+  }, [router]);
 
   async function handleCreateTicket(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -136,18 +149,44 @@ export function SupportClient({ initialTickets }: { initialTickets: SupportTicke
         ) : (
           <div className="divide-y divide-border">
             {tickets.map((t) => (
-              <div key={t.id} className="py-3.5 flex items-center justify-between text-xs">
-                <div>
-                  <div className="font-bold text-foreground">{t.subject}</div>
-                  <div className="text-muted-foreground text-[11px] mt-0.5">
-                    Ticket: <span className="font-mono">{t.ticket_number}</span> • Category: {t.category.replace(/_/g, ' ')}
+              <div key={t.id} className="py-3.5 space-y-2 text-xs">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <div className="font-bold text-foreground">{t.subject}</div>
+                    <div className="text-muted-foreground text-[11px] mt-0.5">
+                      Ticket: <span className="font-mono">{t.ticket_number}</span> • Category: {t.category.replace(/_/g, ' ')} • Priority: <span className="uppercase">{t.priority}</span>
+                    </div>
                   </div>
+                  <span className={`shrink-0 text-[10px] font-bold uppercase px-2.5 py-1 rounded-full ${
+                    t.status === 'resolved' || t.status === 'closed'
+                      ? 'bg-emerald-50 text-emerald-700'
+                      : t.status === 'in_progress'
+                        ? 'bg-blue-50 text-blue-700'
+                        : 'bg-amber-50 text-amber-700'
+                  }`}>
+                    {t.status.replace(/_/g, ' ')}
+                  </span>
                 </div>
-                <span className={`text-[10px] font-bold uppercase px-2.5 py-1 rounded-full ${
-                  t.status === 'resolved' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'
-                }`}>
-                  {t.status}
-                </span>
+
+                {Array.isArray(t.messages) && t.messages.length > 0 && (
+                  <div className="p-2.5 rounded-control bg-surface-muted border border-border space-y-1.5 text-[11px]">
+                    {t.messages.map((m: any, idx: number) => (
+                      <div key={m.id || idx} className="leading-relaxed">
+                        <span className="font-bold text-foreground">
+                          {m.sender_name || (m.sender_role === 'admin' || m.sender_role === 'support' ? 'ParkBnB Support' : 'You')}:{' '}
+                        </span>
+                        <span className="text-muted-foreground">{m.body || m.message}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {t.internal_notes && (
+                  <div className="p-2.5 rounded-control bg-primary/5 border border-primary/20 text-[11px] text-foreground">
+                    <span className="font-bold text-primary">Support Update: </span>
+                    <span>{t.internal_notes}</span>
+                  </div>
+                )}
               </div>
             ))}
           </div>

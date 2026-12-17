@@ -1,5 +1,6 @@
 'use server';
 
+import crypto from 'crypto';
 import { revalidatePath } from 'next/cache';
 import { getServerSession } from '@/lib/auth/session';
 import { repository } from '@/lib/db/supabase-repository';
@@ -15,35 +16,61 @@ export async function createSupportTicketAction(formData: FormData) {
   const maintBlock = await ensureServiceNotInMaintenance(session.role);
   if (maintBlock) return { error: maintBlock.error };
 
-  const subject = formData.get('subject') as string;
-  const category = formData.get('category') as string;
-  const booking_id = (formData.get('booking_id') as string) || undefined;
+  const subject = ((formData.get('subject') as string) || '').trim();
+  const category = ((formData.get('category') as string) || 'general').trim() || 'general';
+  const booking_id = ((formData.get('booking_id') as string) || '').trim() || undefined;
+  const description = ((formData.get('description') as string) || '').trim();
   const priority = (formData.get('priority') as 'low' | 'medium' | 'high' | 'urgent') || 'medium';
 
-  if (!subject || subject.trim().length < 5) {
+  if (!subject || subject.length < 5) {
     return { error: 'Please enter a descriptive subject for your ticket (min 5 characters).' };
   }
 
+  const now = new Date().toISOString();
   const ticketNum = 'TKT-' + Math.floor(100000 + Math.random() * 900000);
+  const ticketId = crypto.randomUUID();
+
+  const initialMessages = description
+    ? [
+        {
+          id: crypto.randomUUID(),
+          sender_id: session.user.id,
+          sender_role: session.role,
+          sender_name:
+            session.profile?.full_name || (session.role === 'provider' ? 'Host' : 'Driver'),
+          body: description,
+          message: description,
+          created_at: now,
+        },
+      ]
+    : [];
 
   const ticket: SupportTicket = {
-    id: 'tkt-' + Math.random().toString(36).substring(2, 9),
+    id: ticketId,
     ticket_number: ticketNum,
     user_id: session.user.id,
     booking_id,
     subject,
-    category: category || 'general',
+    category,
     priority,
     status: 'open',
-    created_at: new Date().toISOString(),
-    updated_at: new Date().toISOString(),
+    messages: initialMessages,
+    created_at: now,
+    updated_at: now,
   };
 
-  const created = await repository.createSupportTicket(ticket);
+  let created: SupportTicket;
+  try {
+    created = await repository.createSupportTicket(ticket);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Unable to submit support ticket.';
+    return { error: message };
+  }
 
   revalidatePath('/account/support');
-  revalidatePath('/admin/support');
+  revalidatePath('/host/support');
   revalidatePath('/admin/disputes');
+  revalidatePath('/admin');
 
   realtimeBus.emit({
     domain: 'dispute',

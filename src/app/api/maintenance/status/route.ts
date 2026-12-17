@@ -4,7 +4,7 @@ import { getMaintenanceState } from '@/lib/maintenance/maintenance-service';
 export const dynamic = 'force-dynamic';
 
 export async function GET() {
-  const state = await getMaintenanceState();
+  const state = await getMaintenanceState(true);
 
   return NextResponse.json(
     {

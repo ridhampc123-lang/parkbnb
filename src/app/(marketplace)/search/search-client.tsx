@@ -561,6 +561,13 @@ export function SearchClient({
     return filteredSpaces.slice(start, start + pageSize);
   }, [filteredSpaces, currentPage]);
 
+  const buildSpaceDetailHref = (spaceId: string) =>
+    `/parking/${spaceId}?start_date=${startDate}&start_time=${startTime}&end_date=${endDate}&end_time=${endTime}${
+      activeCityConfig
+        ? `&city=${encodeURIComponent(activeCityConfig.name)}&cityId=${encodeURIComponent(activeCityConfig.id)}`
+        : ''
+    }`;
+
   return (
     <div className="flex-1 flex flex-col min-h-screen bg-background">
       {/* Top Search & Filter Bar */}
@@ -1151,7 +1158,7 @@ export function SearchClient({
                           <span className="text-muted-foreground capitalize shrink-0">• {space.parking_type}</span>
                         </div>
                         <h3 className="text-sm sm:text-base font-bold text-foreground hover:text-primary transition-colors">
-                          <Link href={`/parking/${space.id}`}>{space.title}</Link>
+                          <Link href={buildSpaceDetailHref(space.id)}>{space.title}</Link>
                         </h3>
                         <p className="text-xs text-muted-foreground line-clamp-2 mt-1">
                           {space.description}
@@ -1194,7 +1201,7 @@ export function SearchClient({
                         </div>
 
                         <Link
-                          href={`/parking/${space.id}?start_date=${startDate}&start_time=${startTime}&end_date=${endDate}&end_time=${endTime}${activeCityConfig ? `&city=${encodeURIComponent(activeCityConfig.name)}&cityId=${encodeURIComponent(activeCityConfig.id)}` : ''}`}
+                          href={buildSpaceDetailHref(space.id)}
                           className={`px-4 py-2 text-xs font-bold rounded-control shadow transition-colors flex items-center gap-1 shrink-0 min-h-[44px] ${
                             availabilityMap[space.id] === false
                               ? 'bg-amber-600/90 hover:bg-amber-700 text-white'
@@ -1346,7 +1353,7 @@ export function SearchClient({
                       <div className="flex items-center justify-between mt-2 pt-2 border-t border-border">
                         <span className="text-primary font-bold">₹{space.hourly_rate} / hr</span>
                         <Link
-                          href={`/parking/${space.id}?start_date=${startDate}&start_time=${startTime}&end_date=${endDate}&end_time=${endTime}`}
+                          href={buildSpaceDetailHref(space.id)}
                           className={`px-2.5 py-1 text-white text-[10px] font-bold rounded-control ${
                             availabilityMap[space.id] === false
                               ? 'bg-amber-600 hover:bg-amber-700'

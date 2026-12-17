@@ -30,22 +30,41 @@ async function isMaintenanceModeActive(
 
   try {
     if (supabaseUrl && supabaseAnonKey) {
-      const restUrl = `${supabaseUrl.replace(/\/$/, '')}/rest/v1/platform_settings?id=eq.default&select=emergency_maintenance_mode`;
+      const base = supabaseUrl.replace(/\/$/, '');
+      const restHeaders = {
+        apikey: supabaseAnonKey,
+        Authorization: `Bearer ${supabaseAnonKey}`,
+      };
+      const restUrl = `${base}/rest/v1/platform_settings?id=eq.default&select=emergency_maintenance_mode`;
       const res = await fetch(restUrl, {
-        headers: {
-          apikey: supabaseAnonKey,
-          Authorization: `Bearer ${supabaseAnonKey}`,
-        },
+        headers: restHeaders,
         cache: 'no-store',
         signal: controller.signal,
       });
       if (res.ok) {
         const rows = (await res.json()) as Array<{ emergency_maintenance_mode?: boolean }>;
-        const active = Boolean(rows?.[0]?.emergency_maintenance_mode);
-        cachedMaintenance = { active, expiresAt: Date.now() + 5000 };
-        return active;
+        if (Array.isArray(rows) && rows.length > 0) {
+          const active = Boolean(rows[0]?.emergency_maintenance_mode);
+          cachedMaintenance = { active, expiresAt: Date.now() + 1000 };
+          return active;
+        }
       }
-      // If platform_settings table isn't migrated yet (404), fall through to /api/maintenance/status
+
+      // Fallback when `platform_settings` is not yet migrated: read live maintenance marker row
+      const markerUrl = `${base}/rest/v1/legal_business_settings?id=eq.system_maintenance&select=brand_name`;
+      const markerRes = await fetch(markerUrl, {
+        headers: restHeaders,
+        cache: 'no-store',
+        signal: controller.signal,
+      });
+      if (markerRes.ok) {
+        const rows = (await markerRes.json()) as Array<{ brand_name?: string }>;
+        if (Array.isArray(rows) && rows.length > 0) {
+          const active = rows[0]?.brand_name === 'MAINTENANCE_ON';
+          cachedMaintenance = { active, expiresAt: Date.now() + 1000 };
+          return active;
+        }
+      }
     }
 
     // Local store mode: query lightweight internal status route
@@ -61,7 +80,7 @@ async function isMaintenanceModeActive(
     if (res.ok) {
       const data = (await res.json()) as { maintenanceMode?: boolean };
       const active = Boolean(data?.maintenanceMode);
-      cachedMaintenance = { active, expiresAt: Date.now() + 5000 };
+      cachedMaintenance = { active, expiresAt: Date.now() + 1000 };
       return active;
     }
   } catch {
@@ -98,6 +117,11 @@ export async function middleware(request: NextRequest) {
     pathname.startsWith(prefix)
   );
 
+  const isRscRequest =
+    request.headers.get('rsc') === '1' ||
+    request.headers.get('next-router-prefetch') === '1' ||
+    request.nextUrl.searchParams.has('_rsc');
+
   // Root-level Maintenance Mode Enforcement (blocks Customer, Owner, Public & non-exempt APIs)
   if (!isAdminPath && !isMaintenancePage && !isExemptApi) {
     const maintenanceActive = await isMaintenanceModeActive(request, url, anonKey);
@@ -117,13 +141,19 @@ export async function middleware(request: NextRequest) {
         );
       }
 
-      const maintenanceUrl = new URL('/maintenance', request.url);
-      const rewriteRes = NextResponse.rewrite(maintenanceUrl);
-      rewriteRes.headers.set('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
-      rewriteRes.headers.set('X-Frame-Options', 'DENY');
-      rewriteRes.headers.set('X-Content-Type-Options', 'nosniff');
-      rewriteRes.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
-      return rewriteRes;
+      // IMPORTANT: Never rewrite Next.js RSC Flight requests (`rsc: 1` / `?_rsc=...`) to `/maintenance`,
+      // because returning a mismatched `/maintenance` segment tree to an active route shell causes
+      // Next.js App Router to unmount into a blank white screen. Let the route's own layout
+      // render `<MaintenanceScreen />` inside its matching tree instead.
+      if (!isRscRequest) {
+        const maintenanceUrl = new URL('/maintenance', request.url);
+        const rewriteRes = NextResponse.rewrite(maintenanceUrl);
+        rewriteRes.headers.set('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+        rewriteRes.headers.set('X-Frame-Options', 'DENY');
+        rewriteRes.headers.set('X-Content-Type-Options', 'nosniff');
+        rewriteRes.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+        return rewriteRes;
+      }
     }
   }
 

@@ -268,4 +268,40 @@ describe('ParkBnB Enterprise Admin Panel, Unmasked Operations & Commission Accou
     assert.equal(updated?.status, 'resolved');
     assert.equal(updated?.messages?.length, 2);
   });
+
+  it('5. Creating support ticket stores ticket & description message for both user and admin views', async () => {
+    const userId = crypto.randomUUID();
+    const ticketId = crypto.randomUUID();
+    const ticketNum = `TKT-SUP-${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
+    const now = new Date().toISOString();
+
+    const created = await repository.createSupportTicket({
+      id: ticketId,
+      ticket_number: ticketNum,
+      user_id: userId,
+      subject: 'Unable to enter basement barrier',
+      category: 'access_denied',
+      priority: 'urgent',
+      status: 'open',
+      messages: [
+        {
+          id: crypto.randomUUID(),
+          sender_id: userId,
+          sender_role: 'customer',
+          body: 'Security barrier requires host PIN.',
+          created_at: now,
+        },
+      ],
+      created_at: now,
+      updated_at: now,
+    });
+
+    assert.equal(created.ticket_number, ticketNum);
+    assert.equal(created.messages?.length, 1);
+
+    const userTickets = await repository.getSupportTicketsByUser(userId);
+    const adminTickets = await repository.getAllTickets();
+    assert.ok(userTickets.some((t) => t.id === created.id && t.ticket_number === ticketNum));
+    assert.ok(adminTickets.some((t) => t.id === created.id && t.ticket_number === ticketNum));
+  });
 });

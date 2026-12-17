@@ -3,7 +3,7 @@
 // Strict Real-Time & Security: NEVER serves stale cached HTML/RSC or authenticated/booking APIs.
 // Caches immutable static bundles/icons cache-first for fast mobile performance on slow networks.
 
-const CACHE_NAME = 'parkbnb-shell-v3';
+const CACHE_NAME = 'parkbnb-shell-v4';
 
 const STATIC_SHELL_ASSETS = [
   '/manifest.json',
@@ -43,12 +43,13 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Never cache APIs, realtime SSE streams, RSC payloads, or authenticated portals
+  // Never cache APIs, realtime SSE streams, maintenance screen, RSC payloads, or authenticated portals
   if (
     url.pathname.startsWith('/api/') ||
     url.pathname.startsWith('/account') ||
     url.pathname.startsWith('/host') ||
     url.pathname.startsWith('/admin') ||
+    url.pathname.startsWith('/maintenance') ||
     url.pathname.startsWith('/search') ||
     url.pathname.startsWith('/parking') ||
     url.searchParams.has('_rsc') ||

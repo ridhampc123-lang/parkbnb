@@ -8,6 +8,7 @@ import {
   resolveDisputeAction,
   adminRespondToIssueAction,
 } from '@/server/actions/admin-actions';
+import { subscribePortalRealtimeEvents } from '@/lib/realtime/use-portal-sync';
 import {
   LifeBuoy,
   CheckCircle2,
@@ -47,6 +48,16 @@ export function DisputesClient({ initialTickets }: { initialTickets: EnrichedAdm
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
   const [processingId, setProcessingId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  useEffect(() => {
+    setTickets(initialTickets);
+  }, [initialTickets]);
+
+  useEffect(() => {
+    return subscribePortalRealtimeEvents(() => {
+      router.refresh();
+    }, ['dispute']);
+  }, [router]);
 
   const filtered = tickets.filter((t) => {
     if (filterStatus !== 'all' && t.status !== filterStatus) return false;

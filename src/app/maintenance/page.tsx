@@ -8,7 +8,7 @@ export const dynamic = 'force-dynamic';
 
 export default async function MaintenancePage() {
   const [maintenance, session] = await Promise.all([
-    getMaintenanceState(),
+    getMaintenanceState(true),
     getServerSession(),
   ]);
 

@@ -163,6 +163,11 @@ export function usePortalRealtimeSync({
       if (shouldDispatchWindowEvent) {
         dispatchPortalRealtimeEvent(evt);
       }
+      // Never call router.refresh() when entering maintenance mode: MaintenanceGuard locks the UI in-place
+      // and firing an RSC refresh on another route segment would race into middleware's /maintenance rewrite.
+      if (evt.domain === 'system' && evt.patch?.emergencyMaintenanceMode === true) {
+        return;
+      }
       // Only force router.refresh for operational domains relevant to current view
       if (role !== 'public' || evt.domain === 'space' || evt.domain === 'booking' || evt.domain === 'system') {
         scheduleRouterRefresh();
@@ -256,6 +261,24 @@ export function usePortalRealtimeSync({
               patch: {
                 emergencyMaintenanceMode: enabled,
                 supportHotline: payload?.new?.support_hotline,
+                supportEmail: payload?.new?.support_email,
+              },
+            });
+          }
+        ).on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'legal_business_settings', filter: 'id=eq.system_maintenance' },
+          (payload: any) => {
+            const enabled = payload?.new?.brand_name === 'MAINTENANCE_ON';
+            handleIncomingEvent({
+              revision: Date.now(),
+              timestamp: new Date().toISOString(),
+              domain: 'system',
+              action: enabled ? 'MAINTENANCE_ENABLED' : 'MAINTENANCE_DISABLED',
+              isPublic: true,
+              patch: {
+                emergencyMaintenanceMode: enabled,
+                supportHotline: payload?.new?.support_phone,
                 supportEmail: payload?.new?.support_email,
               },
             });

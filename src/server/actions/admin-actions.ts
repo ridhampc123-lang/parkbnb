@@ -908,6 +908,7 @@ export async function resolveDisputeAction(params: {
   revalidatePath('/admin/bookings');
   revalidatePath('/admin');
   revalidatePath('/account/support');
+  revalidatePath('/host/support');
   revalidatePath('/account/bookings');
 
   return { success: true };
@@ -1038,7 +1039,7 @@ export async function adminRespondToIssueAction(params: {
   const existingMessages = Array.isArray(ticket.messages) ? [...ticket.messages] : [];
   if (params.message && params.message.trim().length > 0) {
     existingMessages.push({
-      id: `msg-${Date.now()}`,
+      id: crypto.randomUUID(),
       sender_id: session.user.id,
       sender_role: session.role,
       sender_name: session.profile?.full_name || 'ParkBnB Operations',
@@ -1046,6 +1047,10 @@ export async function adminRespondToIssueAction(params: {
       created_at: new Date().toISOString(),
     });
   }
+
+  const reporter = await repository.getProfileById(ticket.user_id);
+  const isProviderReporter = reporter?.role === 'provider';
+  const ticketLink = isProviderReporter ? '/host/support' : '/account/support';
 
   const updated = await repository.updateSupportTicket(ticket.id, {
     status: params.nextStatus || (params.message ? 'in_progress' : ticket.status),
@@ -1065,14 +1070,14 @@ export async function adminRespondToIssueAction(params: {
 
   await notificationService.sendNotification({
     userId: ticket.user_id,
-    recipientRole: 'customer',
+    recipientRole: isProviderReporter ? 'provider' : 'customer',
     eventType: 'ISSUE_TICKET_UPDATED',
     title: `Update on Issue ${ticket.ticket_number}`,
     message: params.message?.trim()
       ? `Admin response: ${params.message.trim()}`
       : `Your issue status is now ${params.nextStatus || ticket.status}.`,
     bookingId: ticket.booking_id || null,
-    link: '/account/support',
+    link: ticketLink,
     idempotencyKey: `issue_upd:${ticket.id}:${Date.now()}`,
   });
 
@@ -1080,6 +1085,7 @@ export async function adminRespondToIssueAction(params: {
   revalidatePath(`/admin/users/${ticket.user_id}`);
   revalidatePath('/admin');
   revalidatePath('/account/support');
+  revalidatePath('/host/support');
   return { success: true, ticket: updated };
 }
 

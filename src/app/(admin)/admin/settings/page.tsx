@@ -16,7 +16,7 @@ export default async function AdminSettingsPage() {
 
   const [rule, maintenance] = await Promise.all([
     repository.getActiveCommissionRule(),
-    getMaintenanceState(),
+    getMaintenanceState(true),
   ]);
   const storeSettings = getLocalStore().getPlatformSettings();
   const settings = {

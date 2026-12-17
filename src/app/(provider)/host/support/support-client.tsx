@@ -1,6 +1,7 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
+import { useRouter } from 'next/navigation';
 import {
   LifeBuoy,
   Plus,
@@ -16,12 +17,14 @@ import {
 } from 'lucide-react';
 import { SupportTicket } from '@/types/database';
 import { createSupportTicketAction } from '@/server/actions/support-actions';
+import { subscribePortalRealtimeEvents } from '@/lib/realtime/use-portal-sync';
 
 interface HostSupportClientProps {
   initialTickets: SupportTicket[];
 }
 
 export function HostSupportClient({ initialTickets }: HostSupportClientProps) {
+  const router = useRouter();
   const [tickets, setTickets] = useState<SupportTicket[]>(initialTickets);
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [subject, setSubject] = useState('');
@@ -30,6 +33,16 @@ export function HostSupportClient({ initialTickets }: HostSupportClientProps) {
   const [description, setDescription] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    setTickets(initialTickets);
+  }, [initialTickets]);
+
+  useEffect(() => {
+    return subscribePortalRealtimeEvents(() => {
+      router.refresh();
+    }, ['dispute']);
+  }, [router]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -129,6 +142,19 @@ export function HostSupportClient({ initialTickets }: HostSupportClientProps) {
                 </div>
 
                 <h4 className="text-xs sm:text-sm font-bold text-foreground">{t.subject}</h4>
+
+                {Array.isArray(t.messages) && t.messages.length > 0 && (
+                  <div className="p-3 bg-surface-muted rounded-control border border-border text-xs text-muted-foreground space-y-1.5">
+                    {t.messages.map((m: any, idx: number) => (
+                      <div key={m.id || idx} className="leading-relaxed">
+                        <span className="font-bold text-foreground">
+                          {m.sender_name || (m.sender_role === 'admin' || m.sender_role === 'support' ? 'Partner Operations' : 'You')}:{' '}
+                        </span>
+                        <span>{m.body || m.message}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
 
                 {t.internal_notes && (
                   <div className="p-3 bg-surface-muted rounded-control border border-border text-xs text-muted-foreground space-y-1">

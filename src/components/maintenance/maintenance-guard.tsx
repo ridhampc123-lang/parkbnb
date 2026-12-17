@@ -1,10 +1,8 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
-import { useRouter } from 'next/navigation';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import {
   acquireSharedPortalEventSource,
-  isSharedSseOpen,
   subscribePortalRealtimeEvents,
 } from '@/lib/realtime/use-portal-sync';
 import { MaintenanceScreen } from './maintenance-screen';
@@ -22,13 +20,27 @@ export function MaintenanceGuard({
   portalType: 'customer' | 'host' | 'public';
   children: React.ReactNode;
 }) {
-  const router = useRouter();
   const [maintenanceActive, setMaintenanceActive] = useState(initialEnabled);
+  const maintenanceActiveRef = useRef(initialEnabled);
   const [contacts, setContacts] = useState({ supportHotline, supportEmail });
 
   useEffect(() => {
+    maintenanceActiveRef.current = initialEnabled;
     setMaintenanceActive(initialEnabled);
   }, [initialEnabled]);
+
+  const applyMaintenanceFlag = useCallback((next: boolean) => {
+    const prev = maintenanceActiveRef.current;
+    if (prev === next) return;
+    maintenanceActiveRef.current = next;
+    if (next) {
+      // Lock UI immediately in-place with zero router.refresh() to prevent blank white RSC transition glitches
+      setMaintenanceActive(true);
+    } else {
+      setMaintenanceActive(false);
+      window.location.reload();
+    }
+  }, []);
 
   const checkLiveStatus = useCallback(async () => {
     try {
@@ -36,12 +48,7 @@ export function MaintenanceGuard({
       if (!res.ok) return;
       const data = await res.json();
       if (typeof data.maintenanceMode === 'boolean') {
-        setMaintenanceActive((prev) => {
-          if (prev !== data.maintenanceMode) {
-            router.refresh();
-          }
-          return data.maintenanceMode;
-        });
+        applyMaintenanceFlag(data.maintenanceMode);
       }
       if (data.supportHotline || data.supportEmail) {
         setContacts({
@@ -52,19 +59,13 @@ export function MaintenanceGuard({
     } catch {
       // Ignore transient offline errors
     }
-  }, [router, supportHotline, supportEmail]);
+  }, [applyMaintenanceFlag, supportHotline, supportEmail]);
 
   useEffect(() => {
     // 1. Instant SSE / Supabase Realtime listener
     const unsub = subscribePortalRealtimeEvents((evt) => {
       if (evt.domain === 'system' && typeof evt.patch?.emergencyMaintenanceMode === 'boolean') {
-        const next = evt.patch.emergencyMaintenanceMode;
-        setMaintenanceActive((prev) => {
-          if (prev !== next) {
-            router.refresh();
-          }
-          return next;
-        });
+        applyMaintenanceFlag(evt.patch.emergencyMaintenanceMode);
         if (evt.patch.supportHotline || evt.patch.supportEmail) {
           setContacts({
             supportHotline: String(evt.patch.supportHotline || supportHotline),
@@ -74,10 +75,10 @@ export function MaintenanceGuard({
       }
     }, ['system']);
 
-    // 2. Shared SSE connection for public pages (reuses singleton if already open)
-    const releaseSse = portalType === 'public' ? acquireSharedPortalEventSource() : () => {};
+    // 2. Ensure shared SSE connection is active across customer, host, and public tabs (singleton per tab)
+    const releaseSse = acquireSharedPortalEventSource();
 
-    // 3. Re-check on focus, visibility, network restore, bfcache pageshow, and calm 60s fallback poll
+    // 3. Re-check immediately on focus, visibility, network restore, bfcache pageshow, and every 3.5s while visible
     const onCheck = () => {
       if (document.visibilityState === 'visible') {
         void checkLiveStatus();
@@ -93,11 +94,13 @@ export function MaintenanceGuard({
     window.addEventListener('online', onCheck);
     window.addEventListener('pageshow', onPageShow);
     document.addEventListener('visibilitychange', onCheck);
+
+    // Poll every 3.5s unconditionally when visible & not already locked (MaintenanceScreen handles locked polling)
     const interval = setInterval(() => {
-      if (!isSharedSseOpen() && document.visibilityState === 'visible') {
+      if (!maintenanceActiveRef.current && document.visibilityState === 'visible') {
         void checkLiveStatus();
       }
-    }, 60_000);
+    }, 3500);
 
     return () => {
       unsub();
@@ -108,7 +111,7 @@ export function MaintenanceGuard({
       document.removeEventListener('visibilitychange', onCheck);
       clearInterval(interval);
     };
-  }, [checkLiveStatus, portalType, router, supportHotline, supportEmail]);
+  }, [applyMaintenanceFlag, checkLiveStatus, supportHotline, supportEmail]);
 
   if (maintenanceActive) {
     return (
@@ -117,6 +120,7 @@ export function MaintenanceGuard({
         supportEmail={contacts.supportEmail}
         portalType={portalType}
         onRestored={() => {
+          maintenanceActiveRef.current = false;
           setMaintenanceActive(false);
           window.location.reload();
         }}
