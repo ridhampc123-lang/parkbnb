@@ -293,7 +293,12 @@ export function LocationProvider({ children }: { children: React.ReactNode }) {
 
         if (resolved) {
           setSelectedCity(resolved);
-        } else if (isCustomerDiscoveryRoute && !hasInitialized) {
+        } else if (
+          isCustomerDiscoveryRoute &&
+          !hasInitialized &&
+          !pathname?.startsWith('/quick-book') &&
+          !pathname?.startsWith('/parking/')
+        ) {
           // Prompt customer on first visit OR if previously saved city became inactive
           if (prefJson.wasDeactivated || hadInvalidLocalCity) {
             setModalReason('Your previously selected city is currently unavailable. Please choose another active city.');

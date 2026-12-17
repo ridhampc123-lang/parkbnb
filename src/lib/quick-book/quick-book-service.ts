@@ -675,6 +675,17 @@ class QuickBookService {
     }
 
     const hasInterval = Boolean(params.startTime && params.endTime);
+    const candidateSpaceIds = scopedCandidates.map((item) => item.sp.id);
+    const batchEvalMap =
+      hasInterval && candidateSpaceIds.length > 0
+        ? await availabilityRepo.evaluateBatchSpaces(
+            candidateSpaceIds,
+            params.startTime!,
+            params.endTime!,
+            params.vehicleType,
+            true
+          )
+        : {};
 
     const evaluated = await Promise.all(
       scopedCandidates.map(async (item): Promise<QuickBookCandidateResult> => {
@@ -688,18 +699,12 @@ class QuickBookService {
         let quotedPricing: QuickBookCandidateResult['quotedPricing'] = null;
 
         if (hasInterval) {
-          const [evalRes, quoteRes] = await Promise.all([
-            availabilityRepo.evaluateSpace(item.sp.id, params.startTime!, params.endTime!, {
-              excludingCustomerId: params.excludeCustomerId,
-              vehicleType: params.vehicleType,
-              isQuickBook: true,
-            }),
-            this.calculateAuthoritativeQuote({
-              space: item.sp,
-              startTime: params.startTime!,
-              endTime: params.endTime!,
-            }),
-          ]);
+          const evalRes = batchEvalMap[item.sp.id] || { available: true };
+          const quoteRes = await this.calculateAuthoritativeQuote({
+            space: item.sp,
+            startTime: params.startTime!,
+            endTime: params.endTime!,
+          });
 
           quotedPricing = quoteRes.pricing;
           if (evalRes.available) {
@@ -707,12 +712,12 @@ class QuickBookService {
           } else if (evalRes.reasonCode === 'ACTIVE_HOLD_CONFLICT') {
             badge = 'temporarily_held';
             reasonCode = evalRes.reasonCode;
-            availMsg = evalRes.customerMessage;
+            availMsg = evalRes.message;
             availableSpots = 0;
           } else {
             badge = 'unavailable';
             reasonCode = evalRes.reasonCode;
-            availMsg = evalRes.customerMessage;
+            availMsg = evalRes.message;
             availableSpots = 0;
           }
         }

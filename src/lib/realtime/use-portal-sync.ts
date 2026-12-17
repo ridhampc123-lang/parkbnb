@@ -40,19 +40,25 @@ export function subscribePortalRealtimeEvents(
 }
 
 // Shared module-level EventSource singleton so multiple hooks/guards reuse one SSE connection per tab
+type SseSyncHandler = (evt: RealtimePortalEvent) => void;
 let sharedEventSource: EventSource | null = null;
 let sharedEventSourceRefCount = 0;
 let latestSseRevision = 0;
+const sseSyncListeners = new Set<SseSyncHandler>();
 
 export function isSharedSseOpen(): boolean {
   return typeof EventSource !== 'undefined' && sharedEventSource?.readyState === EventSource.OPEN;
 }
 
 export function acquireSharedPortalEventSource(
-  onUpdate?: (evt: RealtimePortalEvent) => void
+  onSseSync?: SseSyncHandler
 ): () => void {
   if (typeof window === 'undefined' || typeof EventSource === 'undefined') {
     return () => {};
+  }
+
+  if (onSseSync) {
+    sseSyncListeners.add(onSseSync);
   }
 
   if (!sharedEventSource || sharedEventSource.readyState === EventSource.CLOSED) {
@@ -82,7 +88,12 @@ export function acquireSharedPortalEventSource(
           if (evt.revision && evt.revision > latestSseRevision) {
             latestSseRevision = evt.revision;
           }
+          // Broadcast once to window listeners (components using subscribePortalRealtimeEvents)
           dispatchPortalRealtimeEvent(evt);
+          // Notify hook-level router/revision listeners directly without re-dispatching window events
+          for (const listener of sseSyncListeners) {
+            listener(evt);
+          }
         } catch {
           // Ignore malformed event payload
         }
@@ -93,10 +104,11 @@ export function acquireSharedPortalEventSource(
   }
 
   sharedEventSourceRefCount += 1;
-  const unsubEvents = onUpdate ? subscribePortalRealtimeEvents(onUpdate) : () => {};
 
   return () => {
-    unsubEvents();
+    if (onSseSync) {
+      sseSyncListeners.delete(onSseSync);
+    }
     sharedEventSourceRefCount = Math.max(0, sharedEventSourceRefCount - 1);
     if (sharedEventSourceRefCount === 0 && sharedEventSource) {
       sharedEventSource.close();
@@ -143,12 +155,14 @@ export function usePortalRealtimeSync({
       }, 160);
     };
 
-    const handleIncomingEvent = (evt: RealtimePortalEvent) => {
+    const handleIncomingEvent = (evt: RealtimePortalEvent, shouldDispatchWindowEvent = true) => {
       if (disposed) return;
       if (evt.revision && evt.revision > revisionRef.current) {
         revisionRef.current = evt.revision;
       }
-      dispatchPortalRealtimeEvent(evt);
+      if (shouldDispatchWindowEvent) {
+        dispatchPortalRealtimeEvent(evt);
+      }
       // Only force router.refresh for operational domains relevant to current view
       if (role !== 'public' || evt.domain === 'space' || evt.domain === 'booking' || evt.domain === 'system') {
         scheduleRouterRefresh();
@@ -156,8 +170,9 @@ export function usePortalRealtimeSync({
     };
 
     // Layer 1: Shared Server-Sent Events (/api/realtime/stream)
+    // Shared SSE already calls dispatchPortalRealtimeEvent; pass shouldDispatchWindowEvent=false to avoid redundant dispatches.
     const releaseSse = acquireSharedPortalEventSource((evt) => {
-      handleIncomingEvent(evt);
+      handleIncomingEvent(evt, false);
     });
     if (latestSseRevision > revisionRef.current) {
       revisionRef.current = latestSseRevision;

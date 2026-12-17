@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useMemo, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import Image from 'next/image';
@@ -655,7 +656,7 @@ export function SpaceDetailClient({
       return;
     }
 
-    // Authoritative server check immediately prior to opening checkout
+    // Authoritative server check + customer session lookup with abort timeout so slow networks never hang
     setIsCheckingAvailability(true);
     try {
       const qs = new URLSearchParams({
@@ -664,67 +665,78 @@ export function SpaceDetailClient({
         endTime: endIso,
         vehicleType,
       });
-      const res = await fetch(`/api/availability/check?${qs.toString()}`, { cache: 'no-store' });
-      if (res.ok) {
-        const latest = await res.json();
-        if (!latest?.available) {
-          setIsSlotAvailable(false);
-          setAvailabilityReasonCode(latest?.reasonCode || null);
-          setAvailabilityMessage(latest?.message || effectiveUnavailableMessage);
-          setErrorMessage(latest?.message || effectiveUnavailableMessage);
-          setIsCheckingAvailability(false);
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 8000);
+      try {
+        const res = await fetch(`/api/availability/check?${qs.toString()}`, {
+          cache: 'no-store',
+          signal: controller.signal,
+        });
+        if (res.ok) {
+          const latest = await res.json();
+          if (!latest?.available) {
+            setIsSlotAvailable(false);
+            setAvailabilityReasonCode(latest?.reasonCode || null);
+            setAvailabilityMessage(latest?.message || effectiveUnavailableMessage);
+            setErrorMessage(latest?.message || effectiveUnavailableMessage);
+            return;
+          }
+          setIsSlotAvailable(true);
+        } else if (isSlotAvailable !== true) {
+          setErrorMessage('Unable to confirm slot availability right now. Please try again.');
           return;
         }
-        setIsSlotAvailable(true);
-      } else if (isSlotAvailable !== true) {
-        setErrorMessage('Unable to confirm slot availability right now. Please try again.');
-        setIsCheckingAvailability(false);
-        return;
+      } catch {
+        if (isSlotAvailable !== true) {
+          setErrorMessage('Unable to confirm slot availability right now. Please try again.');
+          return;
+        }
+      } finally {
+        clearTimeout(timeoutId);
       }
-    } catch {
-      if (isSlotAvailable !== true) {
-        setErrorMessage('Unable to confirm slot availability right now. Please try again.');
-        setIsCheckingAvailability(false);
-        return;
-      }
-    }
-    setIsCheckingAvailability(false);
 
-    // Check if customer already has a valid persistent session
-    const mem = await getCustomerMemoryAction();
-    if (mem.isAuthenticated && mem.profile) {
-      setSessionRole(mem.profile.role);
-      if (mem.profile.role !== 'customer') {
-        clearPendingBookingIntents();
-        setIsAuthenticated(false);
-        setCustomerProfile(null);
-        setIsCheckoutOpen(false);
-        setErrorMessage(
-          mem.profile.role === 'provider'
-            ? 'You are signed in as a Parking Owner (Host). Parking Owners cannot book parking or open the Driver booking panel.'
-            : 'Staff / Admin accounts cannot book parking from the Driver booking panel.'
-        );
-        return;
-      }
-      setIsAuthenticated(true);
-      setCustomerProfile(mem.profile);
-      setSavedVehicles(mem.vehicles);
+      // Check if customer already has a valid persistent session
+      const mem = await getCustomerMemoryAction();
+      if (mem.isAuthenticated && mem.profile) {
+        setSessionRole(mem.profile.role);
+        if (mem.profile.role !== 'customer') {
+          clearPendingBookingIntents();
+          setIsAuthenticated(false);
+          setCustomerProfile(null);
+          setIsCheckoutOpen(false);
+          setErrorMessage(
+            mem.profile.role === 'provider'
+              ? 'You are signed in as a Parking Owner (Host). Parking Owners cannot book parking or open the Driver booking panel.'
+              : 'Staff / Admin accounts cannot book parking from the Driver booking panel.'
+          );
+          return;
+        }
+        setIsAuthenticated(true);
+        setCustomerProfile(mem.profile);
+        setSavedVehicles(mem.vehicles);
 
-      if (mem.vehicles.length > 0) {
-        const def = mem.vehicles.find((v) => v.is_default) || mem.vehicles[0];
-        setSelectedVehicleId(def.id);
-        setIsAddingNewVehicle(false);
+        if (mem.vehicles.length > 0) {
+          const def = mem.vehicles.find((v) => v.is_default) || mem.vehicles[0];
+          setSelectedVehicleId(def.id);
+          setIsAddingNewVehicle(false);
+        } else {
+          setIsAddingNewVehicle(true);
+        }
+
+        setCheckoutStep('select_vehicle');
       } else {
-        setIsAddingNewVehicle(true);
+        // Unauthenticated customer: default to free Email sign-in/signup (Mobile OTP remains optional)
+        setCheckoutStep('auth_email');
       }
 
-      setCheckoutStep('select_vehicle');
-    } else {
-      // Unauthenticated customer: default to free Email sign-in/signup (Mobile OTP remains optional)
-      setCheckoutStep('auth_email');
+      setIsCheckoutOpen(true);
+    } catch (err: any) {
+      if (recoverFromStaleServerAction(err)) return;
+      setCheckoutStep(isAuthenticated ? 'select_vehicle' : 'auth_email');
+      setIsCheckoutOpen(true);
+    } finally {
+      setIsCheckingAvailability(false);
     }
-
-    setIsCheckoutOpen(true);
   }
 
   async function handleEmailLoginInCheckout(e: React.FormEvent) {
@@ -1135,7 +1147,7 @@ export function SpaceDetailClient({
   }
 
   return (
-    <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8 pb-32 md:pb-8 animate-fade-in">
+    <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8 pb-32 md:pb-8">
       {/* Back button */}
       <div>
         <Link href="/search" className="inline-flex items-center gap-1.5 text-xs font-semibold text-primary hover:underline transition-colors">
@@ -1810,67 +1822,80 @@ export function SpaceDetailClient({
 
       {/* ------------------------------------------------------------- */}
       {/* CHECKOUT MODAL: MOBILE-FRIENDLY BOTTOM SHEET / POPUP          */}
+      {/* Rendered in document.body portal with z-[110] so bottom navs  */}
+      {/* or ancestor animations never overlap the action buttons.       */}
       {/* ------------------------------------------------------------- */}
-      {isCheckoutOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
-          <div className="bg-surface rounded-t-2xl sm:rounded-card border-t sm:border border-border shadow-2xl max-w-lg w-full max-h-[92vh] overflow-y-auto p-5 sm:p-6 space-y-4 pb-safe animate-in slide-in-from-bottom sm:zoom-in-95 duration-200">
-            {/* Mobile Drag Indicator */}
-            <div className="w-12 h-1 bg-border rounded-full mx-auto mb-1 sm:hidden shrink-0" />
-
-            {/* Modal Header */}
-            <div className="flex items-center justify-between border-b border-border pb-3">
-              <div>
-                <span className="text-[10px] font-bold uppercase tracking-wider text-primary">
-                  {checkoutStep === 'payment'
-                    ? '10-Minute Hold Locked'
-                    : checkoutStep === 'confirmed'
-                    ? 'Booking Confirmed'
-                    : isAuthenticated
-                    ? 'Returning Customer'
-                    : '1-Step Verification'}
-                </span>
-                <h3 className="text-base font-bold text-foreground">
-                  {checkoutStep === 'payment'
-                    ? 'Review & Confirm Reservation'
-                    : checkoutStep === 'confirmed'
-                    ? 'Your Parking Pass Is Ready'
-                    : isAuthenticated
-                    ? 'Confirm Vehicle & Hold Spot'
-                    : 'Enter Mobile Number to Book'}
-                </h3>
-              </div>
-
-              {/* Hold timer pill + Close button */}
-              <div className="flex items-center gap-3 shrink-0">
-                {isHoldActive && (
-                  <div className="text-right">
-                    <div className="text-xs font-mono font-bold text-danger bg-red-50 px-2 py-0.5 rounded-control inline-block">
-                      {Math.floor(holdSecondsRemaining / 60)}:
-                      {(holdSecondsRemaining % 60).toString().padStart(2, '0')}
-                    </div>
-                    <div className="text-[10px] text-muted-foreground">Hold expires</div>
+      {isCheckoutOpen &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div className="fixed inset-0 z-[110] bg-slate-900/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+            <div className="bg-surface rounded-t-2xl sm:rounded-card border-t sm:border border-border shadow-2xl max-w-lg w-full max-h-[88dvh] sm:max-h-[90dvh] flex flex-col overflow-hidden animate-in slide-in-from-bottom sm:zoom-in-95 duration-200">
+              {/* Mobile Drag Indicator + Modal Header (fixed at top of sheet) */}
+              <div className="px-5 pt-3 pb-3 sm:px-6 sm:pt-5 border-b border-border shrink-0 bg-surface">
+                <div className="w-12 h-1 bg-border rounded-full mx-auto mb-3 sm:hidden" />
+                <div className="flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-primary">
+                      {checkoutStep === 'payment'
+                        ? '10-Minute Hold Locked'
+                        : checkoutStep === 'confirmed'
+                        ? 'Booking Confirmed'
+                        : checkoutStep === 'select_vehicle' || isAuthenticated
+                        ? 'Verified Driver'
+                        : checkoutStep === 'auth_email'
+                        ? 'Account Sign In'
+                        : '1-Step Verification'}
+                    </span>
+                    <h3 className="text-base font-bold text-foreground truncate">
+                      {checkoutStep === 'payment'
+                        ? 'Review & Confirm Reservation'
+                        : checkoutStep === 'confirmed'
+                        ? 'Your Parking Pass Is Ready'
+                        : checkoutStep === 'select_vehicle' || isAuthenticated
+                        ? 'Confirm Vehicle & Hold Spot'
+                        : checkoutStep === 'auth_email'
+                        ? 'Sign In to Reserve Spot'
+                        : checkoutStep === 'customer_details'
+                        ? 'Complete Driver Details'
+                        : 'Enter Mobile Number to Book'}
+                    </h3>
                   </div>
-                )}
-                <button
-                  type="button"
-                  onClick={async () => {
-                    if (checkoutStep === 'payment' && bookingId) {
-                      await releaseBookingHoldOnFailureAction({
-                        bookingId,
-                        reason: 'Customer closed checkout modal before payment completion',
-                      });
-                      setIsHoldActive(false);
-                      setRealtimeAvailabilityTick((t) => t + 1);
-                    }
-                    setIsCheckoutOpen(false);
-                  }}
-                  aria-label="Close checkout"
-                  className="p-1.5 rounded-full text-muted-foreground hover:text-foreground hover:bg-surface-muted transition-colors"
-                >
-                  <X className="w-4 h-4" />
-                </button>
+
+                  {/* Hold timer pill + Close button */}
+                  <div className="flex items-center gap-3 shrink-0">
+                    {isHoldActive && (
+                      <div className="text-right">
+                        <div className="text-xs font-mono font-bold text-danger bg-red-50 px-2 py-0.5 rounded-control inline-block">
+                          {Math.floor(holdSecondsRemaining / 60)}:
+                          {(holdSecondsRemaining % 60).toString().padStart(2, '0')}
+                        </div>
+                        <div className="text-[10px] text-muted-foreground">Hold expires</div>
+                      </div>
+                    )}
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        if (checkoutStep === 'payment' && bookingId) {
+                          await releaseBookingHoldOnFailureAction({
+                            bookingId,
+                            reason: 'Customer closed checkout modal before payment completion',
+                          });
+                          setIsHoldActive(false);
+                          setRealtimeAvailabilityTick((t) => t + 1);
+                        }
+                        setIsCheckoutOpen(false);
+                      }}
+                      aria-label="Close checkout"
+                      className="p-1.5 rounded-full text-muted-foreground hover:text-foreground hover:bg-surface-muted transition-colors"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
               </div>
-            </div>
+
+              {/* Scrollable Sheet Body */}
+              <div className="flex-1 min-h-0 overflow-y-auto px-5 pt-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:p-6 space-y-4">
 
             {/* Role Mismatch Warning Banner */}
             {roleMismatchWarning && (
@@ -2336,11 +2361,11 @@ export function SpaceDetailClient({
                   )}
                 </div>
 
-                <div className="flex gap-2 pt-2">
+                <div className="flex gap-2 pt-2 pb-1">
                   <button
                     type="button"
                     onClick={() => setIsCheckoutOpen(false)}
-                    className="w-1/3 py-2 px-3 border border-border text-foreground font-semibold rounded-control hover:bg-surface-muted"
+                    className="w-1/3 min-h-[44px] py-2.5 px-3 border border-border text-foreground font-semibold rounded-control hover:bg-surface-muted"
                   >
                     Cancel
                   </button>
@@ -2348,7 +2373,7 @@ export function SpaceDetailClient({
                     type="button"
                     onClick={() => executeBookingHold()}
                     disabled={loading || (!selectedVehicleId && !newVehiclePlate.trim())}
-                    className="w-2/3 py-2 px-3 bg-primary hover:bg-primary-hover text-white font-bold rounded-control shadow transition-colors flex items-center justify-center gap-1.5 disabled:opacity-60"
+                    className="w-2/3 min-h-[44px] py-2.5 px-3 bg-primary hover:bg-primary-hover text-white font-bold rounded-control shadow transition-colors flex items-center justify-center gap-1.5 disabled:opacity-60"
                   >
                     {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <span>Lock 10-Min Hold & Continue</span>}
                   </button>
@@ -2546,9 +2571,11 @@ export function SpaceDetailClient({
                 </div>
               </div>
             )}
-          </div>
-        </div>
-      )}
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
 
       {showBookingCelebration && confirmedBookingRecord && (
         <BookingConfirmedCelebrationModal

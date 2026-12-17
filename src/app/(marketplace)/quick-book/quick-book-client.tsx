@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -225,6 +226,8 @@ export function QuickBookClient({
       const targetSort = opts?.sort !== undefined ? opts.sort : sortBy;
 
       if (!opts?.silent) setLoading(true);
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 10_000);
       try {
         const qs = new URLSearchParams();
         if (targetLat !== undefined && targetLng !== undefined) {
@@ -238,10 +241,13 @@ export function QuickBookClient({
         if (targetVeh !== 'all') qs.set('vehicleType', targetVeh);
         qs.set('sortBy', targetSort);
 
-        const res = await fetch(`/api/quick-book/nearby?${qs.toString()}`, { cache: 'no-store' });
+        const res = await fetch(`/api/quick-book/nearby?${qs.toString()}`, {
+          cache: 'no-store',
+          signal: controller.signal,
+        });
         const data = await res.json();
         if (data.success) {
-          setGlobalConfig(data.globalConfig || globalConfig);
+          if (data.globalConfig) setGlobalConfig(data.globalConfig);
           setResults(data.results || []);
           setMatchedRadiusKm(data.matchedRadiusKm ?? null);
           setRadiusStepsTried(data.radiusStepsTried || []);
@@ -249,10 +255,11 @@ export function QuickBookClient({
       } catch {
         // Keep current results visible gracefully
       } finally {
+        clearTimeout(timeoutId);
         if (!opts?.silent) setLoading(false);
       }
     },
-    [coords, selectedCityId, selectedCityName, destination, durationMinutes, vehicleFilter, sortBy, globalConfig]
+    [coords, selectedCityId, selectedCityName, destination, durationMinutes, vehicleFilter, sortBy]
   );
 
   // Realtime availability updates across tabs / users
@@ -1367,31 +1374,38 @@ export function QuickBookClient({
       </section>
 
       {/* Streamlined Mobile-First Quick Book Checkout Drawer / Modal */}
-      {selectedCandidate && (
-        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
-          <div className="bg-surface w-full sm:max-w-lg rounded-t-2xl sm:rounded-card border border-border shadow-2xl max-h-[92vh] overflow-y-auto p-5 sm:p-6 space-y-5">
-            <div className="flex items-start justify-between gap-3 border-b border-border pb-3">
-              <div>
-                <div className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-primary">
-                  <Zap className="w-3.5 h-3.5 text-amber-500" />
-                  <span>Quick Book Instant Checkout</span>
+      {selectedCandidate &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div className="fixed inset-0 z-[110] bg-slate-950/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+            <div className="bg-surface w-full sm:max-w-lg rounded-t-2xl sm:rounded-card border border-border shadow-2xl max-h-[88dvh] sm:max-h-[90dvh] flex flex-col overflow-hidden">
+              <div className="px-5 pt-4 pb-3 sm:px-6 sm:pt-5 border-b border-border shrink-0 bg-surface">
+                <div className="w-12 h-1 bg-border rounded-full mx-auto mb-3 sm:hidden" />
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-primary">
+                      <Zap className="w-3.5 h-3.5 text-amber-500" />
+                      <span>Quick Book Instant Checkout</span>
+                    </div>
+                    <h2 className="text-lg font-extrabold text-foreground mt-0.5 truncate">
+                      {selectedCandidate.space.title}
+                    </h2>
+                    <p className="text-xs text-muted-foreground">
+                      {selectedCandidate.space.property?.area}, {selectedCandidate.space.property?.city} • {formatDurationLabel(durationMinutes)} starting now
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void releaseCurrentHoldIfNeeded()}
+                    className="p-1.5 rounded-full hover:bg-surface-muted text-muted-foreground shrink-0"
+                    aria-label="Close checkout"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
                 </div>
-                <h2 className="text-lg font-extrabold text-foreground mt-0.5">
-                  {selectedCandidate.space.title}
-                </h2>
-                <p className="text-xs text-muted-foreground">
-                  {selectedCandidate.space.property?.area}, {selectedCandidate.space.property?.city} • {formatDurationLabel(durationMinutes)} starting now
-                </p>
               </div>
-              <button
-                type="button"
-                onClick={() => void releaseCurrentHoldIfNeeded()}
-                className="p-1.5 rounded-full hover:bg-surface-muted text-muted-foreground"
-                aria-label="Close checkout"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
+
+              <div className="flex-1 min-h-0 overflow-y-auto px-5 pt-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:p-6 space-y-5">
 
             {confirmedPass ? (
               <div className="space-y-4 py-2">
@@ -1822,9 +1836,11 @@ export function QuickBookClient({
                 </div>
               </>
             )}
-          </div>
-        </div>
-      )}
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   );
 }
