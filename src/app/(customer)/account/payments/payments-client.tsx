@@ -394,21 +394,23 @@ export function PaymentsClient({
                 </span>
               </div>
               <div className="flex justify-between py-1 border-b border-border/50">
-                <span className="text-muted-foreground">Base Parking Fee</span>
+                <span className="text-muted-foreground">Parking Charge</span>
                 <span className="font-mono font-semibold text-foreground">
-                  ₹{Number(selectedReceipt.base_amount).toFixed(2)}
+                  ₹{Number(selectedReceipt.total_amount).toFixed(2)}
                 </span>
               </div>
               <div className="flex justify-between py-1 border-b border-border/50">
-                <span className="text-muted-foreground">Platform Service Fee (15%)</span>
-                <span className="font-mono font-semibold text-foreground">
-                  ₹{Number(selectedReceipt.platform_fee).toFixed(2)}
+                <span className="text-muted-foreground">Platform Convenience Fee</span>
+                <span className="font-mono font-semibold text-emerald-700">
+                  ₹0.00
                 </span>
               </div>
               <div className="flex justify-between py-1 border-b border-border/50">
-                <span className="text-muted-foreground">GST (18% on Platform Fee)</span>
+                <span className="text-muted-foreground">Payment Reference</span>
                 <span className="font-mono font-semibold text-foreground">
-                  ₹{Number(selectedReceipt.tax_amount).toFixed(2)}
+                  {selectedReceipt.payment_status === 'captured' || ['confirmed', 'active', 'completed'].includes(selectedReceipt.status)
+                    ? `Verified (${selectedReceipt.booking_reference})`
+                    : selectedReceipt.payment_status || 'Pending'}
                 </span>
               </div>
               <div className="flex justify-between py-2 border-t-2 border-border text-sm">
@@ -420,7 +422,10 @@ export function PaymentsClient({
             </div>
 
             <div className="p-3 bg-surface-muted rounded-control text-[11px] text-muted-foreground">
-              <span>Payment Gateway: Razorpay India Ltd. • Payment Method: UPI / Netbanking • Transaction Status: Captured</span>
+              <span>
+                Payment Gateway: Razorpay India Ltd. • Payment Status:{' '}
+                {(selectedReceipt.payment_status || 'pending').toUpperCase()} • Zero Customer Convenience Fee
+              </span>
             </div>
 
             <div className="flex justify-end gap-2 pt-2">

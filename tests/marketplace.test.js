@@ -3,22 +3,21 @@ import assert from 'node:assert/strict';
 
 describe('ParkBnB Core Business Logic & Pricing Engine', () => {
   // Test Pricing Calculation
-  test('Pricing calculation calculates base amount, 15% platform fee, and 18% GST on fee accurately', () => {
+  test('Pricing calculation calculates gross amount, 10% platform commission, and 90% owner payout with ₹0 customer fee', () => {
     const hourlyRate = 40.00;
     const durationHours = 4;
     const baseAmount = hourlyRate * durationHours; // 160.00
-    const platformRate = 0.15;
-    const platformFee = Math.round(baseAmount * platformRate * 100) / 100; // 24.00
-    const gstRate = 0.18;
-    const taxAmount = Math.round(platformFee * gstRate * 100) / 100; // 4.32
-    const totalAmount = Math.round((baseAmount + platformFee + taxAmount) * 100) / 100; // 188.32
-    const providerPayout = baseAmount; // 160.00
+    const platformRate = 0.10;
+    const platformFee = Math.round(baseAmount * platformRate * 100) / 100; // 16.00
+    const taxAmount = 0; // ₹0 customer fee
+    const totalAmount = baseAmount; // 160.00
+    const providerPayout = Math.round((totalAmount - platformFee) * 100) / 100; // 144.00
 
     assert.equal(baseAmount, 160.00);
-    assert.equal(platformFee, 24.00);
-    assert.equal(taxAmount, 4.32);
-    assert.equal(totalAmount, 188.32);
-    assert.equal(providerPayout, 160.00);
+    assert.equal(platformFee, 16.00);
+    assert.equal(taxAmount, 0);
+    assert.equal(totalAmount, 160.00);
+    assert.equal(providerPayout, 144.00);
   });
 
   // Test Concurrency & Overlapping Interval Math

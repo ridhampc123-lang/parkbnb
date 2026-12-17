@@ -139,22 +139,56 @@ export function QuickBookSettingsPanel({
           </p>
         </div>
 
-        <label className="inline-flex items-center gap-2.5 cursor-pointer px-3.5 py-2 rounded-control border border-border bg-surface-muted/60">
-          <input
-            type="checkbox"
-            checked={enabled}
-            disabled={Boolean(initialSettings.admin_disabled)}
-            onChange={(e) => setEnabled(e.target.checked)}
-            className="w-4 h-4 accent-primary"
-          />
-          <span className="text-xs font-bold text-foreground">
-            {initialSettings.admin_disabled
-              ? 'Restricted by Admin'
-              : enabled
-                ? 'Quick Book Enabled'
-                : 'Quick Book Paused'}
-          </span>
-        </label>
+        <div className="flex flex-col sm:items-end gap-1.5">
+          <div className="flex items-center gap-2.5">
+            <span
+              className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider border ${
+                initialSettings.admin_disabled
+                  ? 'bg-red-50 text-red-700 border-red-200'
+                  : enabled
+                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                    : 'bg-slate-100 text-slate-700 border-slate-300'
+              }`}
+            >
+              {initialSettings.admin_disabled
+                ? 'Restricted by Admin'
+                : enabled
+                  ? 'Quick Book Active'
+                  : 'Quick Book Off'}
+            </span>
+
+            <button
+              type="button"
+              role="switch"
+              aria-checked={enabled}
+              disabled={Boolean(initialSettings.admin_disabled)}
+              onClick={() => setEnabled((prev) => !prev)}
+              className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-control border text-xs font-bold transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
+                enabled
+                  ? 'bg-primary text-white border-primary hover:bg-primary-hover'
+                  : 'bg-surface-muted text-foreground border-border hover:bg-surface'
+              }`}
+            >
+              <span
+                className={`w-7 h-4 rounded-full relative transition-colors ${
+                  enabled ? 'bg-white/25' : 'bg-slate-300'
+                }`}
+              >
+                <span
+                  className={`absolute top-0.5 w-3 h-3 rounded-full bg-white transition-transform ${
+                    enabled ? 'left-3.5' : 'left-0.5'
+                  }`}
+                />
+              </span>
+              <span>{enabled ? 'Turn Off Quick Book' : 'Enable Quick Book'}</span>
+            </button>
+          </div>
+          <p className="text-[11px] text-muted-foreground">
+            {enabled
+              ? 'Drivers can book & arrive immediately without advance scheduling.'
+              : 'Instant arrivals are off. Drivers can only make advance scheduled bookings.'}
+          </p>
+        </div>
       </div>
 
       {feedback && (
@@ -187,6 +221,15 @@ export function QuickBookSettingsPanel({
       )}
 
       <form onSubmit={handleSave} className="space-y-4">
+        {!enabled ? (
+          <div className="p-4 rounded-control bg-surface-muted/70 border border-border text-xs text-muted-foreground space-y-1">
+            <p className="font-bold text-foreground">Quick Book (Instant Arrival) is currently turned off.</p>
+            <p>
+              Toggle <strong>Enable Quick Book</strong> above if you want drivers to find and book this space for immediate arrival, then save your changes.
+            </p>
+          </div>
+        ) : (
+        <>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
           <div>
             <label className="block text-xs font-bold text-foreground mb-1 flex items-center gap-1">
@@ -349,6 +392,8 @@ export function QuickBookSettingsPanel({
             })}
           </div>
         </div>
+        </>
+        )}
 
         <div className="pt-2 border-t border-border flex justify-end">
           <button

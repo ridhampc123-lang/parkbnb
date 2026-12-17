@@ -5,6 +5,8 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { registerAction } from '@/server/actions/auth-actions';
 import { AccountCreatedCelebrationModal } from '@/components/ui/celebration-modals';
+import { getLoginPortalContext, getPortalHomePath, isRedirectAllowedForRole } from '@/lib/auth/rbac';
+import { clearPendingBookingIntents } from '@/lib/ui/pending-booking-intent';
 import {
   isStaleServerActionError,
   recoverFromStaleServerAction,
@@ -57,17 +59,22 @@ function RegisterForm() {
   const [acceptOwnerTerms, setAcceptOwnerTerms] = useState(false);
   const [marketingConsent, setMarketingConsent] = useState(false);
 
-  function resolvePostRegisterUrl(): string {
+  function resolvePostRegisterUrl(registeredRole?: string): string {
+    const effectiveRole = registeredRole || role;
+    if (effectiveRole !== 'customer') {
+      clearPendingBookingIntents();
+      return getPortalHomePath(effectiveRole);
+    }
     const target = searchParams.get('redirect') || searchParams.get('next');
-    if (target && target.startsWith('/') && !target.startsWith('//')) {
+    if (target && isRedirectAllowedForRole(target, effectiveRole)) {
       return target;
     }
-    return role === 'provider' ? '/host' : '/account';
+    return '/account';
   }
 
   function handleCelebrationProceed() {
     setShowCelebration(false);
-    const destination = resolvePostRegisterUrl();
+    const destination = resolvePostRegisterUrl(createdUserData?.role || role);
     if (typeof window !== 'undefined') {
       window.location.assign(destination);
     } else {
@@ -198,6 +205,16 @@ function RegisterForm() {
           Parking Space Host
         </button>
       </div>
+
+      {role === 'provider' &&
+        getLoginPortalContext(searchParams.get('redirect') || searchParams.get('next')) === 'customer_booking' && (
+          <div className="p-3 bg-amber-50 border border-amber-300 text-amber-950 rounded-control text-[11px] flex items-start gap-2">
+            <AlertCircle className="w-4 h-4 text-amber-700 mt-0.5 shrink-0" />
+            <span>
+              <strong>Note:</strong> Parking Space Host accounts open the <strong>Host Portal</strong> to list spaces and cannot book parking as a driver. Switch to <strong>Driver / Customer</strong> above if you want to book parking.
+            </span>
+          </div>
+        )}
 
       {error && (
         <div className="p-3.5 bg-red-50 border border-red-200 text-red-800 rounded-control text-xs space-y-2">

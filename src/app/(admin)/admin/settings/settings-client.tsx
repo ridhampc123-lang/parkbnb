@@ -34,7 +34,13 @@ import {
   Car
 } from 'lucide-react';
 
-export function SettingsClient({ initialSettings }: { initialSettings: PlatformSettings }) {
+export function SettingsClient({
+  initialSettings,
+  canManageGlobalCommission = false,
+}: {
+  initialSettings: PlatformSettings;
+  canManageGlobalCommission?: boolean;
+}) {
   const router = useRouter();
   const [settings, setSettings] = useState<PlatformSettings>(initialSettings);
   const [commissionPercent, setCommissionPercent] = useState<number>(settings.platformCommissionRate * 100);
@@ -124,15 +130,18 @@ export function SettingsClient({ initialSettings }: { initialSettings: PlatformS
     setIsSaving(true);
     setFeedback(null);
 
-    const res = await updatePlatformSettingsAction({
-      platformCommissionRate: commissionPercent / 100,
-      gstRate: gstPercent / 100,
+    const payload: Partial<PlatformSettings> = {
       temporaryHoldMinutes: holdMinutes,
       cancellationWindowHours: cancellationHours,
       emergencyMaintenanceMode: maintenanceMode,
       supportHotline: hotline,
       supportEmail: email,
-    });
+    };
+    if (canManageGlobalCommission) {
+      payload.platformCommissionRate = commissionPercent / 100;
+      payload.gstRate = 0;
+    }
+    const res = await updatePlatformSettingsAction(payload);
 
     setIsSaving(false);
 
@@ -401,40 +410,41 @@ export function SettingsClient({ initialSettings }: { initialSettings: PlatformS
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
             <div>
               <label className="block text-slate-300 font-semibold mb-1">
-                Standard Platform Convenience Fee (%)
-              </label>
-              <div className="relative">
-                <input
-                  type="number"
-                  min={5}
-                  max={30}
-                  step={0.5}
-                  value={commissionPercent}
-                  onChange={e => setCommissionPercent(Number(e.target.value))}
-                  className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-white font-mono font-bold focus:outline-none focus:border-cyan-500"
-                />
-                <span className="absolute right-3 top-2 text-slate-500 font-mono font-bold">%</span>
-              </div>
-              <p className="text-[10px] text-slate-500 mt-1">Applied to customer base rate (default 15.0%).</p>
-            </div>
-
-            <div>
-              <label className="block text-slate-300 font-semibold mb-1">
-                GST on Platform Service Fee (%)
+                ParkXora Marketplace Commission (%) {!canManageGlobalCommission && '— Super Admin Only'}
               </label>
               <div className="relative">
                 <input
                   type="number"
                   min={0}
-                  max={28}
-                  step={1}
-                  value={gstPercent}
-                  onChange={e => setGstPercent(Number(e.target.value))}
-                  className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-white font-mono font-bold focus:outline-none focus:border-cyan-500"
+                  max={50}
+                  step={0.5}
+                  disabled={!canManageGlobalCommission}
+                  value={commissionPercent}
+                  onChange={e => setCommissionPercent(Number(e.target.value))}
+                  className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-white font-mono font-bold focus:outline-none focus:border-cyan-500 disabled:opacity-50"
                 />
                 <span className="absolute right-3 top-2 text-slate-500 font-mono font-bold">%</span>
               </div>
-              <p className="text-[10px] text-slate-500 mt-1">Statutory GST on platform service charges (default 18.0%).</p>
+              <p className="text-[10px] text-slate-500 mt-1">
+                Deducted from gross booking price (default 10.0%). Super Admin only; see Payments & Commission for effective dates & impact preview.
+              </p>
+            </div>
+
+            <div>
+              <label className="block text-slate-300 font-semibold mb-1">
+                Customer Convenience Fee (%)
+              </label>
+              <div className="relative">
+                <input
+                  type="number"
+                  disabled
+                  value={0}
+                  onChange={() => setGstPercent(0)}
+                  className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-emerald-400 font-mono font-bold opacity-75"
+                />
+                <span className="absolute right-3 top-2 text-slate-500 font-mono font-bold">%</span>
+              </div>
+              <p className="text-[10px] text-slate-500 mt-1">Customers pay ₹0 convenience fee (100% transparent pricing).</p>
             </div>
           </div>
         </div>

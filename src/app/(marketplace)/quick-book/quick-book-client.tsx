@@ -32,8 +32,10 @@ import {
   CancellationPolicy,
   City,
   CustomerVehicle,
+  UserRole,
   VehicleType,
 } from '@/types/database';
+import { getPortalHomePath } from '@/lib/auth/rbac';
 import {
   GlobalQuickBookConfig,
   QuickBookCandidateResult,
@@ -50,6 +52,7 @@ import {
 } from '@/server/actions/otp-actions';
 import { loginAction } from '@/server/actions/auth-actions';
 import {
+  clearPendingBookingIntents,
   consumePendingQuickBookIntent,
   savePendingQuickBookIntent,
 } from '@/lib/ui/pending-booking-intent';
@@ -73,6 +76,7 @@ interface QuickBookClientProps {
   initialDurationMinutes: number;
   activePolicy: CancellationPolicy | null;
   initialVehicles: CustomerVehicle[];
+  viewerRole?: UserRole | null;
   user: {
     id: string;
     fullName: string;
@@ -128,10 +132,12 @@ export function QuickBookClient({
   initialDurationMinutes,
   activePolicy,
   initialVehicles,
+  viewerRole = null,
   user,
 }: QuickBookClientProps) {
   const router = useRouter();
   usePortalRealtimeSync({ role: 'public', autoRefreshRouter: false });
+  const isNonCustomerSignedIn = Boolean(viewerRole && viewerRole !== 'customer');
 
   const [globalConfig, setGlobalConfig] = useState<GlobalQuickBookConfig>(initialGlobalConfig);
   const [results, setResults] = useState<QuickBookCandidateResult[]>(initialDiscovery.results);
@@ -182,6 +188,13 @@ export function QuickBookClient({
   const [policyAccepted, setPolicyAccepted] = useState(false);
   const [drawerLoading, setDrawerLoading] = useState(false);
   const [drawerError, setDrawerError] = useState<string | null>(null);
+  const [drawerRoleWarning, setDrawerRoleWarning] = useState<{
+    title: string;
+    message: string;
+    expectedPortalPath: string;
+    expectedPortalLabel: string;
+  } | null>(null);
+  const [topRoleWarning, setTopRoleWarning] = useState<string | null>(null);
   const [confirmedPass, setConfirmedPass] = useState<{
     bookingId: string;
     bookingRef: string;
@@ -369,6 +382,10 @@ export function QuickBookClient({
 
   // Restore any pending Quick Book reservation automatically upon returning logged-in from /login or /register
   useEffect(() => {
+    if (isNonCustomerSignedIn) {
+      clearPendingBookingIntents();
+      return;
+    }
     if (!currentUser) return;
     const pending = consumePendingQuickBookIntent();
     if (!pending) return;
@@ -411,6 +428,16 @@ export function QuickBookClient({
   }, [currentUser, results, vehicles, newVehicleType, lockHoldForCandidate]);
 
   function openCheckoutDrawer(candidate: QuickBookCandidateResult) {
+    if (isNonCustomerSignedIn) {
+      clearPendingBookingIntents();
+      setTopRoleWarning(
+        viewerRole === 'provider'
+          ? 'You are signed in as a Parking Owner (Host). Parking Owners cannot book parking or open the Driver Quick Book panel.'
+          : 'Staff / Admin accounts cannot book parking from the Driver Quick Book panel.'
+      );
+      return;
+    }
+    setTopRoleWarning(null);
     setSelectedCandidate(candidate);
     setActiveHold(null);
     setHoldBookingId(null);
@@ -419,6 +446,7 @@ export function QuickBookClient({
     setHoldSecondsLeft(0);
     setPolicyAccepted(false);
     setDrawerError(null);
+    setDrawerRoleWarning(null);
     setConfirmedPass(null);
     setAuthOtp('');
     setAuthOtpSent(false);
@@ -450,29 +478,55 @@ export function QuickBookClient({
 
     setAuthLoading(true);
     setDrawerError(null);
+    setDrawerRoleWarning(null);
     try {
       const fd = new FormData();
       fd.append('email', authEmail.trim());
       fd.append('password', authPassword);
+      fd.append('portalContext', 'customer_booking');
       const res = await loginAction(fd);
 
-      if (res?.error || !res?.success) {
+      if (res?.error || !res?.success || res?.role !== 'customer') {
         setAuthLoading(false);
+        const resAny = res as any;
+        if (resAny?.code?.startsWith('ROLE_MISMATCH') || (res?.role && res.role !== 'customer')) {
+          clearPendingBookingIntents();
+          setAuthPassword('');
+          setDrawerRoleWarning({
+            title: resAny?.title || 'Parking Owner / Staff Account Cannot Book',
+            message:
+              res?.error ||
+              'Only Driver / Customer accounts can reserve Quick Book spots. Please sign in with a Driver account.',
+            expectedPortalPath: resAny?.expectedPortalPath || getPortalHomePath(res?.role),
+            expectedPortalLabel:
+              resAny?.expectedPortalLabel || (res?.role === 'provider' ? 'Host Portal' : 'Admin Console'),
+          });
+          return;
+        }
         setDrawerError(res?.error || 'Invalid email or password.');
         return;
       }
 
       const mem = await getCustomerMemoryAction();
+      if (!mem.isAuthenticated || !mem.profile || mem.profile.role !== 'customer') {
+        setAuthLoading(false);
+        setDrawerRoleWarning({
+          title: 'Driver Account Required',
+          message:
+            'Only Driver / Customer accounts can reserve Quick Book spots. Please sign in with a Driver account.',
+          expectedPortalPath: getPortalHomePath(mem.profile?.role),
+          expectedPortalLabel: mem.profile?.role === 'provider' ? 'Host Portal' : 'Admin Console',
+        });
+        return;
+      }
       const loadedVehicles = mem.vehicles || [];
       setVehicles(loadedVehicles);
-      if (mem.profile) {
-        setCurrentUser({
-          id: mem.profile.id,
-          fullName: mem.profile.full_name || 'Verified Driver',
-          phone: mem.profile.phone || '',
-          email: mem.profile.email || authEmail.trim(),
-        });
-      }
+      setCurrentUser({
+        id: mem.profile.id,
+        fullName: mem.profile.full_name || 'Verified Driver',
+        phone: mem.profile.phone || '',
+        email: mem.profile.email || authEmail.trim(),
+      });
 
       const defaultVehId = loadedVehicles.find((v) => v.is_default)?.id || loadedVehicles[0]?.id || '';
       const resolvedVehId = newVehiclePlate.trim() ? '' : selectedVehicleId || defaultVehId;
@@ -535,11 +589,41 @@ export function QuickBookClient({
 
     setAuthLoading(true);
     setDrawerError(null);
+    setDrawerRoleWarning(null);
     try {
-      const res = await verifyOtpAction({ phone: cleanPhone, otp: authOtp.trim() });
+      const res = await verifyOtpAction({
+        phone: cleanPhone,
+        otp: authOtp.trim(),
+        portalContext: 'customer_booking',
+      });
       if (res.error || !res.success || !res.profile) {
         setAuthLoading(false);
+        const resAny = res as any;
+        if (resAny?.code?.startsWith('ROLE_MISMATCH')) {
+          clearPendingBookingIntents();
+          setAuthOtp('');
+          setDrawerRoleWarning({
+            title: resAny.title || 'Parking Owner / Staff Account Cannot Book',
+            message: res.error || 'Only Driver / Customer accounts can book parking.',
+            expectedPortalPath: resAny.expectedPortalPath || '/host',
+            expectedPortalLabel: resAny.expectedPortalLabel || 'Host Portal',
+          });
+          return;
+        }
         setDrawerError(res.error || 'Verification failed. Please check the code.');
+        return;
+      }
+      if (res.profile.role !== 'customer') {
+        clearPendingBookingIntents();
+        setAuthLoading(false);
+        setAuthOtp('');
+        setDrawerRoleWarning({
+          title: 'Parking Owner / Staff Account Cannot Book',
+          message:
+            'Only Driver / Customer accounts can reserve Quick Book spots. Please sign in with a Driver account.',
+          expectedPortalPath: getPortalHomePath(res.profile.role),
+          expectedPortalLabel: res.profile.role === 'provider' ? 'Host Portal' : 'Admin Console',
+        });
         return;
       }
 
@@ -582,6 +666,10 @@ export function QuickBookClient({
 
   async function handleLockHold() {
     if (!selectedCandidate) return;
+    if (isNonCustomerSignedIn) {
+      setDrawerError('Only Driver / Customer accounts can reserve Quick Book parking spots.');
+      return;
+    }
     if (!currentUser) {
       if (authOtpSent && /^\d{6}$/.test(authOtp.trim())) {
         await handleInlineVerifyAndReserve();
@@ -705,9 +793,13 @@ export function QuickBookClient({
           return;
         }
 
+        const resolvedBookingId = (confirmRes as any)?.booking?.id || holdBookingId;
+        const resolvedBookingRef =
+          (confirmRes as any)?.booking?.booking_reference || holdBookingRef || 'PKB-QUICK';
+
         setConfirmedPass({
-          bookingId: holdBookingId,
-          bookingRef: holdBookingRef || 'PKB-QUICK',
+          bookingId: resolvedBookingId,
+          bookingRef: resolvedBookingRef,
           spaceTitle: selectedCandidate.space.title,
           endTime: activeHold.end_time,
           navUrl,
@@ -975,6 +1067,33 @@ export function QuickBookClient({
 
       {/* Main Discovery Results */}
       <section className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 space-y-4">
+        {(isNonCustomerSignedIn || topRoleWarning) && (
+          <div className="p-4 rounded-card bg-amber-50 border-2 border-amber-300 text-amber-950 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
+            <div className="flex items-start gap-2.5">
+              <AlertCircle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+              <div className="space-y-0.5">
+                <div className="font-extrabold">
+                  {viewerRole === 'provider'
+                    ? 'Signed in as Parking Owner (Host) — Booking Disabled'
+                    : 'Staff / Admin Account — Booking Disabled'}
+                </div>
+                <p className="text-[11px] text-amber-900">
+                  {topRoleWarning ||
+                    (viewerRole === 'provider'
+                      ? 'Parking Owners cannot reserve Quick Book parking from the Driver panel. Please sign in with a Driver / Customer account to book.'
+                      : 'Staff / Admin accounts cannot reserve Quick Book parking from the Driver panel.')}
+                </p>
+              </div>
+            </div>
+            <Link
+              href={getPortalHomePath(viewerRole)}
+              className="px-3.5 py-2 bg-primary hover:bg-primary-hover text-white text-xs font-bold rounded-control shrink-0 text-center"
+            >
+              Open {viewerRole === 'provider' ? 'Host Portal' : 'Admin Console'} &rarr;
+            </Link>
+          </div>
+        )}
+
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
           <div className="flex items-center gap-2">
             <span className="font-bold text-foreground">
@@ -992,7 +1111,7 @@ export function QuickBookClient({
             )}
           </div>
           <span className="text-[11px]">
-            Instant start • {formatDurationLabel(durationMinutes)} prorated pricing (GST incl.)
+            Instant start • {formatDurationLabel(durationMinutes)} prorated pricing • ₹0 convenience fee
           </span>
         </div>
 
@@ -1105,15 +1224,17 @@ export function QuickBookClient({
                     </div>
                     <button
                       type="button"
-                      disabled={!isAvail}
+                      disabled={isNonCustomerSignedIn || !isAvail}
                       onClick={() => openCheckoutDrawer(item)}
                       className={`px-3.5 py-2 rounded-control text-xs font-bold shrink-0 ${
-                        isAvail
-                          ? 'bg-primary hover:bg-primary-hover text-white'
-                          : 'bg-slate-200 text-slate-500 cursor-not-allowed'
+                        isNonCustomerSignedIn
+                          ? 'bg-amber-100 text-amber-900 border border-amber-300 cursor-not-allowed'
+                          : isAvail
+                            ? 'bg-primary hover:bg-primary-hover text-white'
+                            : 'bg-slate-200 text-slate-500 cursor-not-allowed'
                       }`}
                     >
-                      {isAvail ? 'Park Now' : 'Held / Full'}
+                      {isNonCustomerSignedIn ? 'Driver Only' : isAvail ? 'Park Now' : 'Held / Full'}
                     </button>
                   </div>
                 );
@@ -1210,16 +1331,26 @@ export function QuickBookClient({
                   <div className="flex items-center gap-2 pt-1">
                     <button
                       type="button"
-                      disabled={!isAvailable || !globalConfig.quickBookEnabled}
+                      disabled={isNonCustomerSignedIn || !isAvailable || !globalConfig.quickBookEnabled}
                       onClick={() => openCheckoutDrawer(item)}
                       className={`flex-1 min-h-[42px] px-3 py-2 rounded-control text-xs font-bold flex items-center justify-center gap-1.5 transition-colors ${
-                        isAvailable && globalConfig.quickBookEnabled
-                          ? 'bg-primary hover:bg-primary-hover text-white shadow-xs'
-                          : 'bg-surface-muted text-muted-foreground cursor-not-allowed'
+                        isNonCustomerSignedIn
+                          ? 'bg-amber-100 text-amber-900 border border-amber-300 cursor-not-allowed'
+                          : isAvailable && globalConfig.quickBookEnabled
+                            ? 'bg-primary hover:bg-primary-hover text-white shadow-xs'
+                            : 'bg-surface-muted text-muted-foreground cursor-not-allowed'
                       }`}
                     >
                       <Zap className="w-3.5 h-3.5" />
-                      <span>{isAvailable ? 'Book Now' : isHeld ? 'Held' : 'Unavailable'}</span>
+                      <span>
+                        {isNonCustomerSignedIn
+                          ? 'Driver Account Only'
+                          : isAvailable
+                            ? 'Book Now'
+                            : isHeld
+                              ? 'Held'
+                              : 'Unavailable'}
+                      </span>
                     </button>
                     <Link
                       href={`/parking/${item.space.id}`}
@@ -1296,13 +1427,21 @@ export function QuickBookClient({
                     <span>Navigate to Parking</span>
                     <ExternalLink className="w-3.5 h-3.5" />
                   </a>
-                  <Link
-                    href={`/account/bookings/${confirmedPass.bookingId}`}
-                    className="flex-1 min-h-[44px] px-4 py-2.5 bg-primary hover:bg-primary-hover text-white text-xs font-bold rounded-control flex items-center justify-center gap-1.5"
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!confirmedPass?.bookingId) return;
+                      if (typeof document !== 'undefined') {
+                        document.body.style.overflow = '';
+                        document.body.style.pointerEvents = '';
+                      }
+                      window.location.assign(`/account/bookings/${confirmedPass.bookingId}`);
+                    }}
+                    className="flex-1 min-h-[44px] px-4 py-2.5 bg-primary hover:bg-primary-hover text-white text-xs font-bold rounded-control flex items-center justify-center gap-1.5 cursor-pointer"
                   >
                     <span>Open Digital Pass</span>
                     <ArrowRight className="w-4 h-4" />
-                  </Link>
+                  </button>
                 </div>
               </div>
             ) : (
@@ -1323,6 +1462,43 @@ export function QuickBookClient({
                       {holdSecondsLeft > 0 ? 'Spot locked for you:' : 'Hold expired — re-lock spot'}
                     </span>
                     <span className="font-mono text-sm">{formatCountdown(holdSecondsLeft)}</span>
+                  </div>
+                )}
+
+                {drawerRoleWarning && (
+                  <div className="p-3.5 rounded-control bg-amber-50 border-2 border-amber-400 text-amber-950 text-xs space-y-2 shadow-sm">
+                    <div className="flex items-start gap-2 font-extrabold">
+                      <AlertCircle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                      <span>{drawerRoleWarning.title}</span>
+                    </div>
+                    <p className="text-[11px] text-amber-900 leading-relaxed">
+                      {drawerRoleWarning.message}
+                    </p>
+                    <div className="flex flex-wrap gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDrawerRoleWarning(null);
+                          setDrawerError(null);
+                        }}
+                        className="py-1.5 px-3 bg-white border border-amber-400 text-amber-950 font-semibold rounded-control text-[11px] hover:bg-amber-100"
+                      >
+                        Use Driver Account
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          clearPendingBookingIntents();
+                          setSelectedCandidate(null);
+                          router.push(
+                            drawerRoleWarning.expectedPortalPath === '/admin' ? '/admin/login' : '/login'
+                          );
+                        }}
+                        className="py-1.5 px-3 bg-primary text-white font-semibold rounded-control text-[11px] hover:bg-primary-hover"
+                      >
+                        Sign In to {drawerRoleWarning.expectedPortalLabel} &rarr;
+                      </button>
+                    </div>
                   </div>
                 )}
 
@@ -1406,12 +1582,8 @@ export function QuickBookClient({
                       <span>₹{Number(holdPricing.baseAmount).toFixed(2)}</span>
                     </div>
                     <div className="flex justify-between text-muted-foreground">
-                      <span>Platform Service Fee</span>
-                      <span>₹{Number(holdPricing.platformFee).toFixed(2)}</span>
-                    </div>
-                    <div className="flex justify-between text-muted-foreground">
-                      <span>GST (18%)</span>
-                      <span>₹{Number(holdPricing.taxAmount).toFixed(2)}</span>
+                      <span>Platform Convenience Fee</span>
+                      <span className="text-emerald-700 font-semibold">₹0.00</span>
                     </div>
                     <div className="flex justify-between font-extrabold text-sm text-foreground pt-2 border-t border-border">
                       <span>Total Payable</span>

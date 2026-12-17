@@ -15,9 +15,10 @@ export async function GET(req: NextRequest) {
 
   const limitParam = Number(req.nextUrl.searchParams.get('limit') || '60');
   const limit = Number.isFinite(limitParam) ? Math.min(200, Math.max(1, limitParam)) : 60;
+  const unreadOnly = req.nextUrl.searchParams.get('unreadOnly') === 'true';
 
   const [inbox, preferences, devices] = await Promise.all([
-    notificationService.getUserNotifications(session.user.id, limit),
+    notificationService.getUserNotifications(session.user.id, limit, { unreadOnly }),
     notificationService.getPreferences(session.user.id),
     notificationService.getUserDevicesForClient(session.user.id, false),
   ]);

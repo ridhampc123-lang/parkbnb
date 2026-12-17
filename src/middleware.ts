@@ -14,11 +14,17 @@ const MAINTENANCE_EXEMPT_API_PREFIXES = [
   '/api/realtime/booking/',
 ];
 
+let cachedMaintenance: { active: boolean; expiresAt: number } | null = null;
+
 async function isMaintenanceModeActive(
   request: NextRequest,
   supabaseUrl?: string,
   supabaseAnonKey?: string
 ): Promise<boolean> {
+  if (cachedMaintenance && Date.now() < cachedMaintenance.expiresAt) {
+    return cachedMaintenance.active;
+  }
+
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 1200);
 
@@ -35,7 +41,9 @@ async function isMaintenanceModeActive(
       });
       if (res.ok) {
         const rows = (await res.json()) as Array<{ emergency_maintenance_mode?: boolean }>;
-        return Boolean(rows?.[0]?.emergency_maintenance_mode);
+        const active = Boolean(rows?.[0]?.emergency_maintenance_mode);
+        cachedMaintenance = { active, expiresAt: Date.now() + 5000 };
+        return active;
       }
       // If platform_settings table isn't migrated yet (404), fall through to /api/maintenance/status
     }
@@ -52,7 +60,9 @@ async function isMaintenanceModeActive(
     });
     if (res.ok) {
       const data = (await res.json()) as { maintenanceMode?: boolean };
-      return Boolean(data?.maintenanceMode);
+      const active = Boolean(data?.maintenanceMode);
+      cachedMaintenance = { active, expiresAt: Date.now() + 5000 };
+      return active;
     }
   } catch {
     // Non-blocking fallback: server layouts & actions also enforce maintenance lock

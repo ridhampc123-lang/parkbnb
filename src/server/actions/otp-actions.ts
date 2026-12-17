@@ -12,6 +12,7 @@ import { signSessionToken, hashOtp, verifyOtpHash } from '@/lib/auth/session-tok
 import { generateCustomerPublicId } from '@/lib/privacy/customer-privacy';
 import { Profile, CustomerVehicle, VehicleType } from '@/types/database';
 import { ensureServiceNotInMaintenance } from '@/lib/maintenance/maintenance-service';
+import { getRoleMismatchMessage, LoginPortalContext } from '@/lib/auth/rbac';
 
 function cleanPhoneNumber(phone: string): string {
   return phone.replace(/\D/g, '').slice(-10);
@@ -135,11 +136,12 @@ export async function verifyOtpAction(params: {
     fullName?: string;
     email?: string;
   };
+  portalContext?: LoginPortalContext;
 }) {
   try {
   const maintBlock = await ensureServiceNotInMaintenance();
   if (maintBlock) return { error: maintBlock.error };
-  const { phone, otp, customerDetails } = params;
+  const { phone, otp, customerDetails, portalContext } = params;
 
   if (!phone || !isValidIndianPhone(phone)) {
     return { error: 'Invalid mobile number.' };
@@ -204,6 +206,34 @@ export async function verifyOtpAction(params: {
   // 4. Customer Profile Resolution / Creation
   let profile = (await repository.getProfileByPhone(cleanPhone)) || store.getProfileByPhone(cleanPhone);
   let isNewCustomer = false;
+
+  if (profile) {
+    if (profile.status === 'suspended') {
+      return {
+        error: 'This account is suspended. Please contact ParkBnB Support for assistance.',
+        code: 'ACCOUNT_SUSPENDED',
+      };
+    }
+    const mismatch = getRoleMismatchMessage(profile.role, portalContext || 'general');
+    if (mismatch) {
+      return {
+        error: mismatch.message,
+        code: mismatch.code,
+        title: mismatch.title,
+        accountRole: mismatch.actualRole,
+        expectedPortalPath: mismatch.expectedPortalPath,
+        expectedPortalLabel: mismatch.expectedPortalLabel,
+      };
+    }
+  } else if (portalContext === 'host_portal' || portalContext === 'admin_portal') {
+    return {
+      error:
+        portalContext === 'host_portal'
+          ? 'No Parking Owner (Host) account is registered with this mobile number. Please register as a Parking Space Host or sign in with your Host email.'
+          : 'No Staff / Admin account is registered with this mobile number.',
+      code: 'ACCOUNT_NOT_FOUND',
+    };
+  }
 
   if (!profile) {
     // Brand new customer: Create verified customer profile
@@ -352,16 +382,21 @@ export async function getCustomerMemoryAction() {
     return {
       isAuthenticated: false,
       profile: null,
+      role: null,
+      canBook: false,
       vehicles: [],
     };
   }
 
-  const vehicles = await repository.getVehiclesByCustomer(session.user.id);
+  const isCustomer = session.role === 'customer';
+  const vehicles = isCustomer ? await repository.getVehiclesByCustomer(session.user.id) : [];
   const preferredVehicle = vehicles.find(v => v.is_default) || vehicles[0] || null;
 
   return {
     isAuthenticated: true,
     profile: session.profile,
+    role: session.role,
+    canBook: isCustomer,
     vehicles,
     preferredVehicle,
   };
@@ -380,6 +415,9 @@ export async function saveCustomerVehicleAction(params: {
   const session = await getServerSession();
   if (!session.isAuthenticated || !session.user) {
     return { error: 'Authentication required to save vehicle.' };
+  }
+  if (session.role !== 'customer') {
+    return { error: 'Only Driver / Customer accounts can save vehicles for booking.' };
   }
   const maintBlock = await ensureServiceNotInMaintenance(session.role);
   if (maintBlock) return { error: maintBlock.error };

@@ -17,6 +17,9 @@ export async function updateCustomerProfileAction(formData: FormData) {
   if (!session.isAuthenticated || !session.user) {
     return { error: 'Authentication required. Please sign in.' };
   }
+  if (session.role !== 'customer') {
+    return { error: 'Only Driver / Customer accounts can update driver profile settings.' };
+  }
   const maintBlock = await ensureServiceNotInMaintenance(session.role);
   if (maintBlock) return { error: maintBlock.error };
 
@@ -110,6 +113,9 @@ export async function getCustomerPaymentsAndRefundsAction() {
   if (!session.isAuthenticated || !session.user) {
     return { error: 'Authentication required.' };
   }
+  if (session.role !== 'customer') {
+    return { error: 'Only Driver / Customer accounts can access driver payment history.' };
+  }
   const maintBlock = await ensureServiceNotInMaintenance(session.role);
   if (maintBlock) return { error: maintBlock.error };
 
@@ -161,6 +167,9 @@ export async function requestBookingRefundAction(bookingId: string, reason: stri
   const session = await getServerSession();
   if (!session.isAuthenticated || !session.user) {
     return { error: 'Authentication required.' };
+  }
+  if (session.role !== 'customer') {
+    return { error: 'Only Driver / Customer accounts can submit booking refund requests.' };
   }
   const maintBlock = await ensureServiceNotInMaintenance(session.role);
   if (maintBlock) return { error: maintBlock.error };

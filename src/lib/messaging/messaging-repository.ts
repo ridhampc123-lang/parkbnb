@@ -161,18 +161,18 @@ class MessagingRepository {
           store.saveBookingConversation(conv, false);
           return conv;
         }
-      } catch {
-        // Fallback below
+      } catch (err) {
+        console.warn('[MessagingRepo] Failed to fetch booking_conversation:', err);
       }
-    }
-
-    if (localExisting) {
+    } else if (localExisting) {
       return localExisting;
     }
 
     const nowIso = new Date().toISOString();
     const created: BookingConversation = {
-      id: crypto.randomUUID(),
+      id: localExisting?.id && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(localExisting.id)
+        ? localExisting.id
+        : crypto.randomUUID(),
       booking_id: booking.id,
       space_id: booking.space_id,
       customer_id: booking.customer_id,
@@ -190,19 +190,16 @@ class MessagingRepository {
       try {
         const { data: inserted, error: insErr } = await supabase
           .from('booking_conversations')
-          .upsert(
-            {
-              id: created.id,
-              booking_id: validBookingId,
-              space_id: validSpaceId,
-              customer_id: validCustomerId,
-              provider_id: validProviderId,
-              status: 'active',
-              customer_unread_count: 0,
-              provider_unread_count: 0,
-            },
-            { onConflict: 'booking_id' }
-          )
+          .insert({
+            id: created.id,
+            booking_id: validBookingId,
+            space_id: validSpaceId,
+            customer_id: validCustomerId,
+            provider_id: validProviderId,
+            status: 'active',
+            customer_unread_count: 0,
+            provider_unread_count: 0,
+          })
           .select('*')
           .single();
 
@@ -211,9 +208,31 @@ class MessagingRepository {
           store.saveBookingConversation(persisted, false);
           return persisted;
         }
-      } catch {
-        // Graceful fallback to local store if DDL migration not yet run
+
+        // Handle concurrent insert race on unique(booking_id)
+        if (insErr?.code === '23505') {
+          const { data: raced } = await supabase
+            .from('booking_conversations')
+            .select('*')
+            .eq('booking_id', validBookingId)
+            .maybeSingle();
+          if (raced) {
+            const persisted = raced as BookingConversation;
+            store.saveBookingConversation(persisted, false);
+            return persisted;
+          }
+        }
+
+        if (insErr) {
+          console.error('[MessagingRepo] Failed to create booking_conversation:', insErr);
+        }
+      } catch (err) {
+        console.error('[MessagingRepo] Exception creating booking_conversation:', err);
       }
+    }
+
+    if (localExisting) {
+      return localExisting;
     }
 
     return store.saveBookingConversation(created);
@@ -445,7 +464,8 @@ class MessagingRepository {
         const convUpdate: Record<string, unknown> = { updated_at: nowIso };
         if (booking.customer_id === params.readerId) {
           convUpdate.customer_unread_count = 0;
-        } else if (booking.provider_id === params.readerId) {
+        }
+        if (booking.provider_id === params.readerId) {
           convUpdate.provider_unread_count = 0;
         }
         await supabase
@@ -515,14 +535,19 @@ class MessagingRepository {
       };
     }
 
-    const effectiveRole: BookingMessage['sender_role'] = isCustomer
-      ? 'customer'
-      : isProvider
-        ? 'provider'
-        : 'admin';
+    const effectiveRole: BookingMessage['sender_role'] =
+      isCustomer && isProvider
+        ? params.senderRole === 'provider'
+          ? 'provider'
+          : 'customer'
+        : isCustomer
+          ? 'customer'
+          : isProvider
+            ? 'provider'
+            : 'admin';
 
     const store = getLocalStore();
-    const conv = await this.ensureConversationForBooking(booking);
+    let conv = await this.ensureConversationForBooking(booking);
     const nowIso = new Date().toISOString();
 
     const msg: BookingMessage = {
@@ -552,7 +577,7 @@ class MessagingRepository {
     const supabase = await this.getAdminClient();
     if (supabase) {
       try {
-        const { error: msgErr } = await supabase.from('booking_messages').insert({
+        let { error: msgErr } = await supabase.from('booking_messages').insert({
           id: msg.id,
           conversation_id: ensureValidUuid(conv.id),
           booking_id: ensureValidUuid(booking.id),
@@ -563,20 +588,55 @@ class MessagingRepository {
           created_at: msg.created_at,
         });
 
-        if (!msgErr) {
-          await supabase
-            .from('booking_conversations')
-            .update({
-              last_message_at: nowIso,
-              last_message_preview: preview,
-              customer_unread_count: updatedConv.customer_unread_count,
-              provider_unread_count: updatedConv.provider_unread_count,
-              updated_at: nowIso,
-            })
-            .eq('id', ensureValidUuid(conv.id));
+        // If FK violation on conversation_id (stale local cache), re-ensure conversation in DB and retry once
+        if (msgErr?.code === '23503') {
+          const refreshedConv = await this.ensureConversationForBooking(booking);
+          if (refreshedConv.id !== conv.id) {
+            conv = refreshedConv;
+            msg.conversation_id = refreshedConv.id;
+            updatedConv.id = refreshedConv.id;
+          }
+          const retryRes = await supabase.from('booking_messages').insert({
+            id: msg.id,
+            conversation_id: ensureValidUuid(conv.id),
+            booking_id: ensureValidUuid(booking.id),
+            sender_id: ensureValidUuid(params.senderId),
+            sender_role: effectiveRole,
+            body: msg.body,
+            is_read: false,
+            created_at: msg.created_at,
+          });
+          msgErr = retryRes.error;
+        }
+
+        if (msgErr) {
+          console.error('[MessagingRepo] Failed to store booking message:', msgErr);
+          return {
+            success: false,
+            error: 'Unable to send and store message right now. Please try again.',
+          };
+        }
+
+        const { error: convErr } = await supabase
+          .from('booking_conversations')
+          .update({
+            last_message_at: nowIso,
+            last_message_preview: preview,
+            customer_unread_count: updatedConv.customer_unread_count,
+            provider_unread_count: updatedConv.provider_unread_count,
+            updated_at: nowIso,
+          })
+          .eq('id', ensureValidUuid(conv.id));
+
+        if (convErr) {
+          console.warn('[MessagingRepo] Failed to update booking_conversation metadata:', convErr);
         }
       } catch (err) {
-        console.warn('[MessagingRepo] DB insert notice:', err);
+        console.error('[MessagingRepo] DB insert exception:', err);
+        return {
+          success: false,
+          error: 'Unable to send and store message right now. Please try again.',
+        };
       }
     }
 

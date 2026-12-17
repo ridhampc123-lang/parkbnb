@@ -1,5 +1,6 @@
 import { cookies } from 'next/headers';
 import { getServerSession } from '@/lib/auth/session';
+import { hasVerifiedSession } from '@/lib/auth/rbac';
 import { repository } from '@/lib/db/supabase-repository';
 import { locationRepo } from '@/lib/location/location-repository';
 import { cancellationRepo } from '@/lib/cancellation/cancellation-repository';
@@ -68,8 +69,11 @@ export default async function QuickBookPage(props: {
     limit: 30,
   });
 
+  const isVerified = hasVerifiedSession(session);
+  const isCustomerSession = isVerified && session.user && session.role === 'customer';
+
   const vehicles =
-    session.isAuthenticated && session.user
+    isCustomerSession && session.user
       ? await repository.getVehiclesByCustomer(session.user.id)
       : [];
 
@@ -83,8 +87,9 @@ export default async function QuickBookPage(props: {
       initialDurationMinutes={durationMinutes}
       activePolicy={policy}
       initialVehicles={vehicles}
+      viewerRole={isVerified ? session.role : null}
       user={
-        session.isAuthenticated && session.user
+        isCustomerSession && session.user
           ? {
               id: session.user.id,
               fullName: session.profile?.full_name || 'Verified Driver',

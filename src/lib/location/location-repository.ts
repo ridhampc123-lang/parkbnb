@@ -71,6 +71,11 @@ function isMissingRelationError(err: any): boolean {
 
 export class LocationRepository {
   private static instance: LocationRepository | null = null;
+  private citiesCache: { data: CityWithStats[]; expiresAt: number } | null = null;
+
+  public invalidateLocationCache(): void {
+    this.citiesCache = null;
+  }
 
   public static getInstance(): LocationRepository {
     if (!LocationRepository.instance) {
@@ -244,6 +249,7 @@ export class LocationRepository {
 
         if (!error && data) {
           getLocalStore().saveState(data as State);
+          this.invalidateLocationCache();
           return { state: data as State };
         }
         if (error && !isMissingRelationError(error)) {
@@ -299,6 +305,7 @@ export class LocationRepository {
 
         if (!error && data) {
           getLocalStore().saveState(data as State);
+          this.invalidateLocationCache();
           return { state: data as State };
         }
         if (error && !isMissingRelationError(error)) {
@@ -329,15 +336,19 @@ export class LocationRepository {
 
     let rawCities: CityWithStats[] = [];
 
-    if (supabase && !isTest) {
+    if (
+      !isTest &&
+      this.citiesCache &&
+      Date.now() < this.citiesCache.expiresAt
+    ) {
+      rawCities = this.citiesCache.data.map((c) => ({ ...c }));
+    } else if (supabase && !isTest) {
       try {
-        let query = supabase.from('cities').select('*').order('name');
-        if (params?.activeOnly) query = query.eq('is_active', true);
-
-        const { data: citiesData, error } = await query;
+        const [{ data: citiesData, error }, { data: statesData }] = await Promise.all([
+          supabase.from('cities').select('*').order('name'),
+          supabase.from('states').select('*'),
+        ]);
         if (!error && citiesData) {
-          // Fetch states if table exists
-          const { data: statesData } = await supabase.from('states').select('*');
           const statesById = new Map<string, State>();
           const statesByName = new Map<string, State>();
           if (statesData) {
@@ -389,6 +400,9 @@ export class LocationRepository {
               created_at: row.created_at,
               updated_at: row.updated_at || row.created_at,
             });
+          }
+          if (rawCities.length > 0) {
+            this.citiesCache = { data: rawCities.map((c) => ({ ...c })), expiresAt: Date.now() + 30_000 };
           }
         }
       } catch (e) {
@@ -445,7 +459,7 @@ export class LocationRepository {
 
     if (supabase && !isTest) {
       const [propsRes, spacesRes, bookingsRes] = await Promise.all([
-        supabase.from('properties').select('*'),
+        supabase.from('properties').select('id, city_id, city'),
         supabase.from('parking_spaces').select('id, property_id, provider_id, status, is_active'),
         supabase.from('bookings').select('id, space_id'),
       ]);
@@ -611,6 +625,7 @@ export class LocationRepository {
           created_at: data.created_at,
         };
         getLocalStore().saveCity(createdCity);
+        this.invalidateLocationCache();
         return { city: createdCity };
       } catch (e: any) {
         return { error: e?.message || 'Failed to create city.' };
@@ -721,6 +736,7 @@ export class LocationRepository {
     }
 
     getLocalStore().saveCity(updated);
+    this.invalidateLocationCache();
     return { city: updated };
   }
 
@@ -743,6 +759,7 @@ export class LocationRepository {
     }
 
     getLocalStore().deleteCityById(id);
+    this.invalidateLocationCache();
     return { success: true };
   }
 
@@ -1063,6 +1080,17 @@ export class LocationRepository {
         }
 
         query = query.order('created_at', { ascending: false });
+        const hasCoordFilter =
+          typeof params.lat === 'number' &&
+          typeof params.lng === 'number' &&
+          !isNaN(params.lat) &&
+          !isNaN(params.lng);
+        if (!hasCoordFilter) {
+          const dbLimit = Math.min((params.offset ?? 0) + (params.limit ?? 50) + 50, 300);
+          query = query.limit(dbLimit);
+        } else {
+          query = query.limit(400);
+        }
 
         const { data, error } = await query;
         if (!error && data) {

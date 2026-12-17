@@ -81,7 +81,16 @@ class LegalRepository {
   // =========================================================================
   // 1. LEGAL & BUSINESS CONFIGURATION
   // =========================================================================
+  private businessSettingsCache: { value: LegalBusinessSettings; expiresAt: number } | null = null;
+
   async getBusinessSettings(): Promise<LegalBusinessSettings> {
+    if (
+      process.env.NODE_ENV !== 'test' &&
+      this.businessSettingsCache &&
+      Date.now() < this.businessSettingsCache.expiresAt
+    ) {
+      return this.businessSettingsCache.value;
+    }
     const supabase = this.getAdminClient();
     if (supabase) {
       try {
@@ -92,7 +101,11 @@ class LegalRepository {
           .maybeSingle();
 
         if (!error && data) {
-          return data as LegalBusinessSettings;
+          const val = data as LegalBusinessSettings;
+          if (process.env.NODE_ENV !== 'test') {
+            this.businessSettingsCache = { value: val, expiresAt: Date.now() + 60_000 };
+          }
+          return val;
         }
         if (error && !this.isMissingTable(error)) {
           console.warn('[LegalRepo] getBusinessSettings error:', error.message);
@@ -110,6 +123,7 @@ class LegalRepository {
     adminRole: string;
   }): Promise<{ success: boolean; settings?: LegalBusinessSettings; error?: string }> {
     const nowIso = new Date().toISOString();
+    this.businessSettingsCache = null;
     const current = await this.getBusinessSettings();
     const next: LegalBusinessSettings = {
       ...current,
@@ -355,6 +369,7 @@ class LegalRepository {
     }
 
     const nowIso = new Date().toISOString();
+    this.businessSettingsCache = null;
     const doc: LegalDocument = {
       id: crypto.randomUUID(),
       document_type: params.documentType,
@@ -442,6 +457,7 @@ class LegalRepository {
     adminRole: string;
   }): Promise<{ success: boolean; document?: LegalDocument; error?: string }> {
     const nowIso = new Date().toISOString();
+    this.businessSettingsCache = null;
     const supabase = this.getAdminClient();
 
     if (supabase) {
@@ -559,6 +575,7 @@ class LegalRepository {
     adminRole: string;
   }): Promise<{ success: boolean; document?: LegalDocument; error?: string }> {
     const nowIso = new Date().toISOString();
+    this.businessSettingsCache = null;
     const supabase = this.getAdminClient();
 
     if (supabase) {
@@ -648,6 +665,7 @@ class LegalRepository {
     }
 
     const nowIso = new Date().toISOString();
+    this.businessSettingsCache = null;
     const validUserId = ensureValidUuid(params.userId);
     const validBookingId = params.relatedBookingId ? ensureValidUuid(params.relatedBookingId) : null;
 
@@ -937,6 +955,7 @@ class LegalRepository {
     }
 
     const nowIso = new Date().toISOString();
+    this.businessSettingsCache = null;
     const datePart = nowIso.slice(0, 10).replace(/-/g, '');
     const suffix = crypto.randomBytes(3).toString('hex').toUpperCase();
     const submission: ContactSubmission = {
@@ -1051,6 +1070,7 @@ class LegalRepository {
     adminRole: string;
   }): Promise<{ success: boolean; error?: string }> {
     const nowIso = new Date().toISOString();
+    this.businessSettingsCache = null;
     const supabase = this.getAdminClient();
     if (supabase) {
       try {
@@ -1294,6 +1314,7 @@ class LegalRepository {
 
     const obligations = await this.evaluateUserDeletionObligations(params.userId);
     const nowIso = new Date().toISOString();
+    this.businessSettingsCache = null;
     const datePart = nowIso.slice(0, 10).replace(/-/g, '');
     const suffix = crypto.randomBytes(3).toString('hex').toUpperCase();
     const validUserId = ensureValidUuid(params.userId);
@@ -1596,6 +1617,7 @@ class LegalRepository {
     }
 
     const nowIso = new Date().toISOString();
+    this.businessSettingsCache = null;
     const updates: Partial<AccountDeletionRequest> = {
       status: params.decision,
       reviewed_at: nowIso,
@@ -1665,6 +1687,7 @@ class LegalRepository {
     clearUserId?: boolean;
   }): Promise<void> {
     const nowIso = new Date().toISOString();
+    this.businessSettingsCache = null;
     const existing = await this.getDeletionRequestById(params.requestId);
     const updates: Record<string, unknown> = {
       status: params.status,
@@ -1704,6 +1727,7 @@ class LegalRepository {
     notes?: string | null;
   }): Promise<DataRetentionRecord> {
     const nowIso = new Date().toISOString();
+    this.businessSettingsCache = null;
     const record: DataRetentionRecord = {
       id: crypto.randomUUID(),
       deletion_request_id: params.deletionRequestId || null,

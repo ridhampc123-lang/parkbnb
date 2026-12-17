@@ -28,5 +28,10 @@ export default async function AdminSettingsPage() {
     supportEmail: maintenance.supportEmail,
   };
 
-  return <SettingsClient initialSettings={settings} />;
+  return (
+    <SettingsClient
+      initialSettings={settings}
+      canManageGlobalCommission={session.role === 'super_admin'}
+    />
+  );
 }

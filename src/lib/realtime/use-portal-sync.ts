@@ -2,7 +2,6 @@
 
 import { useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
-import { getSupabaseBrowserClient } from '@/lib/supabase/client';
 import {
   createUniqueRealtimeChannel,
   removeRealtimeChannelSafely,
@@ -38,6 +37,72 @@ export function subscribePortalRealtimeEvents(
 
   window.addEventListener(PORTAL_REALTIME_EVENT_NAME, listener);
   return () => window.removeEventListener(PORTAL_REALTIME_EVENT_NAME, listener);
+}
+
+// Shared module-level EventSource singleton so multiple hooks/guards reuse one SSE connection per tab
+let sharedEventSource: EventSource | null = null;
+let sharedEventSourceRefCount = 0;
+let latestSseRevision = 0;
+
+export function isSharedSseOpen(): boolean {
+  return typeof EventSource !== 'undefined' && sharedEventSource?.readyState === EventSource.OPEN;
+}
+
+export function acquireSharedPortalEventSource(
+  onUpdate?: (evt: RealtimePortalEvent) => void
+): () => void {
+  if (typeof window === 'undefined' || typeof EventSource === 'undefined') {
+    return () => {};
+  }
+
+  if (!sharedEventSource || sharedEventSource.readyState === EventSource.CLOSED) {
+    try {
+      sharedEventSource = new EventSource('/api/realtime/stream', { withCredentials: true });
+      sharedEventSource.addEventListener('connected', (msg: MessageEvent) => {
+        try {
+          const parsed = JSON.parse(msg.data);
+          if (typeof parsed.revision === 'number' && parsed.revision > latestSseRevision) {
+            latestSseRevision = parsed.revision;
+          }
+          if (typeof parsed.maintenanceMode === 'boolean') {
+            dispatchPortalRealtimeEvent({
+              domain: 'system',
+              action: parsed.maintenanceMode ? 'MAINTENANCE_ENABLED' : 'MAINTENANCE_DISABLED',
+              isPublic: true,
+              patch: { emergencyMaintenanceMode: parsed.maintenanceMode },
+            });
+          }
+        } catch {
+          // Ignore malformed connect payload
+        }
+      });
+      sharedEventSource.addEventListener('update', (msg: MessageEvent) => {
+        try {
+          const evt = JSON.parse(msg.data) as RealtimePortalEvent;
+          if (evt.revision && evt.revision > latestSseRevision) {
+            latestSseRevision = evt.revision;
+          }
+          dispatchPortalRealtimeEvent(evt);
+        } catch {
+          // Ignore malformed event payload
+        }
+      });
+    } catch {
+      sharedEventSource = null;
+    }
+  }
+
+  sharedEventSourceRefCount += 1;
+  const unsubEvents = onUpdate ? subscribePortalRealtimeEvents(onUpdate) : () => {};
+
+  return () => {
+    unsubEvents();
+    sharedEventSourceRefCount = Math.max(0, sharedEventSourceRefCount - 1);
+    if (sharedEventSourceRefCount === 0 && sharedEventSource) {
+      sharedEventSource.close();
+      sharedEventSource = null;
+    }
+  };
 }
 
 interface UsePortalRealtimeSyncOptions {
@@ -90,38 +155,12 @@ export function usePortalRealtimeSync({
       }
     };
 
-    // Layer 1: Server-Sent Events (/api/realtime/stream)
-    let eventSource: EventSource | null = null;
-    try {
-      eventSource = new EventSource('/api/realtime/stream', { withCredentials: true });
-      eventSource.addEventListener('connected', (msg: MessageEvent) => {
-        try {
-          const parsed = JSON.parse(msg.data);
-          if (typeof parsed.revision === 'number' && parsed.revision > revisionRef.current) {
-            revisionRef.current = parsed.revision;
-          }
-          if (typeof parsed.maintenanceMode === 'boolean') {
-            dispatchPortalRealtimeEvent({
-              domain: 'system',
-              action: parsed.maintenanceMode ? 'MAINTENANCE_ENABLED' : 'MAINTENANCE_DISABLED',
-              isPublic: true,
-              patch: { emergencyMaintenanceMode: parsed.maintenanceMode },
-            });
-          }
-        } catch {
-          // Ignore malformed connect payload
-        }
-      });
-      eventSource.addEventListener('update', (msg: MessageEvent) => {
-        try {
-          const evt = JSON.parse(msg.data) as RealtimePortalEvent;
-          handleIncomingEvent(evt);
-        } catch {
-          // Ignore malformed event payload
-        }
-      });
-    } catch {
-      // Fall back gracefully if EventSource unavailable
+    // Layer 1: Shared Server-Sent Events (/api/realtime/stream)
+    const releaseSse = acquireSharedPortalEventSource((evt) => {
+      handleIncomingEvent(evt);
+    });
+    if (latestSseRevision > revisionRef.current) {
+      revisionRef.current = latestSseRevision;
     }
 
     // Layer 2: Lightweight delta check on visibility/focus/reconnect + backup heartbeat only when SSE isn't open
@@ -170,17 +209,23 @@ export function usePortalRealtimeSync({
     window.addEventListener('focus', onFocus);
     document.addEventListener('visibilitychange', onVisibility);
     const deltaInterval = setInterval(() => {
-      const sseConnected = eventSource?.readyState === EventSource.OPEN;
-      if (!sseConnected && document.visibilityState === 'visible') {
+      if (!isSharedSseOpen() && document.visibilityState === 'visible') {
         void checkDeltaSync();
       }
     }, 30_000);
 
-    // Layer 3: Supabase Realtime WebSockets (works across multi-container deployments when migrated)
-    const supabase = getSupabaseBrowserClient();
+    // Layer 3: Supabase Realtime WebSockets (dynamically imported so public routes skip @supabase/supabase-js initial bundle)
+    let supabaseClientRef: any = null;
     let rtChannel: any = null;
-    if (supabase) {
+
+    const connectSupabaseRealtime = async () => {
+      if (disposed) return;
       try {
+        const { getSupabaseBrowserClient } = await import('@/lib/supabase/client');
+        if (disposed) return;
+        const supabase = getSupabaseBrowserClient();
+        if (!supabase) return;
+        supabaseClientRef = supabase;
         const ch = createUniqueRealtimeChannel(supabase, `portal-sync-${role}-${userId || 'public'}`);
         ch.on(
           'postgres_changes',
@@ -332,16 +377,27 @@ export function usePortalRealtimeSync({
       } catch {
         // Non-blocking fallback
       }
+    };
+
+    let idleTimer: ReturnType<typeof setTimeout> | null = null;
+    if (role === 'public') {
+      // Defer WebSocket setup on anonymous public pages until after initial paint/idle
+      idleTimer = setTimeout(() => {
+        void connectSupabaseRealtime();
+      }, 1500);
+    } else {
+      void connectSupabaseRealtime();
     }
 
     return () => {
       disposed = true;
+      if (idleTimer) clearTimeout(idleTimer);
       if (refreshTimerRef.current) clearTimeout(refreshTimerRef.current);
-      if (eventSource) eventSource.close();
+      releaseSse();
       window.removeEventListener('focus', onFocus);
       document.removeEventListener('visibilitychange', onVisibility);
       clearInterval(deltaInterval);
-      removeRealtimeChannelSafely(supabase, rtChannel);
+      removeRealtimeChannelSafely(supabaseClientRef, rtChannel);
     };
   }, [userId, role, autoRefreshRouter, router]);
 }

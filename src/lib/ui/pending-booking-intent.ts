@@ -95,3 +95,14 @@ export function consumePendingSpaceBookingIntent(spaceId: string): PendingSpaceB
     return null;
   }
 }
+
+export function clearPendingBookingIntents(): void {
+  const store = safeGetStorage();
+  if (!store) return;
+  try {
+    store.removeItem(QB_INTENT_KEY);
+    store.removeItem(SPACE_INTENT_KEY);
+  } catch {
+    // Ignore
+  }
+}

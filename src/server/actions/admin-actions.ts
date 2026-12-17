@@ -19,6 +19,9 @@ import {
 } from '@/lib/maintenance/maintenance-service';
 import { realtimeBus } from '@/lib/realtime/event-bus';
 import { filterConfirmedBookings } from '@/lib/booking/payment-visibility';
+import { commissionService } from '@/lib/payments/commission-engine';
+import { marketplacePaymentService } from '@/lib/payments/marketplace-payment-service';
+import { getRazorpayRouteConfig } from '@/lib/payments/razorpay-route';
 
 // -------------------------------------------------------------
 // DEDICATED ADMIN / STAFF AUTHENTICATION ACTION
@@ -382,60 +385,46 @@ export async function updateHostKYCAction(params: {
 export async function overrideHostCommissionAction(params: {
   hostId: string;
   customRate: number; // e.g. 0.12 for 12%
+  reason?: string;
+  confirmed?: boolean;
 }) {
   const session = await getServerSession();
-  if (!session.isAuthenticated || !hasPermission(session, 'finance:manage_ledger')) {
-    return { error: 'Forbidden: Finance Manager authorization required.' };
+  if (!session.isAuthenticated || !hasPermission(session, 'finance:manage_owner_commission')) {
+    return { error: 'Forbidden: Explicitly authorized finance admin permission required.' };
   }
 
   const rate = Number(params.customRate);
-  if (!Number.isFinite(rate) || rate < 0 || rate > 0.5) {
-    return { error: 'Commission rate must be between 0% and 50%.' };
+  if (!Number.isFinite(rate) || rate < 0 || rate > 1) {
+    return { error: 'Commission rate must be between 0% and 100%.' };
   }
 
-  const store = getLocalStore();
-  let updated = store.overrideHostCommission(
-    params.hostId,
-    rate,
-    session.profile?.email || 'finance@parkbnb.in'
-  );
-
-  // Persist to Supabase provider_profiles cleanly
-  const adminClient = getSupabaseServiceRoleClient();
-  if (adminClient) {
-    try {
-      const { data } = await adminClient
-        .from('provider_profiles')
-        .update({ commission_rate: rate, updated_at: new Date().toISOString() })
-        .eq('id', params.hostId)
-        .select()
-        .maybeSingle();
-      if (data) {
-        updated = data as any;
-      }
-    } catch (e) {
-      console.warn('[Admin] overrideHostCommission DB sync notice:', e);
-    }
-  }
-
-  if (!updated) {
-    return { error: 'Host provider record not found.' };
-  }
-
-  await repository.recordAuditLog({
-    operator_email: session.profile?.email || 'finance@parkbnb.in',
-    action: 'HOST_COMMISSION_UPDATED',
-    category: 'financial',
-    target_id: params.hostId,
-    details: `Admin set host custom commission rate to ${(rate * 100).toFixed(1)}%.`,
+  const res = await commissionService.setOwnerCommissionOverride({
+    actorId: session.user?.id || 'admin',
+    actorRole: session.role,
+    actorEmail: session.profile?.email || 'finance@parkbnb.in',
+    ownerId: params.hostId,
+    newPercentage: Math.round(rate * 10000) / 100,
+    reason: params.reason?.trim() || 'Admin host commission override',
+    confirmed: params.confirmed ?? true,
   });
+
+  if (!res.success) {
+    return { error: res.error || 'Failed to update host commission override.' };
+  }
+
   repository.invalidateAdminMetricsCache();
 
   revalidatePath('/admin/hosts');
   revalidatePath(`/admin/hosts/${params.hostId}`);
   revalidatePath('/admin/payments');
+  revalidatePath('/host/earnings');
   revalidatePath('/admin');
-  return { success: true, commissionRate: rate };
+  return {
+    success: true,
+    commissionRate: rate,
+    requiresOwnerConsent: res.pendingConsent ?? false,
+    override: res.override,
+  };
 }
 
 export async function disburseHostPayoutAction(params: {
@@ -453,57 +442,74 @@ export async function disburseHostPayoutAction(params: {
     return { error: 'Disbursement amount must be greater than ₹0.' };
   }
 
-  const store = getLocalStore();
   const provider =
-    (await repository.getProviderProfile(params.hostId)) || store.getProviderProfile(params.hostId);
+    (await repository.getProviderProfile(params.hostId)) || getLocalStore().getProviderProfile(params.hostId);
   if (!provider) {
     return { error: 'Provider profile not found.' };
   }
 
-  try {
-    const reference = `${params.paymentMethod}-IND-${Math.random().toString(36).substring(2, 9).toUpperCase()}`;
-    const accountTag = `PROVIDER_ESCROW:${params.hostId}`;
-
-    await repository.recordLedgerEntry({
-      entry_type: 'PROVIDER_PAYOUT',
-      debit_account: accountTag,
-      credit_account: `BANK_SETTLEMENT:${params.paymentMethod}`,
-      amount: cleanAmount,
-      currency: 'INR',
-      description: `Disbursement to ${provider.business_name || provider.bank_account_holder || 'Provider'} via ${params.paymentMethod} (Ref: ${reference})`,
-      reference_id: reference,
-    });
-
-    await repository.recordAuditLog({
-      operator_email: session.profile?.email || 'finance@parkbnb.in',
-      action: 'HOST_PAYOUT_DISBURSED',
-      category: 'payout',
-      target_id: params.hostId,
-      target_name: provider.business_name || params.hostId,
-      details: `Processed ₹${cleanAmount.toFixed(2)} payout via ${params.paymentMethod} (Ref: ${reference}).`,
-    });
-    repository.invalidateAdminMetricsCache();
-
-    await notificationService.sendNotification({
-      userId: params.hostId,
-      recipientRole: 'provider',
-      eventType: 'HOST_PAYOUT_DISBURSED',
-      title: `Payout Disbursed: ₹${cleanAmount.toFixed(2)}`,
-      message: `Your escrow settlement of ₹${cleanAmount.toFixed(2)} via ${params.paymentMethod} (Ref: ${reference}) has been processed.`,
-      link: '/host/earnings',
-      idempotencyKey: `host_payout:${reference}`,
-    });
-
-    revalidatePath('/admin/hosts');
-    revalidatePath(`/admin/hosts/${params.hostId}`);
-    revalidatePath('/admin/payments');
-    revalidatePath('/host/earnings');
-    revalidatePath('/admin');
-
-    return { success: true, reference, amount: cleanAmount };
-  } catch (err: unknown) {
-    return { error: err instanceof Error ? err.message : 'Payout disbursement failed.' };
+  const routeCfg = getRazorpayRouteConfig();
+  if (!routeCfg.routeEnabled) {
+    return {
+      error:
+        'Manual payout disbursement is disabled. Razorpay Route is pending approval (`RAZORPAY_ROUTE_ENABLED=false`), so owner earnings remain safely in pending settlement.',
+    };
   }
+
+  const routeAccount = await marketplacePaymentService.getOwnerRouteAccount(params.hostId);
+  if (!routeAccount || routeAccount.activation_status !== 'ACTIVE') {
+    return {
+      error: `Owner Razorpay Route Linked Account is ${routeAccount?.activation_status || 'NOT_STARTED'}. Linked Account must be ACTIVE before transfers can be released.`,
+    };
+  }
+
+  const transfers = await marketplacePaymentService.getTransfersByOwnerId(params.hostId);
+  const onHoldTransfers = transfers.filter((t) => t.on_hold && t.transfer_status === 'pending');
+  if (onHoldTransfers.length === 0) {
+    return {
+      error:
+        'No held Route transfers are pending release for completed bookings. Settlements cannot be manually fabricated outside Razorpay Route.',
+    };
+  }
+
+  const bookings = await repository.getAllBookings();
+  const bookingMap = new Map(bookings.map((b) => [b.id, b]));
+  let releasedTotalPaise = 0;
+  const releasedIds: string[] = [];
+
+  for (const trf of onHoldTransfers) {
+    const bk = bookingMap.get(trf.booking_id);
+    if (!bk || bk.status !== 'completed') continue;
+    const rel = await marketplacePaymentService.releaseOwnerTransferOnBookingCompletion({
+      booking: bk,
+      actorId: session.user?.id || null,
+      actorRole: session.role,
+      verificationSource: 'admin_force_complete',
+    });
+    if (rel.releasedCount > 0) {
+      releasedTotalPaise += trf.amount_paise;
+      if (trf.razorpay_transfer_id) releasedIds.push(trf.razorpay_transfer_id);
+    }
+  }
+
+  if (releasedIds.length === 0) {
+    return {
+      error: 'None of the held transfers belong to verified completed bookings ready for Route hold release.',
+    };
+  }
+
+  revalidatePath('/admin/hosts');
+  revalidatePath(`/admin/hosts/${params.hostId}`);
+  revalidatePath('/admin/payments');
+  revalidatePath('/host/earnings');
+  revalidatePath('/admin');
+
+  return {
+    success: true,
+    reference: releasedIds.join(', '),
+    amount: releasedTotalPaise / 100,
+    note: 'Razorpay Route hold released; bank settlement will complete per Razorpay Route settlement webhook confirmation.',
+  };
 }
 
 export async function disburseAdminCommissionAction(params: {
@@ -577,10 +583,16 @@ export async function verifySpaceAction(params: {
     return { error: 'Space not found.' };
   }
 
+  const nextRejectionReason =
+    params.status === 'rejected'
+      ? (params.rejectionReason?.trim() || 'Incomplete property documentation')
+      : null;
+
   try {
     await repository.updateParkingSpace(space.id, {
       status: params.status,
       is_active: params.status === 'approved',
+      rejection_reason: nextRejectionReason,
     });
   } catch (err: any) {
     console.error('[Admin] Failed to update space status in database:', err);
@@ -591,6 +603,7 @@ export async function verifySpaceAction(params: {
   store.updateSpace(space.id, {
     status: params.status,
     is_active: params.status === 'approved',
+    rejection_reason: nextRejectionReason,
   });
 
   await repository.recordAuditLog({
@@ -602,6 +615,14 @@ export async function verifySpaceAction(params: {
     details: params.rejectionReason || `Staff updated space status to ${params.status}.`,
   });
   repository.invalidateMetricsCache();
+
+  realtimeBus.emit({
+    domain: 'space',
+    action: params.status === 'approved' ? 'space_approved' : 'space_rejected',
+    spaceId: space.id,
+    providerId: space.provider_id,
+    isPublic: params.status === 'approved',
+  });
 
   try {
     await notificationService.sendNotification({
@@ -772,6 +793,16 @@ export async function forceCompleteBookingAction(params: {
     'completed',
     params.reason || 'Administrative force completion'
   );
+  const completedBooking = (await repository.getBookingById(params.bookingId)) || {
+    ...booking,
+    status: 'completed' as const,
+  };
+  await marketplacePaymentService.releaseOwnerTransferOnBookingCompletion({
+    booking: completedBooking,
+    actorId: session.user?.id || null,
+    actorRole: session.role,
+    verificationSource: 'admin_force_complete',
+  });
   await notificationService.cancelPendingJobsForBooking(params.bookingId, 'Admin force-completed booking');
   repository.invalidateAdminMetricsCache();
 
@@ -917,23 +948,41 @@ export async function updatePlatformSettingsAction(newSettings: Partial<Platform
     return { error: 'Forbidden: Admin authorization required to update platform settings.' };
   }
 
+  if (
+    newSettings.platformCommissionRate !== undefined &&
+    !hasPermission(session, 'finance:manage_global_commission')
+  ) {
+    return {
+      error: 'Forbidden: Only Super Admin users can modify the global platform commission rate.',
+    };
+  }
+
   const store = getLocalStore();
   const prevMaintenance = store.getPlatformSettings().emergencyMaintenanceMode;
+
+  if (newSettings.platformCommissionRate !== undefined) {
+    const commRes = await commissionService.updateGlobalCommissionRate({
+      actorId: session.user?.id || 'super_admin',
+      actorRole: session.role,
+      actorEmail: session.profile?.email || 'superadmin@parkbnb.in',
+      newPercentage: Math.round(Number(newSettings.platformCommissionRate) * 10000) / 100,
+      reason: 'Platform settings commission update',
+      confirmed: true,
+    });
+    if (!commRes.success) {
+      return { error: commRes.error || 'Commission update validation failed.' };
+    }
+  }
+
+  const sanitizedSettings: Partial<PlatformSettings> = {
+    ...newSettings,
+    gstRate: 0,
+  };
+
   const updated = store.updatePlatformSettings(
-    newSettings,
+    sanitizedSettings,
     session.profile?.email || 'admin@parkbnb.in'
   );
-
-  if (
-    newSettings.platformCommissionRate !== undefined ||
-    newSettings.gstRate !== undefined
-  ) {
-    await repository.saveActiveCommissionRule({
-      commissionRate: updated.platformCommissionRate,
-      gstRate: updated.gstRate,
-      ruleName: `Admin Rule (${(updated.platformCommissionRate * 100).toFixed(1)}% + ${(updated.gstRate * 100).toFixed(1)}% GST)`,
-    });
-  }
 
   await syncPlatformSettingsToDb({
     settings: updated,

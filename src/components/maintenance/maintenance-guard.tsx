@@ -2,7 +2,11 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
-import { subscribePortalRealtimeEvents } from '@/lib/realtime/use-portal-sync';
+import {
+  acquireSharedPortalEventSource,
+  isSharedSseOpen,
+  subscribePortalRealtimeEvents,
+} from '@/lib/realtime/use-portal-sync';
 import { MaintenanceScreen } from './maintenance-screen';
 
 export function MaintenanceGuard({
@@ -70,39 +74,10 @@ export function MaintenanceGuard({
       }
     }, ['system']);
 
-    // 2. Direct lightweight SSE fallback for public pages that may not mount PortalLiveSync
-    let es: EventSource | null = null;
-    if (portalType === 'public') {
-      try {
-        es = new EventSource('/api/realtime/stream', { withCredentials: true });
-        es.addEventListener('connected', (msg: MessageEvent) => {
-          try {
-            const parsed = JSON.parse(msg.data);
-            if (parsed.maintenanceMode === true) {
-              setMaintenanceActive(true);
-              router.refresh();
-            }
-          } catch {
-            // Ignore
-          }
-        });
-        es.addEventListener('update', (msg: MessageEvent) => {
-          try {
-            const evt = JSON.parse(msg.data);
-            if (evt.domain === 'system' && typeof evt.patch?.emergencyMaintenanceMode === 'boolean') {
-              setMaintenanceActive(evt.patch.emergencyMaintenanceMode);
-              router.refresh();
-            }
-          } catch {
-            // Ignore
-          }
-        });
-      } catch {
-        // Ignore
-      }
-    }
+    // 2. Shared SSE connection for public pages (reuses singleton if already open)
+    const releaseSse = portalType === 'public' ? acquireSharedPortalEventSource() : () => {};
 
-    // 3. Re-check on focus, visibility, network restore, bfcache pageshow, and fast 4s heartbeat
+    // 3. Re-check on focus, visibility, network restore, bfcache pageshow, and calm 60s fallback poll
     const onCheck = () => {
       if (document.visibilityState === 'visible') {
         void checkLiveStatus();
@@ -118,11 +93,15 @@ export function MaintenanceGuard({
     window.addEventListener('online', onCheck);
     window.addEventListener('pageshow', onPageShow);
     document.addEventListener('visibilitychange', onCheck);
-    const interval = setInterval(onCheck, 4000);
+    const interval = setInterval(() => {
+      if (!isSharedSseOpen() && document.visibilityState === 'visible') {
+        void checkLiveStatus();
+      }
+    }, 60_000);
 
     return () => {
       unsub();
-      if (es) es.close();
+      releaseSse();
       window.removeEventListener('focus', onCheck);
       window.removeEventListener('online', onCheck);
       window.removeEventListener('pageshow', onPageShow);

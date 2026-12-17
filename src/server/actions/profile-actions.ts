@@ -12,6 +12,9 @@ export async function updateCustomerProfileAction(formData: FormData) {
   if (!session.isAuthenticated || !session.user) {
     return { error: 'Authentication required. Please sign in.' };
   }
+  if (session.role !== 'customer') {
+    return { error: 'Only Driver / Customer accounts can update driver profiles.' };
+  }
   const maintBlock = await ensureServiceNotInMaintenance(session.role);
   if (maintBlock) return { error: maintBlock.error };
 

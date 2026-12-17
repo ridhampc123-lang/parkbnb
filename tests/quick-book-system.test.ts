@@ -589,17 +589,17 @@ describe('Quick Book (Park Now) Full-Stack E2E System', () => {
     assert.ok(elig.pricing && elig.pricing.totalAmount > 0);
   });
 
-  it('keeps 18-12-2026 completely open when Customer 1 books 14-12-2026 10:00 AM - 02:00 PM IST, and isolates busy intervals per date', async () => {
+  it('keeps 28-12-2026 completely open when Customer 1 books 24-12-2026 10:00 AM - 02:00 PM IST, and isolates busy intervals per date', async () => {
     const fx = seedQuickBookFixture({ totalCapacity: 1 });
-    // Dec 14, 2026 10:00 AM IST -> 04:30 UTC; 02:00 PM IST -> 08:30 UTC
-    const dec14Start = '2026-12-14T04:30:00.000Z';
-    const dec14End = '2026-12-14T08:30:00.000Z';
-    const dec18Start = '2026-12-18T04:30:00.000Z';
-    const dec18End = '2026-12-18T08:30:00.000Z';
+    // Dec 24, 2026 10:00 AM IST -> 04:30 UTC; 02:00 PM IST -> 08:30 UTC
+    const dec14Start = '2026-12-24T04:30:00.000Z';
+    const dec14End = '2026-12-24T08:30:00.000Z';
+    const dec18Start = '2026-12-28T04:30:00.000Z';
+    const dec18End = '2026-12-28T08:30:00.000Z';
 
     await repository.createBooking({
       id: crypto.randomUUID(),
-      booking_reference: `PKB-DEC14-${crypto.randomUUID().slice(0, 4).toUpperCase()}`,
+      booking_reference: `PKB-DEC24-${crypto.randomUUID().slice(0, 4).toUpperCase()}`,
       space_id: fx.space.id,
       customer_id: fx.customerAId,
       provider_id: fx.ownerId,
@@ -610,31 +610,31 @@ describe('Quick Book (Park Now) Full-Stack E2E System', () => {
       total_hours: 4,
       base_amount: 400,
       platform_fee: 40,
-      tax_amount: 7.2,
-      total_amount: 447.2,
-      provider_payout_amount: 400,
+      tax_amount: 0,
+      total_amount: 400,
+      provider_payout_amount: 360,
       created_at: new Date().toISOString(),
     });
 
-    // Overlapping window on Dec 14 must be blocked
+    // Overlapping window on Dec 24 must be blocked
     const overlapDec14 = await availabilityRepo.evaluateSpace(fx.space.id, dec14Start, dec14End);
     assert.equal(overlapDec14.available, false);
     assert.equal(overlapDec14.reasonCode, 'BOOKED_CONFLICT');
 
-    // Non-overlapping window on Dec 18 MUST be available
+    // Non-overlapping window on Dec 28 MUST be available
     const evalDec18 = await availabilityRepo.evaluateSpace(fx.space.id, dec18Start, dec18End);
-    assert.equal(evalDec18.available, true, 'Dec 18 slot must remain available when only Dec 14 is booked');
+    assert.equal(evalDec18.available, true, 'Dec 28 slot must remain available when only Dec 24 is booked');
 
-    // Also test afternoon slot on Dec 14 after 02:00 PM IST (02:30 PM - 05:30 PM IST)
+    // Also test afternoon slot on Dec 24 after 02:00 PM IST (02:30 PM - 05:30 PM IST)
     const dec14LaterEval = await availabilityRepo.evaluateSpace(
       fx.space.id,
-      '2026-12-14T09:00:00.000Z',
-      '2026-12-14T12:00:00.000Z'
+      '2026-12-24T09:00:00.000Z',
+      '2026-12-24T12:00:00.000Z'
     );
-    assert.equal(dec14LaterEval.available, true, 'Dec 14 after 2:00 PM must remain available');
+    assert.equal(dec14LaterEval.available, true, 'Dec 24 after 2:00 PM must remain available');
 
-    const busyDec14 = await availabilityRepo.getPublicBusyIntervals(fx.space.id, '2026-12-14');
-    const busyDec18 = await availabilityRepo.getPublicBusyIntervals(fx.space.id, '2026-12-18');
+    const busyDec14 = await availabilityRepo.getPublicBusyIntervals(fx.space.id, '2026-12-24');
+    const busyDec18 = await availabilityRepo.getPublicBusyIntervals(fx.space.id, '2026-12-28');
     assert.equal(busyDec14.length, 1);
     assert.equal(busyDec18.length, 0, 'Dec 18 must show 0 occupied intervals');
   });

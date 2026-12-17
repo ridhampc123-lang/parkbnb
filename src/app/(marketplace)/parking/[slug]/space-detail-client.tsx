@@ -3,6 +3,8 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
+import Image from 'next/image';
+import dynamic from 'next/dynamic';
 import {
   MapPin,
   ShieldCheck,
@@ -31,7 +33,10 @@ import {
   Mail,
   X
 } from 'lucide-react';
-import { BookingChatPanel } from '@/components/messages/booking-chat-panel';
+const BookingChatPanel = dynamic(
+  () => import('@/components/messages/booking-chat-panel').then((m) => m.BookingChatPanel),
+  { ssr: false }
+);
 import { generateGoogleMapsDirectionUrl } from '@/lib/location/pincode-directory';
 import {
   initiateBookingHoldAction,
@@ -55,9 +60,11 @@ import {
 } from '@/lib/availability/availability-engine';
 import { subscribePortalRealtimeEvents, usePortalRealtimeSync } from '@/lib/realtime/use-portal-sync';
 import {
+  clearPendingBookingIntents,
   consumePendingSpaceBookingIntent,
   savePendingSpaceBookingIntent,
 } from '@/lib/ui/pending-booking-intent';
+import { getPortalHomePath } from '@/lib/auth/rbac';
 import { recoverFromStaleServerAction } from '@/lib/ui/stale-action-recovery';
 import { completeCustomerOnboardingAction, loginAction } from '@/server/actions/auth-actions';
 import {
@@ -76,14 +83,17 @@ import {
   Booking,
   WeeklyScheduleRule,
   CancellationPolicy,
+  UserRole,
 } from '@/types/database';
 
 export function SpaceDetailClient({
   space,
   weeklyRules = [],
+  initialSessionRole = null,
 }: {
   space: ParkingSpace;
   weeklyRules?: WeeklyScheduleRule[];
+  initialSessionRole?: UserRole | null;
 }) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -129,11 +139,20 @@ export function SpaceDetailClient({
   const [checkoutStep, setCheckoutStep] = useState<'auth_email' | 'auth_phone' | 'auth_otp' | 'customer_details' | 'select_vehicle' | 'payment' | 'confirmed'>('auth_email');
 
   // Customer Authentication Memory
+  const [sessionRole, setSessionRole] = useState<UserRole | null>(initialSessionRole);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [customerProfile, setCustomerProfile] = useState<Profile | null>(null);
   const [savedVehicles, setSavedVehicles] = useState<CustomerVehicle[]>([]);
   const [selectedVehicleId, setSelectedVehicleId] = useState<string>('');
   const [isAddingNewVehicle, setIsAddingNewVehicle] = useState(false);
+
+  const isNonCustomerSignedIn = Boolean(sessionRole && sessionRole !== 'customer');
+  const [roleMismatchWarning, setRoleMismatchWarning] = useState<{
+    title: string;
+    message: string;
+    expectedPortalPath: string;
+    expectedPortalLabel: string;
+  } | null>(null);
 
   // Form Inputs for Customer
   const [mobileNumber, setMobileNumber] = useState('');
@@ -157,7 +176,8 @@ export function SpaceDetailClient({
     platformFee: number;
     taxAmount: number;
     totalAmount: number;
-    providerPayoutAmount: number;
+    customerConvenienceFee?: number;
+    providerPayoutAmount?: number;
   } | null>(null);
   const [holdSecondsRemaining, setHoldSecondsRemaining] = useState(600); // 10 minutes
 
@@ -219,9 +239,9 @@ export function SpaceDetailClient({
         baseAmount = totalHours * space.hourly_rate;
       }
 
-      const platformFee = Math.round(baseAmount * 0.15 * 100) / 100;
-      const taxAmount = Math.round(platformFee * 0.18 * 100) / 100;
-      const totalAmount = Math.round((baseAmount + platformFee + taxAmount) * 100) / 100;
+      const platformFee = 0;
+      const taxAmount = 0;
+      const totalAmount = Math.round(baseAmount * 100) / 100;
 
       return { totalHours, baseAmount, platformFee, taxAmount, totalAmount };
     } catch {
@@ -236,6 +256,15 @@ export function SpaceDetailClient({
     try {
       const mem = await getCustomerMemoryAction();
       if (mem.isAuthenticated && mem.profile) {
+        setSessionRole(mem.profile.role);
+        if (mem.profile.role !== 'customer') {
+          clearPendingBookingIntents();
+          setIsAuthenticated(false);
+          setCustomerProfile(null);
+          setSavedVehicles([]);
+          setIsCheckoutOpen(false);
+          return;
+        }
         setIsAuthenticated(true);
         setCustomerProfile(mem.profile);
         setSavedVehicles(mem.vehicles);
@@ -246,6 +275,10 @@ export function SpaceDetailClient({
         } else {
           setIsAddingNewVehicle(true);
         }
+      } else {
+        setSessionRole(null);
+        setIsAuthenticated(false);
+        setCustomerProfile(null);
       }
     } catch {
       // Ignored
@@ -258,7 +291,7 @@ export function SpaceDetailClient({
 
   // Auto-restore pending Space booking intent when returning authenticated from /login or /register
   useEffect(() => {
-    if (!isAuthenticated || !customerProfile) return;
+    if (!isAuthenticated || !customerProfile || customerProfile.role !== 'customer') return;
     const pending = consumePendingSpaceBookingIntent(space.id);
     if (!pending) return;
 
@@ -590,6 +623,17 @@ export function SpaceDetailClient({
   // -------------------------------------------------------------
   async function handleBookNowClick() {
     setErrorMessage(null);
+    setRoleMismatchWarning(null);
+
+    if (isNonCustomerSignedIn) {
+      clearPendingBookingIntents();
+      setErrorMessage(
+        sessionRole === 'provider'
+          ? 'You are signed in as a Parking Owner (Host). Parking Owners cannot book parking or open the Driver booking panel. Please open your Host Portal or sign in with a Driver account.'
+          : 'Staff / Admin accounts cannot book parking from the Driver booking panel. Please sign in with a Driver / Customer account.'
+      );
+      return;
+    }
 
     if (!clientScheduleCheck.available) {
       setErrorMessage(
@@ -649,6 +693,19 @@ export function SpaceDetailClient({
     // Check if customer already has a valid persistent session
     const mem = await getCustomerMemoryAction();
     if (mem.isAuthenticated && mem.profile) {
+      setSessionRole(mem.profile.role);
+      if (mem.profile.role !== 'customer') {
+        clearPendingBookingIntents();
+        setIsAuthenticated(false);
+        setCustomerProfile(null);
+        setIsCheckoutOpen(false);
+        setErrorMessage(
+          mem.profile.role === 'provider'
+            ? 'You are signed in as a Parking Owner (Host). Parking Owners cannot book parking or open the Driver booking panel.'
+            : 'Staff / Admin accounts cannot book parking from the Driver booking panel.'
+        );
+        return;
+      }
       setIsAuthenticated(true);
       setCustomerProfile(mem.profile);
       setSavedVehicles(mem.vehicles);
@@ -673,6 +730,7 @@ export function SpaceDetailClient({
   async function handleEmailLoginInCheckout(e: React.FormEvent) {
     e.preventDefault();
     setErrorMessage(null);
+    setRoleMismatchWarning(null);
     if (!emailInput.trim() || !passwordInput) {
       setErrorMessage('Please enter your email address and password.');
       return;
@@ -683,10 +741,26 @@ export function SpaceDetailClient({
       const fd = new FormData();
       fd.append('email', emailInput.trim());
       fd.append('password', passwordInput);
+      fd.append('portalContext', 'customer_booking');
       const res = await loginAction(fd);
 
-      if (res?.error || !res?.success) {
+      if (res?.error || !res?.success || res?.role !== 'customer') {
         setLoading(false);
+        const resAny = res as any;
+        if (resAny?.code?.startsWith('ROLE_MISMATCH') || (res?.role && res.role !== 'customer')) {
+          clearPendingBookingIntents();
+          setPasswordInput('');
+          setRoleMismatchWarning({
+            title: resAny?.title || 'Parking Owner / Staff Account Cannot Book',
+            message:
+              res?.error ||
+              'Only Driver / Customer accounts can open the Driver booking panel. Please sign in with a Driver account.',
+            expectedPortalPath: resAny?.expectedPortalPath || getPortalHomePath(res?.role),
+            expectedPortalLabel:
+              resAny?.expectedPortalLabel || (res?.role === 'provider' ? 'Host Portal' : 'Admin Console'),
+          });
+          return;
+        }
         setErrorMessage(res?.error || 'Invalid email or password.');
         return;
       }
@@ -743,6 +817,7 @@ export function SpaceDetailClient({
   async function handleVerifyOtp(e: React.FormEvent) {
     e.preventDefault();
     setErrorMessage(null);
+    setRoleMismatchWarning(null);
     setLoading(true);
 
     const clean = mobileNumber.replace(/\D/g, '').slice(-10);
@@ -753,12 +828,38 @@ export function SpaceDetailClient({
         customerDetails: fullNameInput.trim()
           ? { fullName: fullNameInput.trim(), email: emailInput.trim() || undefined }
           : undefined,
+        portalContext: 'customer_booking',
       });
 
       if (res.error) {
         setLoading(false);
-        setErrorMessage(res.error);
+        const resAny = res as any;
+        if (resAny?.code?.startsWith('ROLE_MISMATCH')) {
+          clearPendingBookingIntents();
+          setOtpCode('');
+          setRoleMismatchWarning({
+            title: resAny.title || 'Parking Owner / Staff Account Cannot Book',
+            message: res.error,
+            expectedPortalPath: resAny.expectedPortalPath || '/host',
+            expectedPortalLabel: resAny.expectedPortalLabel || 'Host Portal',
+          });
+        } else {
+          setErrorMessage(res.error);
+        }
       } else if (res.success && res.profile) {
+        if (res.profile.role !== 'customer') {
+          clearPendingBookingIntents();
+          setLoading(false);
+          setRoleMismatchWarning({
+            title: 'Parking Owner / Staff Account Cannot Book',
+            message:
+              'Only Driver / Customer accounts can open the Driver booking panel. Please sign in with a Driver account.',
+            expectedPortalPath: getPortalHomePath(res.profile.role),
+            expectedPortalLabel: res.profile.role === 'provider' ? 'Host Portal' : 'Admin Console',
+          });
+          return;
+        }
+        setSessionRole('customer');
         setIsAuthenticated(true);
         setCustomerProfile(res.profile);
 
@@ -836,6 +937,10 @@ export function SpaceDetailClient({
   // 10. Concurrency Hold: Lock 10-Minute Hold
   // -------------------------------------------------------------
   async function executeBookingHold(vehicleIdToUse?: string) {
+    if (isNonCustomerSignedIn || (customerProfile && customerProfile.role !== 'customer')) {
+      setErrorMessage('Only Driver / Customer accounts can book parking spaces.');
+      return;
+    }
     setErrorMessage(null);
     setLoading(true);
 
@@ -1046,11 +1151,17 @@ export function SpaceDetailClient({
           <div className="space-y-2">
             <div className="rounded-card overflow-hidden h-72 sm:h-96 bg-surface-muted relative border border-border shadow-card">
               {space.photos && space.photos.length > 0 && space.photos[selectedPhotoIdx] ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
+                <Image
                   src={space.photos[selectedPhotoIdx].storage_path}
                   alt={space.title}
-                  className="w-full h-full object-cover transition-all duration-300"
+                  fill
+                  priority
+                  sizes="(max-width: 1024px) 100vw, 66vw"
+                  unoptimized={
+                    space.photos[selectedPhotoIdx].storage_path.startsWith('data:') ||
+                    space.photos[selectedPhotoIdx].storage_path.startsWith('blob:')
+                  }
+                  className="object-cover transition-all duration-300"
                 />
               ) : (
                 <div className="w-full h-full flex items-center justify-center text-muted-foreground">
@@ -1086,7 +1197,15 @@ export function SpaceDetailClient({
                         : 'border-border opacity-70 hover:opacity-100'
                     }`}
                   >
-                    <img src={p.storage_path} alt="Thumb" className="w-full h-full object-cover" />
+                    <Image
+                      src={p.storage_path}
+                      alt={`${space.title} photo ${idx + 1}`}
+                      fill
+                      sizes="80px"
+                      loading="lazy"
+                      unoptimized={p.storage_path.startsWith('data:') || p.storage_path.startsWith('blob:')}
+                      className="object-cover"
+                    />
                     {p.is_primary && (
                       <span className="absolute bottom-0 inset-x-0 bg-primary/90 text-white text-[8px] font-bold text-center">
                         Cover
@@ -1196,15 +1315,27 @@ export function SpaceDetailClient({
                   <span>Direct Message Parking Host</span>
                 </div>
                 <p className="text-[11px] text-muted-foreground">
-                  {messageEligibility.canMessage
-                    ? 'You have an eligible booking for this space. Direct chat with the owner is unlocked.'
-                    : messageEligibility.isAuthenticated
-                      ? 'Messaging unlocks automatically after you book this parking space.'
-                      : 'Sign in and complete a booking for this space to enable direct host messaging.'}
+                  {isNonCustomerSignedIn
+                    ? 'Direct host messaging is only available to Driver / Customer accounts with an active booking.'
+                    : messageEligibility.canMessage
+                      ? 'You have an eligible booking for this space. Direct chat with the owner is unlocked.'
+                      : messageEligibility.isAuthenticated
+                        ? 'Messaging unlocks automatically after you book this parking space.'
+                        : 'Sign in and complete a booking for this space to enable direct host messaging.'}
                 </p>
               </div>
 
-              {messageEligibility.canMessage && messageEligibility.latestBookingId ? (
+              {isNonCustomerSignedIn ? (
+                <button
+                  type="button"
+                  disabled
+                  title="Driver account required for booking and host messaging"
+                  className="px-3.5 py-2 bg-surface border border-border text-muted-foreground text-xs font-semibold rounded-control flex items-center justify-center gap-1.5 opacity-70 cursor-not-allowed shrink-0"
+                >
+                  <Lock className="w-3.5 h-3.5" />
+                  <span>Driver Account Only</span>
+                </button>
+              ) : messageEligibility.canMessage && messageEligibility.latestBookingId ? (
                 <button
                   type="button"
                   onClick={() => setIsMessageModalOpen(true)}
@@ -1455,12 +1586,8 @@ export function SpaceDetailClient({
                     <span className="font-mono text-foreground">₹{livePricing.baseAmount.toFixed(2)}</span>
                   </div>
                   <div className="flex justify-between text-muted-foreground text-[11px]">
-                    <span>Convenience Fee (15%)</span>
-                    <span className="font-mono text-foreground">₹{livePricing.platformFee.toFixed(2)}</span>
-                  </div>
-                  <div className="flex justify-between text-muted-foreground text-[11px]">
-                    <span>GST (18%)</span>
-                    <span className="font-mono text-foreground">₹{livePricing.taxAmount.toFixed(2)}</span>
+                    <span>Convenience Fee</span>
+                    <span className="font-mono text-emerald-700 font-semibold">₹0.00</span>
                   </div>
                   <div className="border-t border-border pt-1.5 flex justify-between font-bold text-sm text-foreground">
                     <span>Estimated Total</span>
@@ -1549,48 +1676,72 @@ export function SpaceDetailClient({
               ) : null}
 
               {/* Clear Book Now Action */}
-              <button
-                type="button"
-                onClick={handleBookNowClick}
-                disabled={!isEffectivelyAvailable}
-                className={`w-full py-3 px-4 text-white text-sm font-bold rounded-control shadow-md transition-all flex items-center justify-center gap-2 ${
-                  isExplicitlyUnavailable
-                    ? 'bg-red-600/85 cursor-not-allowed hover:bg-red-600'
-                    : 'bg-primary hover:bg-primary-hover disabled:opacity-60 disabled:cursor-not-allowed'
-                }`}
-              >
-                {isCheckingAvailability && clientScheduleCheck.available ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    <span>Verifying Slot...</span>
-                  </>
-                ) : space.availability_status === 'closed' || space.admin_availability_override === 'force_closed' ? (
-                  <>
-                    <AlertCircle className="w-4 h-4" />
-                    <span>Currently Not Accepting Bookings</span>
-                  </>
-                ) : effectiveReasonCode === 'OUTSIDE_WEEKLY_SCHEDULE' ? (
-                  <>
-                    <AlertCircle className="w-4 h-4" />
-                    <span>Closed on Selected Day / Hours</span>
-                  </>
-                ) : isExplicitlyUnavailable ? (
-                  <>
-                    <AlertCircle className="w-4 h-4" />
-                    <span>Unavailable for Selected Time</span>
-                  </>
-                ) : !isEffectivelyAvailable ? (
-                  <>
-                    <AlertCircle className="w-4 h-4" />
-                    <span>Select Available Time</span>
-                  </>
-                ) : (
-                  <>
-                    <span>Book Now</span>
-                    <ChevronRight className="w-4 h-4" />
-                  </>
-                )}
-              </button>
+              {isNonCustomerSignedIn ? (
+                <div className="p-3.5 bg-amber-50 border-2 border-amber-300 text-amber-950 rounded-control text-xs space-y-2">
+                  <div className="flex items-start gap-2 font-bold">
+                    <AlertCircle className="w-4 h-4 text-amber-700 mt-0.5 shrink-0" />
+                    <span>
+                      {sessionRole === 'provider'
+                        ? 'Signed in as Parking Owner (Host)'
+                        : 'Signed in as ParkBnB Staff / Admin'}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-amber-900 leading-relaxed">
+                    {sessionRole === 'provider'
+                      ? 'Parking Owners cannot book parking or open the Driver booking panel. To book a slot, sign out and sign in with a Driver / Customer account.'
+                      : 'Staff / Admin accounts cannot book parking from the Driver booking panel.'}
+                  </p>
+                  <Link
+                    href={getPortalHomePath(sessionRole)}
+                    className="inline-flex items-center justify-center w-full py-2 px-3 bg-primary hover:bg-primary-hover text-white text-xs font-bold rounded-control transition-colors"
+                  >
+                    Open {sessionRole === 'provider' ? 'Host Portal' : 'Admin Console'} &rarr;
+                  </Link>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleBookNowClick}
+                  disabled={!isEffectivelyAvailable}
+                  className={`w-full py-3 px-4 text-white text-sm font-bold rounded-control shadow-md transition-all flex items-center justify-center gap-2 ${
+                    isExplicitlyUnavailable
+                      ? 'bg-red-600/85 cursor-not-allowed hover:bg-red-600'
+                      : 'bg-primary hover:bg-primary-hover disabled:opacity-60 disabled:cursor-not-allowed'
+                  }`}
+                >
+                  {isCheckingAvailability && clientScheduleCheck.available ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      <span>Verifying Slot...</span>
+                    </>
+                  ) : space.availability_status === 'closed' || space.admin_availability_override === 'force_closed' ? (
+                    <>
+                      <AlertCircle className="w-4 h-4" />
+                      <span>Currently Not Accepting Bookings</span>
+                    </>
+                  ) : effectiveReasonCode === 'OUTSIDE_WEEKLY_SCHEDULE' ? (
+                    <>
+                      <AlertCircle className="w-4 h-4" />
+                      <span>Closed on Selected Day / Hours</span>
+                    </>
+                  ) : isExplicitlyUnavailable ? (
+                    <>
+                      <AlertCircle className="w-4 h-4" />
+                      <span>Unavailable for Selected Time</span>
+                    </>
+                  ) : !isEffectivelyAvailable ? (
+                    <>
+                      <AlertCircle className="w-4 h-4" />
+                      <span>Select Available Time</span>
+                    </>
+                  ) : (
+                    <>
+                      <span>Book Now</span>
+                      <ChevronRight className="w-4 h-4" />
+                    </>
+                  )}
+                </button>
+              )}
 
               <div className="text-center text-[11px] text-muted-foreground flex items-center justify-center gap-1 pt-1">
                 <Lock className="w-3 h-3 text-muted-foreground" /> No pre-registration needed to check slots
@@ -1627,28 +1778,32 @@ export function SpaceDetailClient({
         <button
           type="button"
           onClick={handleBookNowClick}
-          disabled={!isEffectivelyAvailable}
+          disabled={isNonCustomerSignedIn || !isEffectivelyAvailable}
           className={`py-2.5 px-6 text-white text-xs font-bold rounded-control shadow-md flex items-center gap-1.5 min-h-[44px] ${
-            isExplicitlyUnavailable
-              ? 'bg-red-600/85 cursor-not-allowed'
-              : 'bg-primary hover:bg-primary-hover disabled:opacity-50 disabled:cursor-not-allowed'
+            isNonCustomerSignedIn
+              ? 'bg-amber-600/85 cursor-not-allowed'
+              : isExplicitlyUnavailable
+                ? 'bg-red-600/85 cursor-not-allowed'
+                : 'bg-primary hover:bg-primary-hover disabled:opacity-50 disabled:cursor-not-allowed'
           }`}
         >
           {isCheckingAvailability && clientScheduleCheck.available ? (
             <Loader2 className="w-3.5 h-3.5 animate-spin" />
-          ) : isExplicitlyUnavailable ? (
+          ) : isNonCustomerSignedIn || isExplicitlyUnavailable ? (
             <AlertCircle className="w-3.5 h-3.5" />
           ) : (
             <ChevronRight className="w-4 h-4" />
           )}
           <span>
-            {effectiveReasonCode === 'OUTSIDE_WEEKLY_SCHEDULE'
-              ? 'Closed'
-              : isExplicitlyUnavailable
-                ? 'Unavailable'
-                : isEffectivelyAvailable
-                  ? 'Book Slot'
-                  : 'Select Time'}
+            {isNonCustomerSignedIn
+              ? 'Driver Only'
+              : effectiveReasonCode === 'OUTSIDE_WEEKLY_SCHEDULE'
+                ? 'Closed'
+                : isExplicitlyUnavailable
+                  ? 'Unavailable'
+                  : isEffectivelyAvailable
+                    ? 'Book Slot'
+                    : 'Select Time'}
           </span>
         </button>
       </div>
@@ -1716,6 +1871,44 @@ export function SpaceDetailClient({
                 </button>
               </div>
             </div>
+
+            {/* Role Mismatch Warning Banner */}
+            {roleMismatchWarning && (
+              <div className="p-3.5 bg-amber-50 border-2 border-amber-400 text-amber-950 rounded-control text-xs space-y-2 shadow-sm">
+                <div className="flex items-start gap-2 font-extrabold">
+                  <AlertCircle className="w-4 h-4 text-amber-700 mt-0.5 shrink-0" />
+                  <span>{roleMismatchWarning.title}</span>
+                </div>
+                <p className="text-[11px] text-amber-900 leading-relaxed">
+                  {roleMismatchWarning.message}
+                </p>
+                <div className="flex flex-wrap gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRoleMismatchWarning(null);
+                      setErrorMessage(null);
+                    }}
+                    className="py-1.5 px-3 bg-white border border-amber-400 text-amber-950 font-semibold rounded-control text-[11px] hover:bg-amber-100"
+                  >
+                    Use Driver Account
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      clearPendingBookingIntents();
+                      setIsCheckoutOpen(false);
+                      router.push(
+                        roleMismatchWarning.expectedPortalPath === '/admin' ? '/admin/login' : '/login'
+                      );
+                    }}
+                    className="py-1.5 px-3 bg-primary text-white font-semibold rounded-control text-[11px] hover:bg-primary-hover"
+                  >
+                    Sign In to {roleMismatchWarning.expectedPortalLabel} &rarr;
+                  </button>
+                </div>
+              </div>
+            )}
 
             {/* Error Banner */}
             {errorMessage && (
@@ -2203,12 +2396,8 @@ export function SpaceDetailClient({
                     <span className="font-mono text-foreground">₹{pricingSnapshot.baseAmount.toFixed(2)}</span>
                   </div>
                   <div className="flex justify-between text-muted-foreground">
-                    <span>Platform Convenience Fee (15%)</span>
-                    <span className="font-mono text-foreground">₹{pricingSnapshot.platformFee.toFixed(2)}</span>
-                  </div>
-                  <div className="flex justify-between text-muted-foreground">
-                    <span>GST on Convenience Fee (18%)</span>
-                    <span className="font-mono text-foreground">₹{pricingSnapshot.taxAmount.toFixed(2)}</span>
+                    <span>Platform Convenience Fee</span>
+                    <span className="font-mono text-emerald-700 font-semibold">₹0.00</span>
                   </div>
                   <div className="border-t border-border pt-2 flex justify-between font-bold text-sm text-foreground">
                     <span>Total Amount Payable</span>

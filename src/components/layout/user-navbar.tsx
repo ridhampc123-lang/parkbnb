@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
@@ -15,9 +15,9 @@ import {
   X,
   CreditCard,
   Bell,
-  ShieldCheck,
   Zap,
   MessageSquare,
+  ChevronDown,
 } from 'lucide-react';
 import { logoutAction } from '@/server/actions/auth-actions';
 import { NotificationBell } from '@/components/notifications/notification-bell';
@@ -35,48 +35,76 @@ interface UserNavbarProps {
 export function UserNavbar({ user }: UserNavbarProps) {
   const pathname = usePathname();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+  const moreMenuRef = useRef<HTMLDivElement>(null);
 
-  const navLinks = [
+  const primaryLinks = [
     { href: '/account', label: 'Overview', icon: LayoutDashboard },
     { href: '/account/bookings', label: 'Bookings', icon: Calendar },
     { href: '/account/messages', label: 'Messages', icon: MessageSquare },
     { href: '/account/vehicles', label: 'Vehicles', icon: Car },
     { href: '/account/payments', label: 'Payments', icon: CreditCard },
+  ];
+
+  const secondaryLinks = [
     { href: '/account/notifications', label: 'Alerts', icon: Bell },
     { href: '/account/support', label: 'Support', icon: LifeBuoy },
     { href: '/account/profile', label: 'Profile', icon: User },
   ];
 
+  const navLinks = [...primaryLinks, ...secondaryLinks];
+  const isSecondaryActive = secondaryLinks.some(
+    (link) => pathname === link.href || pathname?.startsWith(link.href)
+  );
+
+  useEffect(() => {
+    setMoreMenuOpen(false);
+  }, [pathname]);
+
+  useEffect(() => {
+    if (!moreMenuOpen) return;
+    function handleOutsideClick(e: MouseEvent) {
+      if (moreMenuRef.current && !moreMenuRef.current.contains(e.target as Node)) {
+        setMoreMenuOpen(false);
+      }
+    }
+    function handleEscape(e: KeyboardEvent) {
+      if (e.key === 'Escape') setMoreMenuOpen(false);
+    }
+    document.addEventListener('mousedown', handleOutsideClick);
+    document.addEventListener('keydown', handleEscape);
+    return () => {
+      document.removeEventListener('mousedown', handleOutsideClick);
+      document.removeEventListener('keydown', handleEscape);
+    };
+  }, [moreMenuOpen]);
+
   return (
     <header className="sticky top-0 z-50 bg-white/95 backdrop-blur-md border-b border-border shadow-xs transition-colors">
       <PortalLiveSync role="customer" userId={user.id} />
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex items-center justify-between h-16">
-          {/* Brand Logo & Portal Badge */}
-          <div className="flex items-center gap-2.5 shrink-0">
-            <Link href="/account" className="flex items-center gap-2 font-bold text-lg text-primary tracking-tight whitespace-nowrap shrink-0">
-              <div className="bg-primary text-white p-1.5 rounded-control flex items-center justify-center shadow-xs shrink-0">
-                <Car className="w-4 h-4" />
-              </div>
-              <span className="font-extrabold text-foreground">
-                Park<span className="text-accent">BnB</span>
-              </span>
-            </Link>
-            <span className="hidden xl:inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-blue-50 text-blue-700 border border-blue-200 whitespace-nowrap shrink-0">
-              Customer Portal
+        <div className="flex items-center justify-between h-16 gap-3">
+          {/* Brand Logo */}
+          <Link href="/account" className="flex items-center gap-2 font-bold text-lg text-primary tracking-tight whitespace-nowrap shrink-0">
+            <div className="bg-primary text-white p-1.5 rounded-control flex items-center justify-center shadow-xs shrink-0">
+              <Car className="w-4 h-4" />
+            </div>
+            <span className="font-extrabold text-foreground">
+              Park<span className="text-accent">BnB</span>
             </span>
-          </div>
+          </Link>
 
           {/* Center Navigation Links (Desktop) */}
-          <nav className="hidden lg:flex items-center space-x-0.5 xl:space-x-1 min-w-0">
-            {navLinks.map((link) => {
+          <nav className="hidden lg:flex items-center gap-0.5 xl:gap-1 min-w-0">
+            {primaryLinks.map((link) => {
               const Icon = link.icon;
-              const isActive = pathname === link.href;
+              const isActive =
+                pathname === link.href || (link.href !== '/account' && pathname?.startsWith(link.href));
               return (
                 <Link
                   key={link.href}
                   href={link.href}
-                  className={`inline-flex items-center gap-1.5 px-2 py-1.5 rounded-control text-xs font-semibold whitespace-nowrap shrink-0 transition-all ${
+                  className={`inline-flex items-center gap-1.5 px-2 xl:px-2.5 py-1.5 rounded-control text-xs font-semibold whitespace-nowrap shrink-0 transition-all ${
                     isActive
                       ? 'bg-primary-soft text-primary shadow-xs font-bold'
                       : 'text-muted-foreground hover:text-foreground hover:bg-surface-muted'
@@ -87,6 +115,47 @@ export function UserNavbar({ user }: UserNavbarProps) {
                 </Link>
               );
             })}
+
+            {/* More Menu for Secondary Customer Links */}
+            <div className="relative shrink-0" ref={moreMenuRef}>
+              <button
+                type="button"
+                onClick={() => setMoreMenuOpen((prev) => !prev)}
+                aria-expanded={moreMenuOpen}
+                className={`inline-flex items-center gap-1 px-2 xl:px-2.5 py-1.5 rounded-control text-xs font-semibold whitespace-nowrap transition-all ${
+                  isSecondaryActive || moreMenuOpen
+                    ? 'bg-primary-soft text-primary font-bold'
+                    : 'text-muted-foreground hover:text-foreground hover:bg-surface-muted'
+                }`}
+              >
+                <span>More</span>
+                <ChevronDown className={`w-3.5 h-3.5 transition-transform ${moreMenuOpen ? 'rotate-180' : ''}`} />
+              </button>
+
+              {moreMenuOpen && (
+                <div className="absolute right-0 mt-2 w-48 rounded-card bg-white border border-border shadow-lg py-1.5 z-50">
+                  {secondaryLinks.map((link) => {
+                    const Icon = link.icon;
+                    const isActive = pathname === link.href || pathname?.startsWith(link.href);
+                    return (
+                      <Link
+                        key={link.href}
+                        href={link.href}
+                        onClick={() => setMoreMenuOpen(false)}
+                        className={`flex items-center gap-2.5 px-3.5 py-2 text-xs font-semibold transition-colors ${
+                          isActive
+                            ? 'bg-primary-soft text-primary font-bold'
+                            : 'text-foreground hover:bg-surface-muted'
+                        }`}
+                      >
+                        <Icon className={`w-3.5 h-3.5 shrink-0 ${isActive ? 'text-primary' : 'text-muted-foreground'}`} />
+                        <span>{link.label}</span>
+                      </Link>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           </nav>
 
           {/* Right Action Menu */}

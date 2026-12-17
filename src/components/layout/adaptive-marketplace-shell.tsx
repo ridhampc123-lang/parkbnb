@@ -83,7 +83,9 @@ export async function AdaptiveMarketplaceShell({
         cookieStore.get('parkbnb_city_name')?.value ||
         session.profile?.preferred_city ||
         null;
-      const inbox = await notificationService.getUserNotifications(session.user.id, 30);
+      const inbox = await notificationService.getUserNotifications(session.user.id, 1, {
+        unreadOnly: true,
+      });
       const unreadAlerts = inbox.unreadCount;
 
       return (

@@ -183,16 +183,6 @@ export function HostNavbar({ user }: HostNavbarProps) {
               </div>
             )}
 
-            {/* Switch to Driver View CTA */}
-            <Link
-              href="/search"
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-control border border-border text-foreground hover:bg-surface-muted transition-colors whitespace-nowrap shrink-0"
-              title="Search and view the marketplace as a driver"
-            >
-              <Car className="w-3.5 h-3.5 text-primary shrink-0" />
-              <span className="hidden xl:inline">Driver Search</span>
-            </Link>
-
             {/* Host Profile Info */}
             <Link
               href="/host/settings"
@@ -276,16 +266,7 @@ export function HostNavbar({ user }: HostNavbarProps) {
             })}
           </div>
 
-          <div className="pt-2 border-t border-border flex items-center justify-between">
-            <Link
-              href="/search"
-              onClick={() => setMobileMenuOpen(false)}
-              className="text-xs font-semibold text-primary flex items-center gap-1"
-            >
-              <Car className="w-3.5 h-3.5" />
-              <span>Switch to Driver Search</span>
-            </Link>
-
+          <div className="pt-2 border-t border-border flex items-center justify-end">
             <form action={logoutAction}>
               <button
                 type="submit"

@@ -54,6 +54,12 @@ export function BookingChatPanel({
   const [draft, setDraft] = useState('');
   const [error, setError] = useState<string | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
+  const onMessagesChangeRef = useRef(onMessagesChange);
+  const hadInitialMessagesRef = useRef(Boolean(initialMessages));
+
+  useEffect(() => {
+    onMessagesChangeRef.current = onMessagesChange;
+  }, [onMessagesChange]);
 
   const fetchThread = useCallback(
     async (silent = false) => {
@@ -69,7 +75,7 @@ export function BookingChatPanel({
           const list = Array.isArray(data.messages) ? (data.messages as BookingMessage[]) : [];
           setMessages(list);
           setError(null);
-          onMessagesChange?.(list);
+          onMessagesChangeRef.current?.(list);
         } else if (!silent) {
           setError(data.error || 'Unable to load conversation.');
         }
@@ -81,12 +87,12 @@ export function BookingChatPanel({
         if (!silent) setLoading(false);
       }
     },
-    [bookingId, onMessagesChange]
+    [bookingId]
   );
 
   useEffect(() => {
-    void fetchThread(Boolean(initialMessages));
-  }, [bookingId, fetchThread, initialMessages]);
+    void fetchThread(hadInitialMessagesRef.current);
+  }, [bookingId, fetchThread]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -158,12 +164,16 @@ export function BookingChatPanel({
         setDraft('');
       }
       if (data.message) {
+        const sentMessage = data.message as BookingMessage;
+        let nextMessages: BookingMessage[] | null = null;
         setMessages((prev) => {
-          if (prev.some((m) => m.id === data.message.id)) return prev;
-          const next = [...prev, data.message as BookingMessage];
-          onMessagesChange?.(next);
-          return next;
+          if (prev.some((m) => m.id === sentMessage.id)) return prev;
+          nextMessages = [...prev, sentMessage];
+          return nextMessages;
         });
+        if (nextMessages) {
+          onMessagesChangeRef.current?.(nextMessages);
+        }
       }
     } catch {
       setError('Unable to send message right now. Please try again.');

@@ -10,11 +10,20 @@ export function isStaleServerActionError(err: unknown): boolean {
       : err && typeof err === 'object' && 'message' in err
         ? String((err as { message?: unknown }).message || '')
         : '';
+  const name =
+    err && typeof err === 'object' && 'name' in err
+      ? String((err as { name?: unknown }).name || '')
+      : '';
 
   return (
+    name === 'ChunkLoadError' ||
     msg.includes('was not found on the server') ||
     msg.includes('Failed to find Server Action') ||
-    msg.includes('Invalid Server Actions')
+    msg.includes('Invalid Server Actions') ||
+    msg.includes('ChunkLoadError') ||
+    msg.includes('Loading chunk') ||
+    msg.includes('Loading CSS chunk') ||
+    msg.includes('Failed to fetch dynamically imported module')
   );
 }
 

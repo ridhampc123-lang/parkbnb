@@ -450,7 +450,7 @@ export function BookingsClient({
 
                       {/* Gross Total */}
                       <td className="py-3.5 px-4 text-right font-mono font-bold text-white">
-                        ₹{b.total_amount.toFixed(2)}
+                        ₹{Number(b.total_amount || 0).toFixed(2)}
                       </td>
 
                       {/* Actions */}
@@ -605,7 +605,7 @@ export function BookingsClient({
                           <span className="font-bold text-white">+{ext.additional_minutes}m ({ext.status})</span>
                           {ext.rejection_reason && <span className="text-rose-300 ml-2">{ext.rejection_reason}</span>}
                         </div>
-                        <span className="font-mono text-emerald-400">₹{ext.total_amount.toFixed(2)}</span>
+                        <span className="font-mono text-emerald-400">₹{Number(ext.total_amount || 0).toFixed(2)}</span>
                       </div>
                     ))
                   )}
@@ -683,7 +683,7 @@ export function BookingsClient({
                 </div>
                 <div className="flex justify-between border-t border-slate-800 pt-2 font-mono">
                   <span className="text-slate-400">Total Paid</span>
-                  <span className="font-bold text-emerald-400">₹{selectedBooking.total_amount.toFixed(2)}</span>
+                  <span className="font-bold text-emerald-400">₹{Number(selectedBooking.total_amount || 0).toFixed(2)}</span>
                 </div>
               </div>
             </div>
@@ -715,7 +715,7 @@ export function BookingsClient({
             </div>
 
             <p className="text-slate-300">
-              You are about to cancel reservation <span className="font-mono font-bold text-accent">{cancelModalBooking.booking_reference}</span>. A 100% refund of <span className="font-mono font-bold text-emerald-400">₹{cancelModalBooking.total_amount.toFixed(2)}</span> will be automatically issued and posted to the double-entry financial ledger.
+              You are about to cancel reservation <span className="font-mono font-bold text-accent">{cancelModalBooking.booking_reference}</span>. A 100% refund of <span className="font-mono font-bold text-emerald-400">₹{Number(cancelModalBooking.total_amount || 0).toFixed(2)}</span> will be automatically issued and posted to the double-entry financial ledger.
             </p>
 
             <div>

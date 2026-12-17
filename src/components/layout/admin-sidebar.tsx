@@ -79,7 +79,8 @@ export function AdminSidebar({
   const operationsNav = [
     { href: '/admin/cancellations', label: 'Cancellation & Refunds', icon: RotateCcw },
     { href: '/admin/legal', label: 'Legal & Compliance', icon: Scale },
-    { href: '/admin/payments', label: 'Financial Ledger & Escrow', icon: DollarSign },
+    { href: '/admin/payments', label: 'Payments & Commission', icon: DollarSign },
+    { href: '/admin/payments/reconciliation', label: 'Reconciliation & Audits', icon: Scale },
     {
       href: '/admin/disputes',
       label: 'Disputes & Incidents',

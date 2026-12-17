@@ -189,8 +189,8 @@ class MarketplaceStore {
   private saveTimer: ReturnType<typeof setTimeout> | null = null;
   private diskWriteInFlight = false;
   private settings: PlatformSettings = {
-    platformCommissionRate: 0.15,
-    gstRate: 0.18,
+    platformCommissionRate: 0.10,
+    gstRate: 0,
     temporaryHoldMinutes: 10,
     cancellationWindowHours: 2,
     emergencyMaintenanceMode: false,
@@ -637,7 +637,7 @@ class MarketplaceStore {
             bank_ifsc_code: p.bank_ifsc_code || existing?.bank_ifsc_code || null,
             upi_id: p.upi_id || existing?.upi_id || null,
             payout_preference: p.payout_preference || existing?.payout_preference || 'bank_transfer',
-            commission_rate: p.commission_rate || existing?.commission_rate || 0.15,
+            commission_rate: p.commission_rate ?? existing?.commission_rate ?? null,
             created_at: p.created_at || existing?.created_at || new Date().toISOString(),
             updated_at: p.updated_at || existing?.updated_at || new Date().toISOString(),
           });
@@ -859,7 +859,7 @@ class MarketplaceStore {
       bank_account_number: '123456789012',
       bank_ifsc_code: 'HDFC0001234',
       upi_id: 'rajesh.patel@okhdfcbank',
-      commission_rate: 0.15,
+      commission_rate: null,
       created_at: new Date(Date.now() - 86400000 * 30).toISOString(),
       updated_at: new Date().toISOString(),
     };
@@ -952,7 +952,7 @@ class MarketplaceStore {
       bank_account_number: '987654321098',
       bank_ifsc_code: 'ICIC0000102',
       upi_id: 'timessquare@icici',
-      commission_rate: 0.12,
+      commission_rate: null,
       created_at: new Date(Date.now() - 86400000 * 25).toISOString(),
       updated_at: new Date().toISOString(),
     };
@@ -1047,7 +1047,7 @@ class MarketplaceStore {
       bank_account_number: '50200012345678',
       bank_ifsc_code: 'HDFC0000060',
       upi_id: 'bkc.parking@hdfcbank',
-      commission_rate: 0.12,
+      commission_rate: null,
       created_at: new Date(Date.now() - 86400000 * 40).toISOString(),
       updated_at: new Date().toISOString(),
     };
@@ -1139,7 +1139,7 @@ class MarketplaceStore {
       bank_account_number: '002105001234',
       bank_ifsc_code: 'ICIC0000021',
       upi_id: 'cybercity.parking@icici',
-      commission_rate: 0.15,
+      commission_rate: null,
       created_at: new Date(Date.now() - 86400000 * 35).toISOString(),
       updated_at: new Date().toISOString(),
     };
@@ -1229,7 +1229,7 @@ class MarketplaceStore {
       bank_account_number: '600123456789',
       bank_ifsc_code: 'SBIN0001234',
       upi_id: 'suresh.n@oksbi',
-      commission_rate: 0.15,
+      commission_rate: null,
       created_at: new Date(Date.now() - 86400000 * 30).toISOString(),
       updated_at: new Date().toISOString(),
     };
@@ -1319,7 +1319,7 @@ class MarketplaceStore {
       bank_account_number: '112233445566',
       bank_ifsc_code: 'BARB0HINJEW',
       upi_id: 'nitin.d@barodampay',
-      commission_rate: 0.15,
+      commission_rate: null,
       created_at: new Date(Date.now() - 86400000 * 28).toISOString(),
       updated_at: new Date().toISOString(),
     };
@@ -1409,7 +1409,7 @@ class MarketplaceStore {
       bank_account_number: '998877665544',
       bank_ifsc_code: 'ANDB0000123',
       upi_id: 'hitecpark@unionbank',
-      commission_rate: 0.14,
+      commission_rate: null,
       created_at: new Date(Date.now() - 86400000 * 26).toISOString(),
       updated_at: new Date().toISOString(),
     };
@@ -2983,23 +2983,37 @@ class MarketplaceStore {
         ? customCommissionRate
         : typeof hostCustomRate === 'number' && !isNaN(hostCustomRate) && hostCustomRate >= 0
           ? hostCustomRate
-          : this.settings.platformCommissionRate ?? 0.15;
+          : this.settings.platformCommissionRate ?? 0.10;
 
-    const platformFee = Math.round(baseAmount * resolvedRate * 100) / 100;
-    const gstRate = this.settings.gstRate ?? 0.18;
-    const taxAmount = Math.round(platformFee * gstRate * 100) / 100;
-    const totalAmount = Math.round((baseAmount + platformFee + taxAmount) * 100) / 100;
-    const providerPayoutAmount = baseAmount;
+    // ParkXora integer-paise marketplace split:
+    // Customer pays 100% of displayed baseAmount (convenience fee = ₹0).
+    // ParkXora commission = resolvedRate * baseAmount; Owner share = baseAmount - platformFee.
+    const grossAmountPaise = Math.round(baseAmount * 100);
+    const commissionPct = Math.round(resolvedRate * 10000) / 100;
+    const commissionBps = Math.round(commissionPct * 100);
+    const platformCommissionPaise = Math.round((grossAmountPaise * commissionBps) / 10000);
+    const ownerSharePaise = grossAmountPaise - platformCommissionPaise;
+
+    const platformFee = platformCommissionPaise / 100;
+    const gstRate = 0;
+    const taxAmount = 0;
+    const totalAmount = grossAmountPaise / 100;
+    const providerPayoutAmount = ownerSharePaise / 100;
 
     return {
       totalHours: diffHours,
-      baseAmount,
+      baseAmount: totalAmount,
       platformFee,
       taxAmount,
       totalAmount,
       providerPayoutAmount,
       commissionRateApplied: resolvedRate,
+      commissionPercentage: commissionPct,
       gstRateApplied: gstRate,
+      grossAmountPaise,
+      platformCommissionPaise,
+      ownerSharePaise,
+      customerConvenienceFeePaise: 0,
     };
   }
 
@@ -3353,17 +3367,22 @@ class MarketplaceStore {
 
     const space = this.spaces.get(existing.space_id);
     const hourlyRate = space?.hourly_rate || 50;
-    const additionalAmount = hourlyRate * additionalHours;
-    const additionalFee = Math.round(additionalAmount * 0.1);
-    const additionalGst = Math.round((additionalAmount + additionalFee) * 0.18);
-    const totalAdditional = additionalAmount + additionalFee + additionalGst;
-    const providerAdditional = Math.round(additionalAmount * 0.85);
+    const additionalAmount = Math.round(hourlyRate * additionalHours * 100) / 100;
+    const rate =
+      this.providerProfiles.get(existing.provider_id)?.commission_rate ??
+      this.settings.platformCommissionRate ??
+      0.10;
+    const grossPaise = Math.round(additionalAmount * 100);
+    const bps = Math.round(rate * 10000);
+    const feePaise = Math.round((grossPaise * bps) / 10000);
+    const ownerPaise = grossPaise - feePaise;
 
     const updated: Booking = {
       ...existing,
       end_time: newEnd,
-      total_amount: existing.total_amount + totalAdditional,
-      provider_payout_amount: existing.provider_payout_amount + providerAdditional,
+      total_amount: Math.round((existing.total_amount + grossPaise / 100) * 100) / 100,
+      platform_fee: Math.round((existing.platform_fee + feePaise / 100) * 100) / 100,
+      provider_payout_amount: Math.round((existing.provider_payout_amount + ownerPaise / 100) * 100) / 100,
       updated_at: new Date().toISOString(),
     };
 
@@ -3472,8 +3491,8 @@ class MarketplaceStore {
     );
 
     return {
-      defaultCommissionRate: defaultRateOverride ?? this.settings.platformCommissionRate ?? 0.15,
-      gstRate: gstRateOverride ?? this.settings.gstRate ?? 0.18,
+      defaultCommissionRate: defaultRateOverride ?? this.settings.platformCommissionRate ?? 0.10,
+      gstRate: gstRateOverride ?? this.settings.gstRate ?? 0,
       grossCollections: grossCollections > 0 ? grossCollections : round2(eligibleBookings.reduce((s, b) => s + Number(b.total_amount || 0), 0)),
       grossCommissionAndTaxEarned,
       commissionFeeOnly,
@@ -3689,6 +3708,10 @@ class MarketplaceStore {
 
   public updatePlatformSettings(newSettings: Partial<PlatformSettings>, operatorEmail = 'admin@parkbnb.in'): PlatformSettings {
     this.settings = { ...this.settings, ...newSettings };
+    const commStore = (globalThis as Record<string, any>).__parkxoraCommissionStore;
+    if (commStore?.settings && typeof newSettings.platformCommissionRate === 'number') {
+      commStore.settings.default_commission_percentage = Math.round(newSettings.platformCommissionRate * 10000) / 100;
+    }
     this.recordAuditLog({
       operator_email: operatorEmail,
       action: 'PLATFORM_SETTINGS_UPDATED',
@@ -4656,9 +4679,23 @@ class MarketplaceStore {
   }
 
   public getNotificationRecordsForUser(userId: string): NotificationRecord[] {
+    const cutoffMs = Date.now() - 7 * 24 * 60 * 60 * 1000;
     return Array.from(this.notificationRecords.values())
-      .filter((n) => n.user_id === userId)
+      .filter((n) => n.user_id === userId && new Date(n.created_at).getTime() >= cutoffMs)
       .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+  }
+
+  public purgeExpiredNotificationRecords(retentionDays = 7): number {
+    const cutoffMs = Date.now() - Math.max(1, retentionDays) * 24 * 60 * 60 * 1000;
+    let deleted = 0;
+    for (const [id, rec] of this.notificationRecords.entries()) {
+      if (new Date(rec.created_at).getTime() < cutoffMs) {
+        this.notificationRecords.delete(id);
+        deleted++;
+      }
+    }
+    if (deleted > 0) this.saveToDisk();
+    return deleted;
   }
 
   public markNotificationRecordRead(userId: string, notificationId: string): boolean {

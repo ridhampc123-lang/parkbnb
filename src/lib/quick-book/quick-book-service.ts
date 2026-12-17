@@ -12,6 +12,7 @@ import { cancellationRepo } from '@/lib/cancellation/cancellation-repository';
 import { overstayRepo } from '@/lib/overstay/overstay-repository';
 import { realtimeBus } from '@/lib/realtime/event-bus';
 import { isBookingPaymentConfirmed } from '@/lib/booking/payment-visibility';
+import { inrToPaise } from '@/lib/payments/commission-engine';
 import {
   Booking,
   BookingHold,
@@ -476,6 +477,7 @@ class QuickBookService {
       totalAmount: number;
       providerPayoutAmount: number;
       commissionRateUsed: number;
+      commissionSourceUsed?: string;
       gstRateUsed: number;
       currency: string;
     };
@@ -502,7 +504,8 @@ class QuickBookService {
       totalAmount: calc.totalAmount,
       providerPayoutAmount: calc.providerPayoutAmount,
       commissionRateUsed: calc.commissionRateApplied,
-      gstRateUsed: calc.gstRateApplied || settings.gstRate || 0.18,
+      commissionSourceUsed: calc.commissionSource || 'global_default',
+      gstRateUsed: 0,
       currency: 'INR',
     };
 
@@ -952,6 +955,12 @@ class QuickBookService {
       tax_amount: quoteData.pricing.taxAmount,
       total_amount: quoteData.pricing.totalAmount,
       provider_payout_amount: quoteData.pricing.providerPayoutAmount,
+      gross_amount_paise: inrToPaise(quoteData.pricing.totalAmount),
+      commission_percentage: Number((quoteData.pricing.commissionRateUsed * 100).toFixed(2)),
+      commission_rate: quoteData.pricing.commissionRateUsed,
+      platform_commission_paise: inrToPaise(quoteData.pricing.platformFee),
+      owner_share_paise: inrToPaise(quoteData.pricing.providerPayoutAmount),
+      commission_source: (quoteData.pricing.commissionSourceUsed as 'global_default' | 'owner_override') || 'global_default',
       booking_type: 'instant',
       source: 'quick_book',
       hold_id: hold.id,

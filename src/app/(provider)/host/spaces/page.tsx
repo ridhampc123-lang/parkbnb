@@ -12,6 +12,25 @@ export default async function HostSpacesPage() {
   }
 
   const spaces = await repository.getSpacesByProvider(session.user.id);
+  const needsReasonLookup = spaces.some(
+    (s) => (s.status === 'rejected' || s.status === 'more_info_needed') && !s.rejection_reason
+  );
 
-  return <HostSpacesClient spaces={spaces} />;
+  let enrichedSpaces = spaces;
+  if (needsReasonLookup) {
+    const logs = await repository.getAuditLogs(250).catch(() => []);
+    const reasonBySpaceId = new Map<string, string>();
+    for (const log of logs) {
+      if (log.action === 'SPACE_REJECTED' && log.target_id && !reasonBySpaceId.has(log.target_id)) {
+        reasonBySpaceId.set(log.target_id, log.details);
+      }
+    }
+    enrichedSpaces = spaces.map((s) =>
+      (s.status === 'rejected' || s.status === 'more_info_needed') && !s.rejection_reason
+        ? { ...s, rejection_reason: reasonBySpaceId.get(s.id) || null }
+        : s
+    );
+  }
+
+  return <HostSpacesClient spaces={enrichedSpaces} />;
 }

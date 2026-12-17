@@ -11,6 +11,7 @@ import { createRazorpayOrder, getRazorpayServerCredentials } from '@/lib/cancell
 import { realtimeBus } from '@/lib/realtime/event-bus';
 import { confirmBookingPaymentAction } from './booking-actions';
 import { ensureServiceNotInMaintenance } from '@/lib/maintenance/maintenance-service';
+import { checkFinancialRateLimit } from '@/lib/payments/rate-limit';
 import { VehicleType } from '@/types/database';
 
 function isAuthorizedAdmin(session: Awaited<ReturnType<typeof getServerSession>>): boolean {
@@ -30,8 +31,9 @@ export async function getQuickBookBootstrapAction() {
     getServerSession(),
   ]);
 
+  const isCustomer = session.isAuthenticated && session.user && session.role === 'customer';
   let vehicles: any[] = [];
-  if (session.isAuthenticated && session.user) {
+  if (isCustomer && session.user) {
     vehicles = await repository.getVehiclesByCustomer(session.user.id);
   }
 
@@ -41,8 +43,9 @@ export async function getQuickBookBootstrapAction() {
     cities,
     policy,
     vehicles,
+    viewerRole: session.isAuthenticated ? session.role : null,
     user:
-      session.isAuthenticated && session.user
+      isCustomer && session.user
         ? {
             id: session.user.id,
             fullName: session.profile?.full_name || '',
@@ -65,6 +68,15 @@ export async function initiateQuickBookHoldAction(params: {
   const session = await getServerSession();
   if (!session.isAuthenticated || !session.user) {
     return { error: 'Please sign in with your mobile number or account to Quick Book.' };
+  }
+  if (session.role !== 'customer') {
+    return {
+      error:
+        session.role === 'provider'
+          ? 'Parking Owner (Host) accounts cannot reserve Quick Book parking. Please sign in with a Driver / Customer account.'
+          : 'Staff / Admin accounts cannot reserve Quick Book parking. Please sign in with a Driver / Customer account.',
+      code: 'CUSTOMER_ROLE_REQUIRED',
+    };
   }
   const maintBlock = await ensureServiceNotInMaintenance(session.role);
   if (maintBlock) return { error: maintBlock.error };
@@ -117,8 +129,16 @@ export async function createQuickBookPaymentOrderAction(params: { bookingId: str
   if (!session.isAuthenticated || !session.user) {
     return { error: 'Authentication required to create payment order.' };
   }
+  if (session.role !== 'customer' && !isAuthorizedAdmin(session)) {
+    return { error: 'Only Driver / Customer accounts can initiate Quick Book payments.' };
+  }
   const maintBlock = await ensureServiceNotInMaintenance(session.role);
   if (maintBlock) return { error: maintBlock.error };
+
+  const rl = checkFinancialRateLimit(`qb_order:${session.user.id}:${params.bookingId}`, 10, 60_000);
+  if (!rl.allowed) {
+    return { error: `Too many payment order attempts. Please retry in ${rl.retryAfterSeconds}s.` };
+  }
 
   const booking = await repository.getBookingById(params.bookingId);
   if (!booking) {
@@ -171,6 +191,14 @@ export async function createQuickBookPaymentOrderAction(params: { bookingId: str
   if (!orderRes.ok || !orderRes.orderId) {
     return { error: orderRes.errorMessage || 'Failed to initiate Razorpay payment order.' };
   }
+
+  await cancellationRepo.recordPaymentOrder({
+    bookingId: booking.id,
+    razorpayOrderId: orderRes.orderId,
+    amount: booking.total_amount,
+    receiptNumber: booking.booking_reference,
+    status: 'created',
+  });
 
   return {
     success: true,

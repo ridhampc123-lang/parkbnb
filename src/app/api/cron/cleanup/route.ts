@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { repository } from '@/lib/db/supabase-repository';
 import { runFullBookingLifecycleSweep } from '@/lib/booking/pre-arrival-reminder';
 import { authorizeCronRequest } from '@/lib/cron/auth';
+import { notificationService } from '@/lib/notifications/notification-service';
 
 export const dynamic = 'force-dynamic';
 
@@ -29,7 +30,10 @@ export async function GET(req: NextRequest) {
 
   try {
     const result = await repository.cleanupExpiredHoldsAndOtps();
-    const { monitor, preArrivalEmailsDispatched } = await runFullBookingLifecycleSweep(Date.now());
+    const [{ monitor, preArrivalEmailsDispatched }, notifCleanup] = await Promise.all([
+      runFullBookingLifecycleSweep(Date.now()),
+      notificationService.cleanupOldNotifications(7),
+    ]);
 
     if (monitor.errors.length > 0) {
       console.error('[Cron Cleanup] Lifecycle reconciliation errors:', monitor.errors);
@@ -39,13 +43,16 @@ export async function GET(req: NextRequest) {
       operator_email: 'cron-worker',
       action: 'CRON_CLEANUP_EXECUTED',
       category: 'system',
-      details: `Released ${result.expiredHolds} holds, ${result.expiredBookings} bookings expired, purged ${result.expiredOtps} OTPs. OverstayMonitor: preArrivalEmails=${preArrivalEmailsDispatched}, expiredNoShows=${monitor.expiredNoShows}, reminders=${monitor.reminders10mSent}, overdue=${monitor.markedOverdue}`,
+      details: `Released ${result.expiredHolds} holds, ${result.expiredBookings} bookings expired, purged ${result.expiredOtps} OTPs, deleted ${notifCleanup.deletedCount} notifications (>7d). OverstayMonitor: preArrivalEmails=${preArrivalEmailsDispatched}, expiredNoShows=${monitor.expiredNoShows}, reminders=${monitor.reminders10mSent}, overdue=${monitor.markedOverdue}`,
     });
 
     return NextResponse.json(
       {
         status: monitor.errors.length === 0 ? 'ok' : 'error',
-        cleaned: result,
+        cleaned: {
+          ...result,
+          expiredNotifications: notifCleanup.deletedCount,
+        },
         checkoutMonitor: monitor,
         timestamp: new Date().toISOString(),
       },

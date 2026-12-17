@@ -1,5 +1,6 @@
 import { Booking, OwnerOverstayPolicy, ParkingSpace, ProviderProfile } from '@/types/database';
 import { DEFAULT_PARKING_TIMEZONE } from '@/lib/availability/timezone';
+import { calculateMarketplaceSplitPaise } from '@/lib/payments/commission-math';
 
 export const DEFAULT_OVERSTAY_POLICY: OwnerOverstayPolicy = {
   overstay_grace_minutes: 10,
@@ -64,10 +65,15 @@ export interface ExtensionPricingBreakdown {
   taxAmount: number;
   totalAmount: number;
   providerPayoutAmount: number;
+  commissionPercentage?: number;
+  grossAmountPaise?: number;
+  platformCommissionPaise?: number;
+  ownerSharePaise?: number;
 }
 
 /**
- * Computes transparent pricing for an extension duration (15m, 30m, 1h, 2h, or custom).
+ * Computes transparent integer-paise pricing for an extension duration (15m, 30m, 1h, 2h, or custom).
+ * Customer pays 100% of the extension price (convenience fee = ₹0); commission is split from gross.
  */
 export function calculateExtensionPricing(params: {
   space: Pick<ParkingSpace, 'hourly_rate' | 'daily_rate'>;
@@ -76,26 +82,28 @@ export function calculateExtensionPricing(params: {
   commissionRate?: number;
   gstRate?: number;
 }): ExtensionPricingBreakdown {
-  const { space, additionalMinutes, multiplier = 1, commissionRate = 0.15, gstRate = 0.18 } = params;
+  const { space, additionalMinutes, multiplier = 1, commissionRate = 0.10 } = params;
   const hourlyRate = Number(space.hourly_rate || 50);
   const effectiveMultiplier = Math.max(1, multiplier);
   const proRatedHours = additionalMinutes / 60;
-  const rawBase = Math.round(proRatedHours * hourlyRate * effectiveMultiplier * 100) / 100;
-  const baseAmount = Math.max(10, rawBase);
-  const platformFee = Math.round(baseAmount * commissionRate * 100) / 100;
-  const taxAmount = Math.round(platformFee * gstRate * 100) / 100;
-  const totalAmount = Math.round((baseAmount + platformFee + taxAmount) * 100) / 100;
-  const providerPayoutAmount = baseAmount;
+  const rawBasePaise = Math.round(proRatedHours * hourlyRate * effectiveMultiplier * 100);
+  const grossAmountPaise = Math.max(1000, rawBasePaise); // minimum ₹10.00 (1000 paise)
+  const commissionPct = Math.round(commissionRate * 10000) / 100;
+  const split = calculateMarketplaceSplitPaise(grossAmountPaise, commissionPct);
 
   return {
     additionalMinutes,
     hourlyRate,
     multiplierApplied: effectiveMultiplier,
-    baseAmount,
-    platformFee,
-    taxAmount,
-    totalAmount,
-    providerPayoutAmount,
+    baseAmount: split.grossAmountInr,
+    platformFee: split.platformCommissionInr,
+    taxAmount: 0,
+    totalAmount: split.grossAmountInr,
+    providerPayoutAmount: split.ownerShareInr,
+    commissionPercentage: split.commissionPercentage,
+    grossAmountPaise: split.grossAmountPaise,
+    platformCommissionPaise: split.platformCommissionPaise,
+    ownerSharePaise: split.ownerSharePaise,
   };
 }
 

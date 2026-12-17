@@ -32,6 +32,8 @@ export interface SendNotificationInput {
 }
 
 class NotificationService {
+  private lastRetentionCleanupAt = 0;
+
   private isLivePostgres(): boolean {
     return getSupabaseConfigStatus().isConfigured && process.env.NODE_ENV !== 'test';
   }
@@ -657,27 +659,89 @@ class NotificationService {
   // -------------------------------------------------------------
   // 4. USER NOTIFICATION CENTRE QUERIES & READ ACTIONS
   // -------------------------------------------------------------
-  async getUserNotifications(userId: string, limit = 80): Promise<{
-    notifications: NotificationRecord[];
-    unreadCount: number;
-  }> {
-    const validUserId = ensureValidUuid(userId);
-    const supabase = this.getAdminClient();
+  private scheduleRetentionCleanup(): void {
+    const ONE_HOUR_MS = 60 * 60 * 1000;
+    const now = Date.now();
+    if (now - this.lastRetentionCleanupAt < ONE_HOUR_MS) return;
+    this.lastRetentionCleanupAt = now;
+    void this.cleanupOldNotifications(7).catch(() => {});
+  }
 
+  async cleanupOldNotifications(retentionDays = 7): Promise<{ deletedCount: number }> {
+    const days = Math.max(1, retentionDays);
+    const cutoffIso = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
+    const store = getLocalStore();
+    let deletedCount = store.purgeExpiredNotificationRecords(days);
+
+    const supabase = this.getAdminClient();
     if (supabase) {
       try {
         const { data, error } = await supabase
           .from('notifications')
+          .delete()
+          .lt('created_at', cutoffIso)
+          .select('id');
+
+        if (!error && Array.isArray(data)) {
+          deletedCount = Math.max(deletedCount, data.length);
+        } else if (error && !this.isMissingTableError(error)) {
+          console.warn('[NotificationService] cleanupOldNotifications error:', error.message);
+        }
+      } catch (err: any) {
+        console.warn('[NotificationService] cleanupOldNotifications notice:', err?.message);
+      }
+    }
+
+    return { deletedCount };
+  }
+
+  async getUserNotifications(
+    userId: string,
+    limit = 80,
+    options?: { unreadOnly?: boolean }
+  ): Promise<{
+    notifications: NotificationRecord[];
+    unreadCount: number;
+  }> {
+    this.scheduleRetentionCleanup();
+
+    const validUserId = ensureValidUuid(userId);
+    const unreadOnly = Boolean(options?.unreadOnly);
+    const cutoffIso = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+    const supabase = this.getAdminClient();
+
+    if (supabase) {
+      try {
+        let query = supabase
+          .from('notifications')
           .select('*')
           .eq('user_id', validUserId)
+          .gte('created_at', cutoffIso)
           .order('created_at', { ascending: false })
           .limit(limit);
+
+        if (unreadOnly) {
+          query = query.eq('is_read', false);
+        }
+
+        const [{ data, error }, { count: unreadExact }] = await Promise.all([
+          query,
+          supabase
+            .from('notifications')
+            .select('id', { count: 'exact', head: true })
+            .eq('user_id', validUserId)
+            .eq('is_read', false)
+            .gte('created_at', cutoffIso),
+        ]);
 
         if (!error && data) {
           const rows = data as NotificationRecord[];
           return {
             notifications: rows,
-            unreadCount: rows.filter((n) => !n.is_read).length,
+            unreadCount:
+              typeof unreadExact === 'number'
+                ? unreadExact
+                : rows.filter((n) => !n.is_read).length,
           };
         }
       } catch (err: any) {
@@ -687,10 +751,15 @@ class NotificationService {
 
     const store = getLocalStore();
     const list = store.getNotificationRecordsForUser(userId);
-    const fallback = list.length === 0 && validUserId !== userId ? store.getNotificationRecordsForUser(validUserId) : list;
+    const fallback =
+      list.length === 0 && validUserId !== userId
+        ? store.getNotificationRecordsForUser(validUserId)
+        : list;
+    const unreadCount = fallback.filter((n) => !n.is_read).length;
+    const filtered = unreadOnly ? fallback.filter((n) => !n.is_read) : fallback;
     return {
-      notifications: fallback.slice(0, limit),
-      unreadCount: fallback.filter((n) => !n.is_read).length,
+      notifications: filtered.slice(0, limit),
+      unreadCount,
     };
   }
 

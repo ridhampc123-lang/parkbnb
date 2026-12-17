@@ -530,6 +530,8 @@ export class AvailabilityRepository {
 
   /**
    * Authoritative batch availability check for customer search results.
+   * Uses batched `.in(...)` queries (constant query count) in live Postgres mode
+   * instead of N*8 per-space queries, while running the identical availability engine.
    */
   async evaluateBatchSpaces(
     spaceIds: string[],
@@ -539,17 +541,194 @@ export class AvailabilityRepository {
     isQuickBook = false
   ): Promise<Record<string, { available: boolean; reasonCode?: string; message?: string }>> {
     const result: Record<string, { available: boolean; reasonCode?: string; message?: string }> = {};
-    await Promise.all(
-      spaceIds.map(async (id) => {
-        const evalRes = await this.evaluateSpace(id, startTime, endTime, { vehicleType, isQuickBook });
-        result[id] = {
+    if (spaceIds.length === 0) return result;
+
+    const store = getLocalStore();
+    const supabase = await this.getClient();
+
+    if (!supabase || !this.isLivePostgres()) {
+      await Promise.all(
+        spaceIds.map(async (id) => {
+          const evalRes = await this.evaluateSpace(id, startTime, endTime, { vehicleType, isQuickBook });
+          result[id] = {
+            available: evalRes.available,
+            reasonCode: evalRes.reasonCode,
+            message: evalRes.customerMessage,
+          };
+        })
+      );
+      return result;
+    }
+
+    try {
+      const uuidByOriginal = new Map<string, string>();
+      const validIds: string[] = [];
+      for (const id of spaceIds) {
+        const valid = ensureValidUuid(id);
+        uuidByOriginal.set(id, valid);
+        validIds.push(valid);
+      }
+      const uniqueValidIds = Array.from(new Set(validIds));
+
+      const [spacesRes, rulesRes, blocksRes, bookingsRes, holdsRes, qbRes, platRes] = await Promise.all([
+        supabase.from('parking_spaces').select('*').in('id', uniqueValidIds),
+        supabase.from('availability_rules').select('*').in('space_id', uniqueValidIds),
+        supabase.from('provider_blocks').select('*').in('space_id', uniqueValidIds),
+        supabase
+          .from('bookings')
+          .select('*')
+          .in('space_id', uniqueValidIds)
+          .in('status', ['confirmed', 'active', 'hold_pending', 'disputed']),
+        supabase
+          .from('booking_holds')
+          .select('*')
+          .in('space_id', uniqueValidIds)
+          .eq('is_active', true),
+        supabase.from('quick_booking_settings').select('*').in('listing_id', uniqueValidIds),
+        supabase
+          .from('platform_settings')
+          .select('quick_book_enabled, emergency_maintenance_mode')
+          .eq('id', 'default')
+          .maybeSingle(),
+      ]);
+
+      const spaceById = new Map<string, ParkingSpace>();
+      const providerIds = new Set<string>();
+      for (const sp of (spacesRes.data || []) as ParkingSpace[]) {
+        spaceById.set(sp.id, sp);
+        if (sp.provider_id) providerIds.add(ensureValidUuid(sp.provider_id));
+      }
+
+      const providersById = new Map<string, any>();
+      if (providerIds.size > 0) {
+        const { data: provData } = await supabase
+          .from('provider_profiles')
+          .select('*')
+          .in('id', Array.from(providerIds));
+        for (const p of provData || []) {
+          providersById.set(p.id, p);
+        }
+      }
+
+      const rulesBySpace = new Map<string, WeeklyScheduleRule[]>();
+      for (const r of rulesRes.data || []) {
+        const list = rulesBySpace.get(r.space_id) || [];
+        list.push({
+          id: r.id,
+          space_id: r.space_id,
+          day_of_week: Number(r.day_of_week),
+          start_time: String(r.start_time).slice(0, 5),
+          end_time: String(r.end_time).slice(0, 5),
+          is_enabled: r.is_enabled !== false,
+          is_recurring: r.is_recurring !== false,
+        });
+        rulesBySpace.set(r.space_id, list);
+      }
+
+      const blocksBySpace = new Map<string, AvailabilityBlock[]>();
+      for (const b of (blocksRes.data || []) as any[]) {
+        if (b.is_active === false) continue;
+        const list = blocksBySpace.get(b.space_id) || [];
+        list.push({
+          id: b.id,
+          space_id: b.space_id,
+          provider_id: b.created_by || '',
+          block_type: b.block_type || 'time_range',
+          start_time: b.start_time,
+          end_time: b.end_time,
+          reason: b.reason || 'Unavailable',
+          private_note: b.private_note || null,
+          is_active: true,
+          created_at: b.created_at,
+        });
+        blocksBySpace.set(b.space_id, list);
+      }
+
+      const bookingsBySpace = new Map<string, Booking[]>();
+      for (const b of (bookingsRes.data || []) as Booking[]) {
+        const list = bookingsBySpace.get(b.space_id) || [];
+        list.push(b);
+        bookingsBySpace.set(b.space_id, list);
+      }
+
+      const holdsBySpace = new Map<string, BookingHold[]>();
+      for (const h of (holdsRes.data || []) as BookingHold[]) {
+        const list = holdsBySpace.get(h.space_id) || [];
+        list.push(h);
+        holdsBySpace.set(h.space_id, list);
+      }
+
+      const qbBySpace = new Map<string, QuickBookingSettings>();
+      for (const qb of (qbRes.data || []) as QuickBookingSettings[]) {
+        qbBySpace.set(qb.listing_id, qb);
+      }
+
+      const platformSettings = store.getPlatformSettings();
+      const globalQuickBookEnabled =
+        typeof platRes.data?.quick_book_enabled === 'boolean'
+          ? platRes.data.quick_book_enabled
+          : platformSettings.quickBookEnabled !== false;
+      const maintenanceEnabled =
+        typeof platRes.data?.emergency_maintenance_mode === 'boolean'
+          ? platRes.data.emergency_maintenance_mode
+          : platformSettings.emergencyMaintenanceMode;
+
+      for (const originalId of spaceIds) {
+        const validId = uuidByOriginal.get(originalId)!;
+        const space = spaceById.get(validId) || store.getSpaceById(originalId);
+        if (!space) {
+          result[originalId] = {
+            available: false,
+            reasonCode: 'LISTING_UNPUBLISHED',
+            message: 'Parking space not found.',
+          };
+          continue;
+        }
+
+        const prov = space.provider_id ? providersById.get(ensureValidUuid(space.provider_id)) : null;
+        const ownerVerified = prov
+          ? prov.verification_status !== 'suspended' && prov.verification_status !== 'rejected'
+          : true;
+        const ownerPolicy = prov ? resolveOwnerOverstayPolicy(prov) : DEFAULT_OVERSTAY_POLICY;
+
+        const evalRes = evaluateSpaceAvailability({
+          space,
+          startTime,
+          endTime,
+          vehicleType,
+          rules: rulesBySpace.get(validId) || store.getWeeklyRules(space.id),
+          blocks: blocksBySpace.get(validId) || store.getAvailabilityBlocks(space.id),
+          bookings: bookingsBySpace.get(validId) || [],
+          holds: holdsBySpace.get(validId) || [],
+          emergencyMaintenanceMode: maintenanceEnabled,
+          ownerVerified,
+          ownerPolicy,
+          isQuickBook,
+          quickBookSettings: qbBySpace.get(validId) || store.getQuickBookingSettings(space.id) || null,
+          globalQuickBookEnabled,
+        });
+
+        result[originalId] = {
           available: evalRes.available,
           reasonCode: evalRes.reasonCode,
           message: evalRes.customerMessage,
         };
-      })
-    );
-    return result;
+      }
+      return result;
+    } catch (err) {
+      console.warn('[AvailabilityRepo] Batched evaluateBatchSpaces fallback:', err);
+      await Promise.all(
+        spaceIds.map(async (id) => {
+          const evalRes = await this.evaluateSpace(id, startTime, endTime, { vehicleType, isQuickBook });
+          result[id] = {
+            available: evalRes.available,
+            reasonCode: evalRes.reasonCode,
+            message: evalRes.customerMessage,
+          };
+        })
+      );
+      return result;
+    }
   }
 
   // -------------------------------------------------------------

@@ -834,7 +834,7 @@ export function HostCalendarClient({
                     Driver ID: {b.customer_public_id || 'PBN-C-VERIFIED'}
                   </span>
                 </div>
-                <span className="font-mono font-bold text-foreground">₹{b.provider_payout_amount.toFixed(0)}</span>
+                <span className="font-mono font-bold text-foreground">₹{Number(b.provider_payout_amount || 0).toFixed(0)}</span>
               </div>
               <p className="text-muted-foreground">
                 {new Date(b.start_time).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })} →{' '}

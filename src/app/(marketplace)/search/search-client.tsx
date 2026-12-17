@@ -2,6 +2,7 @@
 
 import { Suspense, useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
+import Image from 'next/image';
 import { useSearchParams, useRouter } from 'next/navigation';
 import {
   Search,
@@ -24,7 +25,8 @@ import {
   Calendar,
   RefreshCw
 } from 'lucide-react';
-import { ParkingSpace, VehicleType, Locality } from '@/types/database';
+import { ParkingSpace, VehicleType, Locality, UserRole } from '@/types/database';
+import { getPortalHomePath } from '@/lib/auth/rbac';
 import { calculateDistanceKm, formatDistanceInfo } from '@/lib/geo/distance';
 import { checkBatchAvailabilityAction } from '@/server/actions/booking-actions';
 import { matchesSpaceSearch } from '@/lib/search/search-normalizer';
@@ -43,12 +45,15 @@ export function SearchClient({
   initialSpaces,
   initialCityName = '',
   initialCityId = '',
+  viewerRole = null,
 }: {
   initialSpaces: ParkingSpace[];
   initialCityName?: string;
   initialCityId?: string;
+  viewerRole?: UserRole | null;
 }) {
   const router = useRouter();
+  const isNonCustomerSignedIn = Boolean(viewerRole && viewerRole !== 'customer');
   const searchParams = useSearchParams();
   usePortalRealtimeSync({ role: 'public', autoRefreshRouter: false });
   const {
@@ -173,32 +178,35 @@ export function SearchClient({
     }
   }, [activeCityId, cityFilter, fetchCitySpaces]);
 
-  // Debounced area autocomplete strictly inside active city
+  // Debounced area autocomplete strictly inside active city (only when dropdown active or typed)
   useEffect(() => {
-    let cancelled = false;
+    if ((!activeCityId && !cityFilter) || (!showAreaSuggestions && !destination.trim())) return;
+    const controller = new AbortController();
     const timer = setTimeout(async () => {
-      if (!activeCityId && !cityFilter) return;
       try {
         const qs = new URLSearchParams();
         if (activeCityId) qs.set('cityId', activeCityId);
         else if (cityFilter) qs.set('cityName', cityFilter);
         qs.set('q', destination);
-        const res = await fetch(`/api/locations/search?${qs.toString()}`, { cache: 'no-store' });
+        const res = await fetch(`/api/locations/search?${qs.toString()}`, {
+          cache: 'no-store',
+          signal: controller.signal,
+        });
         const data = await res.json();
-        if (!cancelled && data.success) {
+        if (!controller.signal.aborted && data.success) {
           setLocalitySuggestions(data.localities || []);
           setLandmarkSuggestions(data.suggestions || []);
         }
       } catch {
-        // Ignore silently
+        // Ignore aborted or transient errors
       }
     }, 220);
 
     return () => {
-      cancelled = true;
+      controller.abort();
       clearTimeout(timer);
     };
-  }, [destination, activeCityId, cityFilter]);
+  }, [destination, activeCityId, cityFilter, showAreaSuggestions]);
 
   // Live space revalidation: automatically syncs newly approved spaces strictly within active city
   const liveSyncInFlightRef = useRef(false);
@@ -973,6 +981,32 @@ export function SearchClient({
             mobileTab === 'map' ? 'hidden lg:block' : 'block'
           }`}
         >
+          {isNonCustomerSignedIn && (
+            <div className="p-3.5 rounded-card bg-amber-50 border-2 border-amber-300 text-amber-950 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 shadow-xs">
+              <div className="flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                <div>
+                  <strong className="block font-extrabold">
+                    {viewerRole === 'provider'
+                      ? 'Signed in as Parking Owner (Host) — Read-Only View'
+                      : 'Staff / Admin Account — Read-Only View'}
+                  </strong>
+                  <span className="text-[11px] text-amber-900">
+                    {viewerRole === 'provider'
+                      ? 'Parking Owners cannot book parking spaces. Sign in with a Driver / Customer account to book.'
+                      : 'Staff / Admin accounts cannot book parking from the Driver panel.'}
+                  </span>
+                </div>
+              </div>
+              <Link
+                href={getPortalHomePath(viewerRole)}
+                className="px-3 py-1.5 bg-primary hover:bg-primary-hover text-white text-xs font-bold rounded-control shrink-0 text-center"
+              >
+                Open {viewerRole === 'provider' ? 'Host Portal' : 'Admin Console'} &rarr;
+              </Link>
+            </div>
+          )}
+
           <div className="flex items-center justify-between text-xs text-muted-foreground pb-1">
             <span className="flex items-center gap-1.5">
               <Shield className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
@@ -1068,8 +1102,11 @@ export function SearchClient({
             </div>
           ) : (
             <div className="space-y-3 sm:space-y-4">
-              {paginatedSpaces.map((space) => {
+              {paginatedSpaces.map((space, idx) => {
                 const isSelected = selectedSpaceId === space.id;
+                const photoSrc =
+                  space.photos?.[0]?.storage_path ||
+                  'https://images.unsplash.com/photo-1506521781263-d8422e82f27a?auto=format&fit=crop&w=800&q=80';
                 return (
                   <div
                     key={space.id}
@@ -1080,13 +1117,15 @@ export function SearchClient({
                   >
                     {/* Thumbnail */}
                     <div className="w-full sm:w-48 h-48 sm:h-auto bg-surface-muted relative shrink-0">
-                      <img
-                        src={
-                          space.photos?.[0]?.storage_path ||
-                          'https://images.unsplash.com/photo-1506521781263-d8422e82f27a?auto=format&fit=crop&w=800&q=80'
-                        }
+                      <Image
+                        src={photoSrc}
                         alt={space.title}
-                        className="w-full h-full object-cover"
+                        fill
+                        sizes="(max-width: 640px) 100vw, 192px"
+                        priority={idx < 2}
+                        loading={idx < 2 ? 'eager' : 'lazy'}
+                        unoptimized={photoSrc.startsWith('data:') || photoSrc.startsWith('blob:')}
+                        className="object-cover"
                       />
                       <div className="absolute top-2.5 left-2.5 bg-black/85 backdrop-blur-xs text-white px-2.5 py-1 rounded-control text-xs font-bold font-mono shadow-xs">
                         ₹{space.hourly_rate}/hr
@@ -1162,7 +1201,13 @@ export function SearchClient({
                               : 'bg-primary hover:bg-primary-hover text-white'
                           }`}
                         >
-                          <span>{availabilityMap[space.id] === false ? 'Occupied (View)' : 'Book'}</span>
+                          <span>
+                            {isNonCustomerSignedIn
+                              ? 'View Details'
+                              : availabilityMap[space.id] === false
+                                ? 'Occupied (View)'
+                                : 'Book'}
+                          </span>
                           <ChevronRight className="w-3.5 h-3.5" />
                         </Link>
                       </div>
@@ -1225,8 +1270,10 @@ export function SearchClient({
               </span>
               <span className="text-[11px] text-muted-foreground font-mono shrink-0 ml-2">
                 {customerCoords
-                  ? `${customerCoords.lat.toFixed(2)}°N, ${customerCoords.lng.toFixed(2)}°E`
-                  : activeCityConfig
+                  ? `${Number(customerCoords.lat || 0).toFixed(2)}°N, ${Number(customerCoords.lng || 0).toFixed(2)}°E`
+                  : activeCityConfig &&
+                      typeof activeCityConfig.latitude === 'number' &&
+                      activeCityConfig.latitude !== 0
                     ? `${activeCityConfig.latitude.toFixed(2)}° N`
                     : `${filteredSpaces.length} Spots`}
               </span>
@@ -1306,7 +1353,11 @@ export function SearchClient({
                               : 'bg-primary hover:bg-primary-hover'
                           }`}
                         >
-                          {availabilityMap[space.id] === false ? 'Occupied (View)' : 'Book Slot'}
+                          {isNonCustomerSignedIn
+                            ? 'View Details'
+                            : availabilityMap[space.id] === false
+                              ? 'Occupied (View)'
+                              : 'Book Slot'}
                         </Link>
                       </div>
                     </div>

@@ -14,6 +14,8 @@ import {
   evaluateCheckInWindow,
   isUncheckedInExpiredBooking,
 } from '@/lib/booking/check-in-window';
+import { marketplacePaymentService } from '@/lib/payments/marketplace-payment-service';
+import { getRazorpayRouteConfig } from '@/lib/payments/razorpay-route';
 
 /**
  * Host Gate Check-In: Confirms arrival of driver's vehicle at the gate, marks booking active
@@ -22,6 +24,9 @@ export async function hostCheckInAction(bookingId: string) {
   const session = await getServerSession();
   if (!session.isAuthenticated || !session.user) {
     return { error: 'Authentication required.' };
+  }
+  if (session.role !== 'provider') {
+    return { error: 'Only Parking Owner (Host) accounts can perform host gate check-in.' };
   }
   const maintBlock = await ensureServiceNotInMaintenance(session.role);
   if (maintBlock) return { error: maintBlock.error };
@@ -222,7 +227,7 @@ export async function updateProviderBankingAction(formData: FormData) {
     payout_preference: payoutPreference,
   });
 
-  await repository.upsertProviderProfile({
+  const persisted = await repository.upsertProviderProfile({
     id: session.user.id,
     bank_name: bankName,
     bank_account_number: bankAccountNumber,
@@ -232,15 +237,16 @@ export async function updateProviderBankingAction(formData: FormData) {
     payout_preference: payoutPreference,
   });
 
-  if (!updated) {
+  if (!updated && !persisted) {
     return { error: 'Provider profile not found.' };
   }
 
   revalidatePath('/host/earnings');
   revalidatePath('/host');
   revalidatePath('/admin/hosts');
+  revalidatePath('/admin/verifications');
 
-  return { success: true, provider: updated };
+  return { success: true, provider: persisted || updated };
 }
 
 /**
@@ -257,52 +263,69 @@ export async function requestHostPayoutAction(params: {
   const maintBlock = await ensureServiceNotInMaintenance(session.role);
   if (maintBlock) return { error: maintBlock.error };
 
-  const { amount, paymentMethod } = params;
-  if (!amount || isNaN(amount) || amount <= 0) {
-    return { error: 'Please specify a valid payout amount.' };
+  const routeCfg = getRazorpayRouteConfig();
+  if (!routeCfg.routeEnabled) {
+    return {
+      error:
+        'Manual payout requests are disabled. Settlements are processed automatically via Razorpay Route once activated and after verified booking completion.',
+    };
   }
 
-  const store = getLocalStore();
-  const provider = (await repository.getProviderProfile(session.user.id)) || store.getProviderProfile(session.user.id);
-  if (!provider) {
-    return { error: 'Provider profile not found.' };
+  const routeAccount = await marketplacePaymentService.getOwnerRouteAccount(session.user.id);
+  if (!routeAccount || routeAccount.activation_status !== 'ACTIVE') {
+    return {
+      error: `Your Razorpay Route Linked Account status is ${routeAccount?.activation_status || 'NOT_STARTED'}. Complete Route KYC activation before transfers can settle.`,
+    };
   }
 
-  if (paymentMethod === 'UPI' && !provider.upi_id) {
-    return { error: 'Please configure your UPI ID in Settlement Settings before requesting UPI payout.' };
+  // Only attempt release for held transfers belonging to this owner's already-completed bookings
+  const [transfers, allBookings] = await Promise.all([
+    marketplacePaymentService.getTransfersByOwnerId(session.user.id),
+    repository.getAllBookings(),
+  ]);
+  const bookingMap = new Map(allBookings.map((b) => [b.id, b]));
+  const eligible = transfers.filter((t) => {
+    const bk = bookingMap.get(t.booking_id);
+    return t.on_hold && t.transfer_status === 'pending' && bk?.status === 'completed';
+  });
+
+  if (eligible.length === 0) {
+    return {
+      error:
+        'No held Route transfers for completed bookings are pending release. Ongoing bookings remain held until platform-verified completion, and released transfers settle automatically to your bank.',
+    };
   }
 
-  if ((paymentMethod === 'NEFT' || paymentMethod === 'IMPS') && (!provider.bank_account_number || !provider.bank_ifsc_code)) {
-    return { error: 'Please configure your Bank Account Number and IFSC in Settlement Settings before requesting bank transfer.' };
-  }
-
-  // Calculate unpaid escrow balance
-  const ledger = store.getProviderLedger(session.user.id);
-  const totalEarned = ledger.filter(l => l.entry_type === 'PROVIDER_PAYABLE').reduce((sum, l) => sum + l.amount, 0);
-  const totalPaid = ledger.filter(l => l.entry_type === 'PROVIDER_PAYOUT').reduce((sum, l) => sum + l.amount, 0);
-  const availableBalance = Math.max(0, totalEarned - totalPaid);
-
-  if (amount > availableBalance) {
-    return { error: `Insufficient available balance. Max withdrawable amount: ₹${availableBalance.toFixed(2)}.` };
-  }
-
-  try {
-    const result = store.disburseHostPayout({
-      hostId: session.user.id,
-      amount,
-      paymentMethod,
-      operatorEmail: session.profile?.email || 'host@parkbnb.in',
+  let releasedAmountPaise = 0;
+  const releasedRefs: string[] = [];
+  for (const trf of eligible) {
+    const bk = bookingMap.get(trf.booking_id)!;
+    const rel = await marketplacePaymentService.releaseOwnerTransferOnBookingCompletion({
+      booking: bk,
+      actorId: session.user.id,
+      actorRole: 'provider',
+      verificationSource: 'owner_confirmed_post_end',
     });
-
-    revalidatePath('/host/earnings');
-    revalidatePath('/host');
-    revalidatePath('/admin/payments');
-    revalidatePath('/admin/hosts');
-
-    return { success: true, reference: result.reference, amount: result.amount };
-  } catch (err: any) {
-    return { error: err.message || 'Failed to process payout disbursement.' };
+    if (rel.releasedCount > 0) {
+      releasedAmountPaise += trf.amount_paise;
+      if (trf.razorpay_transfer_id) releasedRefs.push(trf.razorpay_transfer_id);
+    }
   }
+
+  if (releasedRefs.length === 0) {
+    return { error: 'Unable to release transfers yet. Please check Razorpay Route status or contact support.' };
+  }
+
+  revalidatePath('/host/earnings');
+  revalidatePath('/host');
+  revalidatePath('/admin/payments');
+
+  return {
+    success: true,
+    reference: releasedRefs.join(', '),
+    amount: releasedAmountPaise / 100,
+    method: params.paymentMethod,
+  };
 }
 
 /**
@@ -399,29 +422,31 @@ export async function submitHostOnboardingKYCAction(formData: FormData) {
     business_name: business_name || existingProvider?.business_name || null,
     pan_number: pan_number || existingProvider?.pan_number || null,
     gstin: gstin || existingProvider?.gstin || null,
-    verification_status: 'approved' as const,
+    verification_status:
+      existingProvider?.verification_status === 'approved' ? ('approved' as const) : ('submitted' as const),
     rejection_reason: null,
-    verified_at: new Date().toISOString(),
+    verified_at: existingProvider?.verified_at || null,
     bank_name: bank_name || existingProvider?.bank_name || null,
     bank_account_number: bank_account_number || existingProvider?.bank_account_number || null,
     bank_account_holder: bank_account_holder || existingProvider?.bank_account_holder || null,
     bank_ifsc_code: bank_ifsc_code || existingProvider?.bank_ifsc_code || null,
     upi_id: upi_id || existingProvider?.upi_id || null,
     payout_preference,
-    commission_rate: existingProvider?.commission_rate || 0.15,
+    commission_rate: existingProvider?.commission_rate ?? 0.1,
     created_at: existingProvider?.created_at || new Date().toISOString(),
     updated_at: new Date().toISOString(),
   };
 
   await repository.upsertProviderProfile(updatedProvider);
 
+  // Never log raw PAN/bank/KYC numbers into audit logs
   store.recordAuditLog({
     operator_email: session.profile?.email || 'host',
     action: 'HOST_KYC_SUBMITTED',
     category: 'host',
     target_id: session.user.id,
     target_name: business_name || session.profile?.full_name || 'Host',
-    details: `Owner submitted onboarding verification. Type: ${provider_type}, PAN: ${pan_number || 'N/A'}, Authority Notes: ${authority_evidence || 'Standard'}`,
+    details: `Owner submitted onboarding verification. Type: ${provider_type}, PAN provided: ${Boolean(pan_number)}, Bank provided: ${Boolean(bank_account_number)}, Authority Notes: ${authority_evidence ? 'Submitted' : 'Standard'}`,
   });
 
   revalidatePath('/host');
@@ -882,6 +907,7 @@ export async function updateHostSettingsAction(formData: FormData) {
   revalidatePath('/host');
   revalidatePath('/host/settings');
   revalidatePath('/host/earnings');
+  revalidatePath('/admin/verifications');
 
   return { success: true };
 }

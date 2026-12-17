@@ -2,7 +2,6 @@
 
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
-import confetti from 'canvas-confetti';
 import {
   CheckCircle2,
   Sparkles,
@@ -33,41 +32,43 @@ import { ParkingSpace, Booking } from '@/types/database';
  */
 export function triggerCelebrationConfetti() {
   if (typeof window === 'undefined') return;
-  try {
-    // 1. Left cannon burst
-    confetti({
-      particleCount: 50,
-      angle: 60,
-      spread: 60,
-      origin: { x: 0.1, y: 0.75 },
-      colors: ['#10b981', '#059669', '#f59e0b', '#6366f1', '#ec4899', '#3b82f6'],
-      zIndex: 99999,
-    });
-
-    // 2. Right cannon burst
-    confetti({
-      particleCount: 50,
-      angle: 120,
-      spread: 60,
-      origin: { x: 0.9, y: 0.75 },
-      colors: ['#10b981', '#059669', '#f59e0b', '#6366f1', '#ec4899', '#3b82f6'],
-      zIndex: 99999,
-    });
-
-    // 3. Central glittering star shower after 250ms
-    setTimeout(() => {
+  void import('canvas-confetti')
+    .then(({ default: confetti }) => {
+      // 1. Left cannon burst
       confetti({
-        particleCount: 70,
-        spread: 100,
-        origin: { x: 0.5, y: 0.6 },
-        colors: ['#10b981', '#f59e0b', '#3b82f6', '#8b5cf6'],
+        particleCount: 50,
+        angle: 60,
+        spread: 60,
+        origin: { x: 0.1, y: 0.75 },
+        colors: ['#10b981', '#059669', '#f59e0b', '#6366f1', '#ec4899', '#3b82f6'],
         zIndex: 99999,
       });
-    }, 250);
-  } catch (err) {
-    // Confetti is purely decorative; fail silently if not supported
-    console.debug('Confetti display notice:', err);
-  }
+
+      // 2. Right cannon burst
+      confetti({
+        particleCount: 50,
+        angle: 120,
+        spread: 60,
+        origin: { x: 0.9, y: 0.75 },
+        colors: ['#10b981', '#059669', '#f59e0b', '#6366f1', '#ec4899', '#3b82f6'],
+        zIndex: 99999,
+      });
+
+      // 3. Central glittering star shower after 250ms
+      setTimeout(() => {
+        confetti({
+          particleCount: 70,
+          spread: 100,
+          origin: { x: 0.5, y: 0.6 },
+          colors: ['#10b981', '#f59e0b', '#3b82f6', '#8b5cf6'],
+          zIndex: 99999,
+        });
+      }, 250);
+    })
+    .catch((err) => {
+      // Confetti is purely decorative; fail silently if not supported
+      console.debug('Confetti display notice:', err);
+    });
 }
 
 // ============================================================================

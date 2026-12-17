@@ -31,8 +31,20 @@ import {
   Star,
   ExternalLink,
   Sparkles,
-  Search
+  Search,
+  Clock,
+  Calendar
 } from 'lucide-react';
+
+const SCHEDULE_WEEKDAYS = [
+  { key: 1, label: 'Mon' },
+  { key: 2, label: 'Tue' },
+  { key: 3, label: 'Wed' },
+  { key: 4, label: 'Thu' },
+  { key: 5, label: 'Fri' },
+  { key: 6, label: 'Sat' },
+  { key: 0, label: 'Sun' },
+];
 
 interface NewSpaceClientProps {
   initialTitles: string[];
@@ -224,6 +236,29 @@ export function NewSpaceClient({
   const [ifsc, setIfsc] = useState(existingProvider?.bank_ifsc_code || '');
   const [upi, setUpi] = useState(existingProvider?.upi_id || '');
   const [payoutPref, setPayoutPref] = useState<'bank_transfer' | 'upi'>(existingProvider?.payout_preference || 'bank_transfer');
+
+  // -------------------------------------------------------------
+  // Availability Schedule & Quick Book Preferences
+  // -------------------------------------------------------------
+  const [availableDays, setAvailableDays] = useState<number[]>([0, 1, 2, 3, 4, 5, 6]);
+  const [hoursMode, setHoursMode] = useState<'24_7' | 'custom'>('24_7');
+  const [operatingStart, setOperatingStart] = useState<string>('08:00');
+  const [operatingEnd, setOperatingEnd] = useState<string>('22:00');
+  const [enableQuickBook, setEnableQuickBook] = useState<boolean>(false);
+  const [qbCapacity, setQbCapacity] = useState<number>(1);
+  const [qbMinDuration, setQbMinDuration] = useState<number>(30);
+  const [qbMaxDuration, setQbMaxDuration] = useState<number>(480);
+  const [qbBufferMinutes, setQbBufferMinutes] = useState<number>(10);
+
+  function toggleScheduleDay(dayKey: number) {
+    setAvailableDays((prev) =>
+      prev.includes(dayKey)
+        ? prev.length > 1
+          ? prev.filter((d) => d !== dayKey)
+          : prev
+        : [...prev, dayKey]
+    );
+  }
 
   // Celebration Modal State
   const [createdSpace, setCreatedSpace] = useState<ParkingSpace | null>(null);
@@ -597,6 +632,19 @@ export function NewSpaceClient({
       formData.set('bank_ifsc_code', ifsc.trim().toUpperCase());
       formData.set('upi_id', upi.trim());
       formData.set('payout_preference', payoutPref);
+    }
+
+    // Availability schedule & Quick Book preferences
+    formData.set('available_days', JSON.stringify(availableDays));
+    formData.set('hours_mode', hoursMode);
+    formData.set('operating_hours_start', hoursMode === '24_7' ? '00:00' : operatingStart);
+    formData.set('operating_hours_end', hoursMode === '24_7' ? '23:59' : operatingEnd);
+    formData.set('enable_quick_book', enableQuickBook ? 'true' : 'false');
+    if (enableQuickBook) {
+      formData.set('qb_total_capacity', String(Math.max(1, qbCapacity || 1)));
+      formData.set('qb_min_duration', String(qbMinDuration || 30));
+      formData.set('qb_max_duration', String(qbMaxDuration || 480));
+      formData.set('qb_buffer_minutes', String(qbBufferMinutes ?? 10));
     }
 
     const result = await createSpaceAction(formData);
@@ -1676,6 +1724,224 @@ export function NewSpaceClient({
                 </div>
               </div>
             )}
+          </div>
+
+          {/* ========================================================= */}
+          {/* SECTION 6: AVAILABILITY SCHEDULE & QUICK BOOK             */}
+          {/* ========================================================= */}
+          <div className="space-y-4 pt-2 border-t border-border">
+            <div className="flex items-center gap-2 border-b border-border pb-2">
+              <div className="p-1.5 rounded bg-primary-soft text-primary">
+                <Calendar className="w-4 h-4" />
+              </div>
+              <div>
+                <h2 className="text-sm font-bold text-foreground">6. Availability Days, Hours &amp; Quick Book</h2>
+                <p className="text-[11px] text-muted-foreground">
+                  Set which days and hours drivers can book your space, and choose whether to allow instant Quick Book arrivals.
+                </p>
+              </div>
+            </div>
+
+            {/* Days Selection */}
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="text-xs font-bold text-foreground">
+                  Which days is your parking space available? *
+                </label>
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setAvailableDays([0, 1, 2, 3, 4, 5, 6])}
+                    className="px-2 py-0.5 text-[10px] font-semibold rounded border border-border bg-surface-muted hover:bg-surface text-foreground"
+                  >
+                    All 7 Days
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAvailableDays([1, 2, 3, 4, 5])}
+                    className="px-2 py-0.5 text-[10px] font-semibold rounded border border-border bg-surface-muted hover:bg-surface text-foreground"
+                  >
+                    Weekdays (Mon–Fri)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAvailableDays([6, 0])}
+                    className="px-2 py-0.5 text-[10px] font-semibold rounded border border-border bg-surface-muted hover:bg-surface text-foreground"
+                  >
+                    Weekends (Sat–Sun)
+                  </button>
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {SCHEDULE_WEEKDAYS.map((d) => {
+                  const active = availableDays.includes(d.key);
+                  return (
+                    <button
+                      key={d.key}
+                      type="button"
+                      onClick={() => toggleScheduleDay(d.key)}
+                      className={`px-3 py-1.5 rounded-control text-xs font-bold border transition-colors ${
+                        active
+                          ? 'bg-primary text-white border-primary shadow-xs'
+                          : 'bg-surface-muted text-muted-foreground border-border hover:text-foreground'
+                      }`}
+                    >
+                      {d.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Hours Selection */}
+            <div className="space-y-2">
+              <label className="block text-xs font-bold text-foreground">
+                Which hours is your space open for parking? *
+              </label>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setHoursMode('24_7')}
+                  className={`p-3 rounded-control border text-left text-xs transition-all ${
+                    hoursMode === '24_7'
+                      ? 'border-primary bg-primary-soft text-primary font-bold'
+                      : 'border-border bg-surface-muted/60 text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  <div className="font-bold text-foreground flex items-center gap-1.5">
+                    <Clock className="w-3.5 h-3.5 text-primary" />
+                    <span>Open 24 Hours (Full Day)</span>
+                  </div>
+                  <div className="text-[10px] text-muted-foreground mt-0.5">00:00 to 23:59 on selected days</div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setHoursMode('custom')}
+                  className={`p-3 rounded-control border text-left text-xs transition-all ${
+                    hoursMode === 'custom'
+                      ? 'border-primary bg-primary-soft text-primary font-bold'
+                      : 'border-border bg-surface-muted/60 text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  <div className="font-bold text-foreground flex items-center gap-1.5">
+                    <Clock className="w-3.5 h-3.5 text-primary" />
+                    <span>Custom Operating Hours</span>
+                  </div>
+                  <div className="text-[10px] text-muted-foreground mt-0.5">Choose specific opening &amp; closing times</div>
+                </button>
+              </div>
+
+              {hoursMode === 'custom' && (
+                <div className="grid grid-cols-2 gap-3 pt-1">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-foreground mb-1">Opens At</label>
+                    <input
+                      type="time"
+                      value={operatingStart}
+                      onChange={(e) => setOperatingStart(e.target.value)}
+                      className="w-full px-3 py-2 text-xs bg-surface border border-border rounded-control text-foreground"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-foreground mb-1">Closes At</label>
+                    <input
+                      type="time"
+                      value={operatingEnd}
+                      onChange={(e) => setOperatingEnd(e.target.value)}
+                      className="w-full px-3 py-2 text-xs bg-surface border border-border rounded-control text-foreground"
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Quick Book Opt-In */}
+            <div className="p-4 rounded-control border border-border bg-surface-muted/50 space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <div className="flex items-center gap-1.5 text-xs font-bold text-foreground">
+                    <Zap className="w-3.5 h-3.5 text-amber-600" />
+                    <span>Do you want to enable Quick Book (Instant Arrival)?</span>
+                  </div>
+                  <p className="text-[11px] text-muted-foreground mt-0.5">
+                    {enableQuickBook
+                      ? 'Enabled: Nearby drivers can book and arrive immediately during your open hours.'
+                      : 'Disabled: Only advance scheduled bookings will be accepted (no instant walk-in arrivals).'}
+                  </p>
+                </div>
+                <label className="inline-flex items-center gap-2 cursor-pointer px-3 py-1.5 rounded-control border border-border bg-white shrink-0">
+                  <input
+                    type="checkbox"
+                    checked={enableQuickBook}
+                    onChange={(e) => setEnableQuickBook(e.target.checked)}
+                    className="w-4 h-4 accent-primary"
+                  />
+                  <span className="text-xs font-bold text-foreground">
+                    {enableQuickBook ? 'Yes, Enable Quick Book' : 'No, Scheduled Only'}
+                  </span>
+                </label>
+              </div>
+
+              {enableQuickBook && (
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2 border-t border-border">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-foreground mb-1">
+                      Bays for Quick Book
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={100}
+                      value={qbCapacity}
+                      onChange={(e) => setQbCapacity(Number(e.target.value))}
+                      className="w-full px-2.5 py-1.5 text-xs bg-surface border border-border rounded-control text-foreground"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-foreground mb-1">
+                      Min Stay (mins)
+                    </label>
+                    <input
+                      type="number"
+                      min={15}
+                      max={480}
+                      step={15}
+                      value={qbMinDuration}
+                      onChange={(e) => setQbMinDuration(Number(e.target.value))}
+                      className="w-full px-2.5 py-1.5 text-xs bg-surface border border-border rounded-control text-foreground"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-foreground mb-1">
+                      Max Stay (mins)
+                    </label>
+                    <input
+                      type="number"
+                      min={30}
+                      max={1440}
+                      step={30}
+                      value={qbMaxDuration}
+                      onChange={(e) => setQbMaxDuration(Number(e.target.value))}
+                      className="w-full px-2.5 py-1.5 text-xs bg-surface border border-border rounded-control text-foreground"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-foreground mb-1">
+                      Buffer (mins)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={120}
+                      step={5}
+                      value={qbBufferMinutes}
+                      onChange={(e) => setQbBufferMinutes(Number(e.target.value))}
+                      className="w-full px-2.5 py-1.5 text-xs bg-surface border border-border rounded-control text-foreground"
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
 
           {/* ========================================================= */}

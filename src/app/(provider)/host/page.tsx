@@ -167,7 +167,7 @@ export default async function HostDashboardPage() {
                     </div>
                   </div>
                   <div className="text-right">
-                    <span className="font-bold text-emerald-700 font-mono">₹{b.provider_payout_amount.toFixed(2)}</span>
+                    <span className="font-bold text-emerald-700 font-mono">₹{Number(b.provider_payout_amount || 0).toFixed(2)}</span>
                     <div className="text-[10px] text-muted-foreground font-mono">{b.booking_reference}</div>
                   </div>
                 </div>

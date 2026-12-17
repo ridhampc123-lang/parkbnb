@@ -85,7 +85,7 @@ describe('ParkBnB Booking Engine & Concurrency Protection', () => {
     store.releaseHold(space.id, 'usr-driver-B');
   });
 
-  test('Pricing calculation calculates server-side rates, commission, and GST', () => {
+  test('Pricing calculation calculates server-side deducted commission and ₹0 customer fee', () => {
     const baseNow = Date.now();
     const start = new Date(baseNow + 3600000).toISOString();
     const end = new Date(baseNow + 5 * 3600000).toISOString(); // 4 hours
@@ -93,10 +93,10 @@ describe('ParkBnB Booking Engine & Concurrency Protection', () => {
 
     assert.equal(pricing.totalHours, 4);
     assert.equal(pricing.baseAmount, 200.00); // 4 * 50
-    assert.equal(pricing.platformFee, 30.00); // 15% of 200
-    assert.equal(pricing.taxAmount, 5.40); // 18% GST on 30
-    assert.equal(pricing.totalAmount, 235.40);
-    assert.equal(pricing.providerPayoutAmount, 200.00);
+    assert.equal(pricing.platformFee, 20.00); // 10% deducted commission of 200
+    assert.equal(pricing.taxAmount, 0); // ₹0 customer fee/GST surcharge
+    assert.equal(pricing.totalAmount, 200.00);
+    assert.equal(pricing.providerPayoutAmount, 180.00);
   });
 
   test('Double-entry ledger records reconcile with zero discrepancy', () => {
@@ -109,7 +109,7 @@ describe('ParkBnB Booking Engine & Concurrency Protection', () => {
       entry_type: 'CUSTOMER_PAYMENT',
       debit_account: 'GATEWAY_ESCROW:RAZORPAY',
       credit_account: 'PLATFORM_UNEARNED',
-      amount: 235.40,
+      amount: 200.00,
       currency: 'INR',
       description: 'Customer payment captured',
     });
@@ -120,9 +120,9 @@ describe('ParkBnB Booking Engine & Concurrency Protection', () => {
       entry_type: 'PLATFORM_COMMISSION',
       debit_account: 'PLATFORM_UNEARNED',
       credit_account: 'PLATFORM_REVENUE:COMMISSION',
-      amount: 35.40,
+      amount: 20.00,
       currency: 'INR',
-      description: 'Platform fee + GST',
+      description: 'ParkXora 10% commission',
     });
 
     // 3. Record provider payable
@@ -131,17 +131,17 @@ describe('ParkBnB Booking Engine & Concurrency Protection', () => {
       entry_type: 'PROVIDER_PAYABLE',
       debit_account: 'PLATFORM_UNEARNED',
       credit_account: `PROVIDER_ESCROW:${provider.id}`,
-      amount: 200.00,
+      amount: 180.00,
       currency: 'INR',
-      description: 'Net payable to owner',
+      description: 'Net payable to owner (90%)',
     });
 
     const entries = store.getLedgerEntries();
     assert.equal(entries.length, initialLedgerCount + 3);
 
     // Sum verification
-    const platformFee = 35.40;
-    const providerPay = 200.00;
-    assert.equal(platformFee + providerPay, 235.40);
+    const platformFee = 20.00;
+    const providerPay = 180.00;
+    assert.equal(platformFee + providerPay, 200.00);
   });
 });

@@ -25,11 +25,21 @@ function ensureValidUuid(id?: string | null): string | null {
   return null;
 }
 
+let maintenanceStateCache: { state: MaintenanceState; expiresAt: number } | null = null;
+
 /**
  * Reads authoritative maintenance state from Supabase `platform_settings` when configured,
  * keeping the local store synchronized so both cloud and local/test modes share one source of truth.
  */
 export async function getMaintenanceState(): Promise<MaintenanceState> {
+  if (
+    process.env.NODE_ENV !== 'test' &&
+    maintenanceStateCache &&
+    Date.now() < maintenanceStateCache.expiresAt
+  ) {
+    return maintenanceStateCache.state;
+  }
+
   const store = getLocalStore();
   const local = store.getPlatformSettings();
 
@@ -56,12 +66,16 @@ export async function getMaintenanceState(): Promise<MaintenanceState> {
             });
           }
 
-          return {
+          const state: MaintenanceState = {
             enabled,
             supportHotline,
             supportEmail,
             updatedAt: data.updated_at || undefined,
           };
+          if (process.env.NODE_ENV !== 'test') {
+            maintenanceStateCache = { state, expiresAt: Date.now() + 5000 };
+          }
+          return state;
         }
       }
     } catch {
@@ -69,11 +83,15 @@ export async function getMaintenanceState(): Promise<MaintenanceState> {
     }
   }
 
-  return {
+  const fallbackState: MaintenanceState = {
     enabled: Boolean(local.emergencyMaintenanceMode),
     supportHotline: local.supportHotline || '+91 79 4900 1234',
     supportEmail: local.supportEmail || 'ops@parkbnb.in',
   };
+  if (process.env.NODE_ENV !== 'test') {
+    maintenanceStateCache = { state: fallbackState, expiresAt: Date.now() + 5000 };
+  }
+  return fallbackState;
 }
 
 /**
@@ -94,6 +112,7 @@ export async function setMaintenanceMode(params: {
     adminEmail
   );
   store.saveToDisk(true);
+  maintenanceStateCache = null;
 
   if (getSupabaseConfigStatus().isConfigured) {
     try {
@@ -160,6 +179,7 @@ export async function syncPlatformSettingsToDb(params: {
   adminId?: string | null;
 }): Promise<void> {
   if (!getSupabaseConfigStatus().isConfigured) return;
+  maintenanceStateCache = null;
   try {
     const client = getSupabaseServiceRoleClient() || (await getSupabaseServerClient());
     if (!client) return;

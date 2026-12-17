@@ -86,16 +86,18 @@ describe('ParkBnB Enterprise Admin Panel, Unmasked Operations & Commission Accou
       const globalPricing = await repository.calculatePricingWithPolicy(space, start, end);
       assert.equal(globalPricing.baseAmount, 100);
       assert.equal(globalPricing.platformFee, 20);
-      assert.equal(globalPricing.taxAmount, 3.6);
-      assert.equal(globalPricing.totalAmount, 123.6);
+      assert.equal(globalPricing.taxAmount, 0);
+      assert.equal(globalPricing.totalAmount, 100);
+      assert.equal(globalPricing.providerPayoutAmount, 80);
 
       // Admin sets custom 10% commission for this specific host
       store.overrideHostCommission(ownerId, 0.1, 'finance@parkbnb.in');
       const customPricing = await repository.calculatePricingWithPolicy(space, start, end);
       assert.equal(customPricing.baseAmount, 100);
       assert.equal(customPricing.platformFee, 10);
-      assert.equal(customPricing.taxAmount, 1.8);
-      assert.equal(customPricing.totalAmount, 111.8);
+      assert.equal(customPricing.taxAmount, 0);
+      assert.equal(customPricing.totalAmount, 100);
+      assert.equal(customPricing.providerPayoutAmount, 90);
     } finally {
       store.updatePlatformSettings(
         {

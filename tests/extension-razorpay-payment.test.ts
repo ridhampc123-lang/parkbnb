@@ -181,7 +181,22 @@ describe('Parking Extension Razorpay Gateway Enforcement & Signature Security', 
     process.env.RAZORPAY_KEY_SECRET = testSecret;
 
     let capturedOrderPayload: Record<string, unknown> | null = null;
-    globalThis.fetch = (async (_url: string | URL | Request, init?: RequestInit) => {
+    globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+      const target = String(url);
+      if (target.includes('/v1/payments/')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            id: target.split('/').pop(),
+            order_id: 'order_rzp_live_987654',
+            amount: capturedOrderPayload?.amount,
+            currency: 'INR',
+            status: 'captured',
+            captured: true,
+          }),
+        } as Response;
+      }
       capturedOrderPayload = JSON.parse(String(init?.body || '{}'));
       return {
         ok: true,

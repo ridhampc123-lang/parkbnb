@@ -1,5 +1,7 @@
 import { Suspense } from 'react';
 import { cookies } from 'next/headers';
+import { getServerSession } from '@/lib/auth/session';
+import { hasVerifiedSession } from '@/lib/auth/rbac';
 import { locationRepo } from '@/lib/location/location-repository';
 import { SearchClient } from './search-client';
 import { Loader2 } from 'lucide-react';
@@ -24,11 +26,15 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
   const resolvedCityId = paramCityId && paramCityId !== 'all' ? paramCityId : !paramCity ? cookieCityId : undefined;
   const resolvedCityName = paramCity && paramCity !== 'all' ? paramCity : !paramCityId ? cookieCityName : undefined;
 
-  const { spaces: approvedSpaces, city } = await locationRepo.searchApprovedSpacesStrict({
-    cityId: resolvedCityId,
-    cityName: resolvedCityName,
-    limit: 100,
-  });
+  const [{ spaces: approvedSpaces, city }, session] = await Promise.all([
+    locationRepo.searchApprovedSpacesStrict({
+      cityId: resolvedCityId,
+      cityName: resolvedCityName,
+      limit: 100,
+    }),
+    getServerSession(),
+  ]);
+  const viewerRole = hasVerifiedSession(session) ? session.role : null;
 
   return (
     <Suspense
@@ -42,6 +48,7 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
         initialSpaces={approvedSpaces}
         initialCityName={city?.name || resolvedCityName || ''}
         initialCityId={city?.id || resolvedCityId || ''}
+        viewerRole={viewerRole}
       />
     </Suspense>
   );

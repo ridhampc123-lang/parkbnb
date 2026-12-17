@@ -3,7 +3,7 @@ import { Suspense } from "react";
 import "@/styles/globals.css";
 import { ServiceWorkerAndInstallPrompt } from "@/components/pwa/sw-register";
 import { LocationProvider } from "@/components/location/location-provider";
-import { LocationSelectionModal } from "@/components/location/location-selection-modal";
+import { LocationModalSlot } from "@/components/location/location-modal-slot";
 import { ModalScrollLock } from "@/components/layout/modal-scroll-lock";
 
 export const viewport: Viewport = {
@@ -37,16 +37,17 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en">
-      <body className="min-h-screen flex flex-col bg-background text-foreground antialiased selection:bg-primary-soft selection:text-primary">
+    <html lang="en" suppressHydrationWarning>
+      <body
+        suppressHydrationWarning
+        className="min-h-screen flex flex-col bg-background text-foreground antialiased selection:bg-primary-soft selection:text-primary"
+      >
         <ServiceWorkerAndInstallPrompt />
-        <Suspense fallback={null}>
-          <ModalScrollLock />
-          <LocationProvider>
-            {children}
-            <LocationSelectionModal />
-          </LocationProvider>
-        </Suspense>
+        <ModalScrollLock />
+        <LocationProvider>
+          {children}
+          <LocationModalSlot />
+        </LocationProvider>
       </body>
     </html>
   );

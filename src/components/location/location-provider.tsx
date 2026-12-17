@@ -1,6 +1,6 @@
 'use client';
 
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useMemo, Suspense } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { CityWithStats } from '@/lib/location/location-repository';
 import { ReverseGeocodeResult } from '@/lib/location/geocoding';
@@ -39,11 +39,36 @@ interface LocationContextValue {
 const LocationContext = createContext<LocationContextValue | undefined>(undefined);
 
 const STORAGE_KEY = 'parkbnb_selected_city_v2';
+const CITIES_SESSION_CACHE_KEY = 'parkbnb_active_cities_cache_v1';
+const CITIES_CACHE_TTL_MS = 60_000;
+
+function LocationUrlParamSync({
+  onUrlParamsChange,
+}: {
+  onUrlParamsChange: (city: string | null, cityId: string | null) => void;
+}) {
+  const searchParams = useSearchParams();
+  const city = searchParams?.get('city') ?? null;
+  const cityId = searchParams?.get('cityId') ?? null;
+
+  useEffect(() => {
+    onUrlParamsChange(city, cityId);
+  }, [city, cityId, onUrlParamsChange]);
+
+  return null;
+}
 
 export function LocationProvider({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
-  const searchParams = useSearchParams();
+  const [urlParams, setUrlParams] = useState<{ city: string | null; cityId: string | null }>({
+    city: null,
+    cityId: null,
+  });
+
+  const handleUrlParamsChange = useCallback((city: string | null, cityId: string | null) => {
+    setUrlParams((prev) => (prev.city === city && prev.cityId === cityId ? prev : { city, cityId }));
+  }, []);
 
   const [activeCities, setActiveCities] = useState<CityWithStats[]>([]);
   const [loadingCities, setLoadingCities] = useState(true);
@@ -76,7 +101,14 @@ export function LocationProvider({ children }: { children: React.ReactNode }) {
       if (typeof window !== 'undefined') {
         localStorage.setItem(
           STORAGE_KEY,
-          JSON.stringify({ id: city.id, name: city.name, stateName: city.stateName })
+          JSON.stringify({
+            id: city.id,
+            name: city.name,
+            state_id: city.state_id,
+            stateName: city.stateName,
+            latitude: city.latitude,
+            longitude: city.longitude,
+          })
         );
       }
     } catch {
@@ -94,14 +126,25 @@ export function LocationProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  const refreshCities = useCallback(async () => {
+  const refreshCities = useCallback(async (withStats = false) => {
     try {
-      const res = await fetch('/api/locations/cities?activeOnly=true&includeStats=true', {
-        cache: 'no-store',
+      const qs = withStats ? 'activeOnly=true&includeStats=true' : 'activeOnly=true';
+      const res = await fetch(`/api/locations/cities?${qs}`, {
+        cache: withStats ? 'no-store' : 'default',
       });
       const data = await res.json();
       if (data.success && Array.isArray(data.cities)) {
         setActiveCities(data.cities);
+        if (!withStats && typeof window !== 'undefined') {
+          try {
+            sessionStorage.setItem(
+              CITIES_SESSION_CACHE_KEY,
+              JSON.stringify({ ts: Date.now(), cities: data.cities })
+            );
+          } catch {
+            // Ignore storage quota errors
+          }
+        }
         return data.cities as CityWithStats[];
       }
     } catch {
@@ -121,7 +164,32 @@ export function LocationProvider({ children }: { children: React.ReactNode }) {
         if (raw) {
           const parsed = JSON.parse(raw);
           if (parsed?.id && parsed?.name) {
-            setSelectedCity((prev) => prev || ({ id: parsed.id, name: parsed.name, stateName: parsed.stateName } as CityWithStats));
+            setSelectedCity(
+              (prev) =>
+                prev ||
+                ({
+                  id: String(parsed.id),
+                  name: String(parsed.name),
+                  state_id: String(parsed.state_id || ''),
+                  stateName: String(parsed.stateName || ''),
+                  countryName: 'India',
+                  latitude:
+                    typeof parsed.latitude === 'number' && Number.isFinite(parsed.latitude)
+                      ? parsed.latitude
+                      : 0,
+                  longitude:
+                    typeof parsed.longitude === 'number' && Number.isFinite(parsed.longitude)
+                      ? parsed.longitude
+                      : 0,
+                  is_active: true,
+                  listingCount: 0,
+                  ownerCount: 0,
+                  propertyCount: 0,
+                  bookingCount: 0,
+                  created_at: '',
+                  updated_at: '',
+                } as CityWithStats)
+            );
           }
         }
       } catch {
@@ -139,21 +207,54 @@ export function LocationProvider({ children }: { children: React.ReactNode }) {
     async function init() {
       setLoadingCities(true);
       try {
-        const [citiesRes, prefRes] = await Promise.all([
-          fetch('/api/locations/cities?activeOnly=true&includeStats=true', { cache: 'no-store' }),
-          fetch('/api/locations/preference', { cache: 'no-store' }),
-        ]);
+        let cachedCities: CityWithStats[] | null = null;
+        if (typeof window !== 'undefined') {
+          try {
+            const rawCache = sessionStorage.getItem(CITIES_SESSION_CACHE_KEY);
+            if (rawCache) {
+              const parsedCache = JSON.parse(rawCache);
+              if (
+                parsedCache &&
+                typeof parsedCache.ts === 'number' &&
+                Date.now() - parsedCache.ts < CITIES_CACHE_TTL_MS &&
+                Array.isArray(parsedCache.cities)
+              ) {
+                cachedCities = parsedCache.cities as CityWithStats[];
+                setActiveCities(cachedCities);
+                setLoadingCities(false);
+              }
+            }
+          } catch {
+            // Ignore malformed cache
+          }
+        }
 
-        const citiesJson = await citiesRes.json();
-        const prefJson = await prefRes.json();
+        const [citiesJson, prefJson] = await Promise.all([
+          cachedCities
+            ? Promise.resolve({ success: true, cities: cachedCities })
+            : fetch('/api/locations/cities?activeOnly=true').then((r) => r.json()),
+          fetch('/api/locations/preference', { cache: 'no-store' }).then((r) => r.json()),
+        ]);
         if (cancelled) return;
 
         const loadedCities: CityWithStats[] = citiesJson.success ? citiesJson.cities || [] : [];
+        if (!cachedCities && typeof window !== 'undefined' && loadedCities.length > 0) {
+          try {
+            sessionStorage.setItem(
+              CITIES_SESSION_CACHE_KEY,
+              JSON.stringify({ ts: Date.now(), cities: loadedCities })
+            );
+          } catch {
+            // Ignore
+          }
+        }
         setActiveCities(loadedCities);
 
         // 1. URL query param takes precedence on /search
-        const urlCity = searchParams?.get('city');
-        const urlCityId = searchParams?.get('cityId');
+        const currentParams =
+          typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+        const urlCity = urlParams.city || currentParams?.get('city');
+        const urlCityId = urlParams.cityId || currentParams?.get('cityId');
         let resolved: CityWithStats | null = null;
 
         if (urlCityId && urlCityId !== 'all') {
@@ -220,8 +321,8 @@ export function LocationProvider({ children }: { children: React.ReactNode }) {
   // Keep selectedCity synced if user navigates with ?city= or browser back/forward
   useEffect(() => {
     if (!hasInitialized || activeCities.length === 0) return;
-    const urlCity = searchParams?.get('city');
-    const urlCityId = searchParams?.get('cityId');
+    const urlCity = urlParams.city;
+    const urlCityId = urlParams.cityId;
     if (urlCityId && urlCityId !== 'all') {
       const match = activeCities.find((c) => c.id === urlCityId);
       if (match && match.id !== selectedCity?.id) {
@@ -235,7 +336,7 @@ export function LocationProvider({ children }: { children: React.ReactNode }) {
         persistCityPreference(match);
       }
     }
-  }, [searchParams, activeCities, hasInitialized, selectedCity?.id, persistCityPreference]);
+  }, [urlParams.city, urlParams.cityId, activeCities, hasInitialized, selectedCity?.id, persistCityPreference]);
 
   const selectCity = useCallback(
     async (city: CityWithStats, opts?: { updateUrl?: boolean }) => {
@@ -247,7 +348,9 @@ export function LocationProvider({ children }: { children: React.ReactNode }) {
       await persistCityPreference(city);
 
       if (opts?.updateUrl !== false && pathname?.startsWith('/search')) {
-        const params = new URLSearchParams(searchParams?.toString() || '');
+        const params = new URLSearchParams(
+          typeof window !== 'undefined' ? window.location.search : ''
+        );
         params.set('city', city.name);
         params.set('cityId', city.id);
         // Reset incompatible locality/destination filter when changing cities
@@ -258,7 +361,7 @@ export function LocationProvider({ children }: { children: React.ReactNode }) {
         router.push(`/search?${params.toString()}`);
       }
     },
-    [pathname, router, searchParams, selectedCity, persistCityPreference]
+    [pathname, router, selectedCity, persistCityPreference]
   );
 
   const openModal = useCallback((reason?: string) => {
@@ -266,7 +369,7 @@ export function LocationProvider({ children }: { children: React.ReactNode }) {
     setLocationError(null);
     setIsModalOpen(true);
     if (activeCities.length === 0) {
-      void refreshCities();
+      void refreshCities(false);
     }
   }, [activeCities.length, refreshCities]);
 
@@ -366,28 +469,54 @@ export function LocationProvider({ children }: { children: React.ReactNode }) {
     setPendingCitySwitch(null);
   }, []);
 
+  const clearLocationError = useCallback(() => setLocationError(null), []);
+
+  const contextValue = useMemo<LocationContextValue>(
+    () => ({
+      activeCities,
+      loadingCities,
+      selectedCity,
+      isModalOpen,
+      openModal,
+      closeModal,
+      selectCity,
+      refreshCities,
+      detectingLocation,
+      locationError,
+      clearLocationError,
+      detectedLocation,
+      pendingCitySwitch,
+      confirmCitySwitch,
+      dismissCitySwitch,
+      detectNearMe,
+      modalReason,
+    }),
+    [
+      activeCities,
+      loadingCities,
+      selectedCity,
+      isModalOpen,
+      openModal,
+      closeModal,
+      selectCity,
+      refreshCities,
+      detectingLocation,
+      locationError,
+      clearLocationError,
+      detectedLocation,
+      pendingCitySwitch,
+      confirmCitySwitch,
+      dismissCitySwitch,
+      detectNearMe,
+      modalReason,
+    ]
+  );
+
   return (
-    <LocationContext.Provider
-      value={{
-        activeCities,
-        loadingCities,
-        selectedCity,
-        isModalOpen,
-        openModal,
-        closeModal,
-        selectCity,
-        refreshCities,
-        detectingLocation,
-        locationError,
-        clearLocationError: () => setLocationError(null),
-        detectedLocation,
-        pendingCitySwitch,
-        confirmCitySwitch,
-        dismissCitySwitch,
-        detectNearMe,
-        modalReason,
-      }}
-    >
+    <LocationContext.Provider value={contextValue}>
+      <Suspense fallback={null}>
+        <LocationUrlParamSync onUrlParamsChange={handleUrlParamsChange} />
+      </Suspense>
       {children}
     </LocationContext.Provider>
   );

@@ -427,7 +427,7 @@ export function BookingsClient({ initialBookings }: { initialBookings: Booking[]
                   {/* Right Column: Pricing & Pass Link */}
                   <div className="flex items-center gap-4 sm:flex-col sm:items-end justify-between border-t sm:border-t-0 pt-3 sm:pt-0 border-border">
                     <div className="text-left sm:text-right">
-                      <div className="text-base font-black text-foreground">₹{b.total_amount.toFixed(2)}</div>
+                      <div className="text-base font-black text-foreground">₹{Number(b.total_amount || 0).toFixed(2)}</div>
                       <div className="text-[10px] text-muted-foreground">Paid (Base + 18% GST)</div>
                     </div>
 

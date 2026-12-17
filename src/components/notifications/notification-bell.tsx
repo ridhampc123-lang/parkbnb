@@ -8,7 +8,6 @@ import {
   createUniqueRealtimeChannel,
   removeRealtimeChannelSafely,
 } from '@/lib/supabase/realtime-channel';
-import { subscribeForegroundPush } from '@/lib/firebase/messaging';
 import { subscribePortalRealtimeEvents } from '@/lib/realtime/use-portal-sync';
 import { NotificationRecord } from '@/types/database';
 
@@ -36,7 +35,7 @@ export function NotificationBell({
   const loadNotifications = useCallback(async () => {
     if (!userId) return;
     try {
-      const res = await fetch('/api/notifications?limit=12', { cache: 'no-store' });
+      const res = await fetch('/api/notifications?limit=20&unreadOnly=true', { cache: 'no-store' });
       if (!res.ok) return;
       const data = await res.json();
       if (data.success) {
@@ -52,15 +51,26 @@ export function NotificationBell({
     loadNotifications();
   }, [loadNotifications]);
 
-  // Close dropdown on outside click
+  // Close dropdown on outside click / touch or Escape key
   useEffect(() => {
-    const onOutside = (e: MouseEvent) => {
+    const onOutside = (e: MouseEvent | TouchEvent) => {
       if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
         setOpen(false);
       }
     };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setOpen(false);
+      }
+    };
     document.addEventListener('mousedown', onOutside);
-    return () => document.removeEventListener('mousedown', onOutside);
+    document.addEventListener('touchstart', onOutside, { passive: true });
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onOutside);
+      document.removeEventListener('touchstart', onOutside);
+      document.removeEventListener('keydown', onKeyDown);
+    };
   }, []);
 
   // Supabase Realtime instant subscription for public.notifications
@@ -105,32 +115,40 @@ export function NotificationBell({
     };
   }, [userId, loadNotifications]);
 
-  // Firebase Foreground Push listener while site is open
+  // Firebase Foreground Push listener while site is open (lazy-loaded only when permission granted)
   useEffect(() => {
+    if (typeof window === 'undefined' || !('Notification' in window)) return;
+    if (Notification.permission !== 'granted') return;
+
     let cancelled = false;
     let unsub: (() => void) | null = null;
     let toastTimer: ReturnType<typeof setTimeout> | null = null;
 
-    subscribeForegroundPush((payload) => {
-      if (cancelled) return;
-      const title = payload.notification?.title || payload.data?.title || 'ParkBnB Alert';
-      const body = payload.notification?.body || payload.data?.body || '';
-      const link = payload.data?.link || centerHref;
-      setForegroundToast({ title, body, link });
-      loadNotifications();
-      if (toastTimer) clearTimeout(toastTimer);
-      toastTimer = setTimeout(() => {
-        if (!cancelled) {
-          setForegroundToast((cur) => (cur?.title === title ? null : cur));
+    import('@/lib/firebase/messaging')
+      .then(({ subscribeForegroundPush }) =>
+        subscribeForegroundPush((payload) => {
+          if (cancelled) return;
+          const title = payload.notification?.title || payload.data?.title || 'ParkBnB Alert';
+          const body = payload.notification?.body || payload.data?.body || '';
+          const link = payload.data?.link || centerHref;
+          setForegroundToast({ title, body, link });
+          loadNotifications();
+          if (toastTimer) clearTimeout(toastTimer);
+          toastTimer = setTimeout(() => {
+            if (!cancelled) {
+              setForegroundToast((cur) => (cur?.title === title ? null : cur));
+            }
+          }, 7000);
+        })
+      )
+      .then((fn) => {
+        if (cancelled) {
+          if (typeof fn === 'function') fn();
+        } else if (typeof fn === 'function') {
+          unsub = fn;
         }
-      }, 7000);
-    }).then((fn) => {
-      if (cancelled) {
-        if (typeof fn === 'function') fn();
-      } else {
-        unsub = fn;
-      }
-    });
+      })
+      .catch(() => {});
 
     return () => {
       cancelled = true;
@@ -147,9 +165,7 @@ export function NotificationBell({
   }, [loadNotifications]);
 
   async function handleMarkRead(id: string) {
-    setNotifications((prev) =>
-      prev.map((n) => (n.id === id ? { ...n, is_read: true } : n))
-    );
+    setNotifications((prev) => prev.filter((n) => n.id !== id));
     setUnreadCount((c) => Math.max(0, c - 1));
     await fetch('/api/notifications', {
       method: 'PATCH',
@@ -159,7 +175,7 @@ export function NotificationBell({
   }
 
   async function handleMarkAllRead() {
-    setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
+    setNotifications([]);
     setUnreadCount(0);
     await fetch('/api/notifications', {
       method: 'PATCH',
@@ -191,37 +207,55 @@ export function NotificationBell({
         </button>
 
         {open && (
-          <div className="absolute right-0 mt-2 w-80 sm:w-96 bg-surface border border-border rounded-card shadow-2xl z-50 overflow-hidden">
-            <div className="px-4 py-3 border-b border-border flex items-center justify-between bg-surface-muted/40">
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-extrabold text-foreground">Notifications</span>
-                {unreadCount > 0 && (
-                  <span className="px-2 py-0.5 rounded-full bg-primary-soft text-primary text-[10px] font-bold">
-                    {unreadCount} unread
-                  </span>
-                )}
+          <>
+            <div
+              className="fixed inset-0 bg-black/25 z-40 sm:hidden"
+              onClick={() => setOpen(false)}
+              aria-hidden="true"
+            />
+            <div className="fixed inset-x-3 top-16 sm:inset-x-auto sm:top-auto sm:absolute sm:right-0 sm:mt-2 w-auto sm:w-96 max-h-[calc(100dvh-5.5rem)] sm:max-h-[80vh] flex flex-col bg-surface border border-border rounded-card shadow-2xl z-50 overflow-hidden">
+              <div className="px-4 py-3 border-b border-border flex items-center justify-between gap-2 bg-surface-muted/40 shrink-0">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="text-xs font-extrabold text-foreground">Notifications</span>
+                  {unreadCount > 0 && (
+                    <span className="px-2 py-0.5 rounded-full bg-primary-soft text-primary text-[10px] font-bold whitespace-nowrap">
+                      {unreadCount} unread
+                    </span>
+                  )}
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  {unreadCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleMarkAllRead}
+                      className="text-[11px] font-semibold text-primary hover:underline flex items-center gap-1 whitespace-nowrap"
+                    >
+                      <CheckCheck className="w-3.5 h-3.5" />
+                      <span>Mark all read</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setOpen(false)}
+                    className="p-1 rounded-control text-muted-foreground hover:text-foreground sm:hidden"
+                    aria-label="Close notifications"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
               </div>
-              {unreadCount > 0 && (
-                <button
-                  type="button"
-                  onClick={handleMarkAllRead}
-                  className="text-[11px] font-semibold text-primary hover:underline flex items-center gap-1"
-                >
-                  <CheckCheck className="w-3.5 h-3.5" />
-                  <span>Mark all read</span>
-                </button>
-              )}
-            </div>
 
-            <div className="max-h-80 overflow-y-auto divide-y divide-border/70">
-              {notifications.length === 0 ? (
+              <div className="flex-1 min-h-0 sm:max-h-80 overflow-y-auto divide-y divide-border/70">
+              {notifications.filter((n) => !n.is_read).length === 0 ? (
                 <div className="p-6 text-center text-xs text-muted-foreground space-y-1">
                   <Bell className="w-6 h-6 mx-auto opacity-40" />
-                  <p className="font-semibold text-foreground">No notifications yet</p>
-                  <p>Live booking, checkout &amp; gate alerts appear here instantly.</p>
+                  <p className="font-semibold text-foreground">All caught up!</p>
+                  <p>New booking, checkout &amp; gate alerts appear here.</p>
                 </div>
               ) : (
-                notifications.map((n) => (
+                notifications
+                  .filter((n) => !n.is_read)
+                  .map((n) => (
                   <Link
                     key={n.id}
                     href={n.link || centerHref}
@@ -260,17 +294,18 @@ export function NotificationBell({
             <Link
               href={centerHref}
               onClick={() => setOpen(false)}
-              className="block px-4 py-2.5 text-center text-xs font-bold text-primary bg-surface-muted/50 hover:bg-primary-soft/60 border-t border-border transition-colors"
+              className="block px-4 py-2.5 text-center text-xs font-bold text-primary bg-surface-muted/50 hover:bg-primary-soft/60 border-t border-border transition-colors shrink-0"
             >
               Open Full Notification Centre &amp; Push Settings →
             </Link>
           </div>
+          </>
         )}
       </div>
 
       {/* Live Foreground FCM Push Toast */}
       {foregroundToast && (
-        <div className="fixed bottom-20 md:bottom-5 right-4 z-[60] max-w-sm bg-surface border border-primary/40 shadow-2xl rounded-card p-4 animate-fade-up">
+        <div className="fixed bottom-20 md:bottom-5 left-3 right-3 sm:left-auto sm:right-4 z-[60] sm:max-w-sm bg-surface border border-primary/40 shadow-2xl rounded-card p-4 animate-fade-up">
           <div className="flex items-start gap-3">
             <div className="p-2 rounded-control bg-primary-soft text-primary shrink-0">
               <Sparkles className="w-4 h-4 text-accent" />

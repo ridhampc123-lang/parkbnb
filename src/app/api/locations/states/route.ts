@@ -7,13 +7,18 @@ export const dynamic = 'force-dynamic';
 
 export async function GET(request: Request) {
   try {
-    const session = await getServerSession();
-    const maintRes = await rejectIfMaintenanceForApi(session.isAuthenticated ? session.role : null);
-    if (maintRes) return maintRes;
     const { searchParams } = new URL(request.url);
     const countryId = searchParams.get('countryId') || undefined;
     const activeOnly = searchParams.get('activeOnly') === 'true';
     const includeStats = searchParams.get('includeStats') === 'true';
+
+    let viewerRole: string | null = null;
+    if (includeStats || !activeOnly) {
+      const session = await getServerSession();
+      viewerRole = session.isAuthenticated ? session.role : null;
+    }
+    const maintRes = await rejectIfMaintenanceForApi(viewerRole);
+    if (maintRes) return maintRes;
 
     const states = await locationRepo.getStates({
       countryId,
@@ -23,7 +28,15 @@ export async function GET(request: Request) {
 
     return NextResponse.json(
       { success: true, states },
-      { status: 200, headers: { 'Cache-Control': 'no-store' } }
+      {
+        status: 200,
+        headers: {
+          'Cache-Control':
+            !includeStats && activeOnly
+              ? 'public, s-maxage=60, stale-while-revalidate=300'
+              : 'no-store',
+        },
+      }
     );
   } catch (error: any) {
     return NextResponse.json(

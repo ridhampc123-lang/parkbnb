@@ -11,7 +11,8 @@ import {
 import {
   hostUpdatePricingAction,
   hostToggleSpaceStatusAction,
-  hostDeleteSpaceAction
+  hostDeleteSpaceAction,
+  resubmitSpaceForReviewAction
 } from '@/server/actions/space-actions';
 import {
   ownerToggleQuickAvailabilityAction,
@@ -38,7 +39,8 @@ import {
   X,
   IndianRupee,
   Building,
-  SlidersHorizontal
+  SlidersHorizontal,
+  RotateCcw
 } from 'lucide-react';
 
 export function HostSpacesClient({ spaces }: { spaces: ParkingSpace[] }) {
@@ -79,7 +81,8 @@ export function HostSpacesClient({ spaces }: { spaces: ParkingSpace[] }) {
     if (statusFilter !== 'all') {
       if (statusFilter === 'approved' && (s.status !== 'approved' || !s.is_active)) return false;
       if (statusFilter === 'paused' && (s.status !== 'approved' || s.is_active)) return false;
-      if (statusFilter === 'submitted' && s.status !== 'submitted') return false;
+      if (statusFilter === 'submitted' && s.status !== 'submitted' && s.status !== 'under_review') return false;
+      if (statusFilter === 'rejected' && s.status !== 'rejected' && s.status !== 'more_info_needed') return false;
     }
 
     return true;
@@ -368,8 +371,9 @@ export function HostSpacesClient({ spaces }: { spaces: ParkingSpace[] }) {
             className="text-xs py-1.5 px-3 bg-surface-muted border border-border rounded-control text-foreground font-medium focus:outline-none"
           >
             <option value="all">All Statuses</option>
-            <option value="approved">Live & Bookable</option>
+            <option value="approved">Live &amp; Bookable</option>
             <option value="submitted">Under Review</option>
+            <option value="rejected">Rejected / Needs Fix</option>
             <option value="paused">Paused</option>
           </select>
         </div>
@@ -402,7 +406,9 @@ export function HostSpacesClient({ spaces }: { spaces: ParkingSpace[] }) {
           {paginatedSpaces.items.map((s) => {
             const isLive = s.status === 'approved' && s.is_active;
             const isPaused = s.status === 'approved' && !s.is_active;
-            const isPending = s.status === 'submitted';
+            const isPending = s.status === 'submitted' || s.status === 'under_review';
+            const isRejected = s.status === 'rejected';
+            const isMoreInfo = s.status === 'more_info_needed';
 
             return (
               <div
@@ -431,10 +437,22 @@ export function HostSpacesClient({ spaces }: { spaces: ParkingSpace[] }) {
                             ? 'bg-emerald-600 text-white'
                             : isPaused
                               ? 'bg-slate-700 text-white'
-                              : 'bg-amber-600 text-white'
+                              : isRejected
+                                ? 'bg-red-600 text-white'
+                                : isMoreInfo
+                                  ? 'bg-orange-600 text-white'
+                                  : 'bg-amber-600 text-white'
                         }`}
                       >
-                        {isLive ? 'Live' : isPaused ? 'Paused' : 'Pending Review'}
+                        {isLive
+                          ? 'Live'
+                          : isPaused
+                            ? 'Paused'
+                            : isRejected
+                              ? 'Rejected'
+                              : isMoreInfo
+                                ? 'More Info Needed'
+                                : 'Pending Review'}
                       </span>
                     </div>
 
@@ -454,6 +472,54 @@ export function HostSpacesClient({ spaces }: { spaces: ParkingSpace[] }) {
                         {s.property?.title} • {s.property?.address_line1}
                       </p>
                     </div>
+
+                    {(isRejected || isMoreInfo) && (
+                      <div className="p-2.5 rounded-control bg-red-50 border border-red-200 text-xs space-y-2">
+                        <div className="flex items-start gap-1.5 text-red-900">
+                          <AlertTriangle className="w-3.5 h-3.5 text-red-600 shrink-0 mt-0.5" />
+                          <div className="min-w-0">
+                            <span className="font-bold block text-[11px]">
+                              {isRejected ? 'Verification Rejected' : 'More Information Requested'}
+                            </span>
+                            <p className="text-[11px] text-red-800 mt-0.5 break-words">
+                              <span className="font-semibold">Reason:</span>{' '}
+                              {s.rejection_reason || 'Please review your listing details, photos, and ownership documents.'}
+                            </p>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2 pt-0.5">
+                          <Link
+                            href={`/host/spaces/${s.id}`}
+                            className="px-2.5 py-1 rounded-control bg-white border border-red-200 text-red-800 hover:bg-red-100 text-[11px] font-bold transition-colors"
+                          >
+                            Edit &amp; Fix
+                          </Link>
+                          <button
+                            type="button"
+                            disabled={actionLoading}
+                            onClick={async () => {
+                              setActionLoading(true);
+                              setFeedback(null);
+                              const res = await resubmitSpaceForReviewAction(s.id);
+                              setActionLoading(false);
+                              if ((res as any).error) {
+                                setFeedback({ message: (res as any).error, type: 'error' });
+                              } else {
+                                setFeedback({
+                                  message: `"${s.title}" resubmitted for admin verification.`,
+                                  type: 'success',
+                                });
+                                router.refresh();
+                              }
+                            }}
+                            className="px-2.5 py-1 rounded-control bg-red-600 hover:bg-red-700 text-white text-[11px] font-bold inline-flex items-center gap-1 transition-colors disabled:opacity-50"
+                          >
+                            <RotateCcw className="w-3 h-3" />
+                            <span>Resubmit for Review</span>
+                          </button>
+                        </div>
+                      </div>
+                    )}
 
                     {/* Rates Grid */}
                     <div className="grid grid-cols-3 gap-2 bg-surface-muted/60 p-2.5 rounded-control text-center border border-border/50">

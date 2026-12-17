@@ -2,6 +2,8 @@ import Link from 'next/link';
 import { repository } from '@/lib/db/supabase-repository';
 import { locationRepo } from '@/lib/location/location-repository';
 import { availabilityRepo } from '@/lib/availability/availability-repository';
+import { getServerSession } from '@/lib/auth/session';
+import { hasVerifiedSession } from '@/lib/auth/rbac';
 import { SpaceDetailClient } from './space-detail-client';
 import { Car, ArrowLeft, AlertTriangle } from 'lucide-react';
 
@@ -107,7 +109,17 @@ export default async function SpacePage({
     );
   }
 
-  const weeklyRules = await availabilityRepo.getWeeklyRules(space.id);
+  const [weeklyRules, session] = await Promise.all([
+    availabilityRepo.getWeeklyRules(space.id),
+    getServerSession(),
+  ]);
+  const initialSessionRole = hasVerifiedSession(session) ? session.role : null;
 
-  return <SpaceDetailClient space={space} weeklyRules={weeklyRules} />;
+  return (
+    <SpaceDetailClient
+      space={space}
+      weeklyRules={weeklyRules}
+      initialSessionRole={initialSessionRole}
+    />
+  );
 }

@@ -11,6 +11,7 @@ import { createRazorpayOrder, getRazorpayServerCredentials } from '@/lib/cancell
 import { calculateRefundEligibility } from '@/lib/cancellation/state-machine';
 import { realtimeBus } from '@/lib/realtime/event-bus';
 import { ensureServiceNotInMaintenance } from '@/lib/maintenance/maintenance-service';
+import { checkFinancialRateLimit } from '@/lib/payments/rate-limit';
 import {
   CancellationRequestType,
   CancellationStatus,
@@ -43,6 +44,12 @@ export async function acceptCancellationPolicyAction(params: {
   const session = await getServerSession();
   if (!session.isAuthenticated || !session.user) {
     return { error: 'Authentication required to accept booking policy.' };
+  }
+  if (session.role !== 'customer') {
+    return {
+      error: 'Only Driver / Customer accounts can accept booking policies and reserve parking.',
+      code: 'CUSTOMER_ROLE_REQUIRED',
+    };
   }
   const maintBlock = await ensureServiceNotInMaintenance(session.role);
   if (maintBlock) return { error: maintBlock.error };
@@ -129,8 +136,19 @@ export async function initiateBookingPaymentOrderAction(params: {
   if (!session.isAuthenticated || !session.user) {
     return { error: 'Authentication required.' };
   }
+  if (session.role !== 'customer' && !isAuthorizedCancellationAdmin(session)) {
+    return {
+      error: 'Only Driver / Customer accounts can initiate booking payments.',
+      code: 'CUSTOMER_ROLE_REQUIRED',
+    };
+  }
   const maintBlock = await ensureServiceNotInMaintenance(session.role);
   if (maintBlock) return { error: maintBlock.error };
+
+  const rl = checkFinancialRateLimit(`init_order:${session.user.id}:${params.bookingId}`, 10, 60_000);
+  if (!rl.allowed) {
+    return { error: `Too many payment order requests. Please retry in ${rl.retryAfterSeconds}s.` };
+  }
 
   const booking = await repository.getBookingById(params.bookingId);
   if (!booking) {
@@ -206,6 +224,12 @@ export async function submitCustomerCancellationRequestAction(params: {
   if (!session.isAuthenticated || !session.user) {
     return { error: 'Authentication required.' };
   }
+  if (session.role !== 'customer' && !isAuthorizedCancellationAdmin(session)) {
+    return {
+      error: 'Only Driver / Customer accounts can initiate booking payments.',
+      code: 'CUSTOMER_ROLE_REQUIRED',
+    };
+  }
   const maintBlock = await ensureServiceNotInMaintenance(session.role);
   if (maintBlock) return { error: maintBlock.error };
 
@@ -246,6 +270,12 @@ export async function withdrawCustomerCancellationRequestAction(requestId: strin
   if (!session.isAuthenticated || !session.user) {
     return { error: 'Authentication required.' };
   }
+  if (session.role !== 'customer' && !isAuthorizedCancellationAdmin(session)) {
+    return {
+      error: 'Only Driver / Customer accounts can initiate booking payments.',
+      code: 'CUSTOMER_ROLE_REQUIRED',
+    };
+  }
   const maintBlock = await ensureServiceNotInMaintenance(session.role);
   if (maintBlock) return { error: maintBlock.error };
 
@@ -273,6 +303,12 @@ export async function submitOwnerUnavailableRequestAction(params: {
   const session = await getServerSession();
   if (!session.isAuthenticated || !session.user) {
     return { error: 'Authentication required.' };
+  }
+  if (session.role !== 'provider' && !isAuthorizedCancellationAdmin(session)) {
+    return {
+      error: 'Only Parking Owner (Host) accounts can report space unavailability.',
+      code: 'PROVIDER_ROLE_REQUIRED',
+    };
   }
   const maintBlock = await ensureServiceNotInMaintenance(session.role);
   if (maintBlock) return { error: maintBlock.error };

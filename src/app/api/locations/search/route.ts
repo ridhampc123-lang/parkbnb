@@ -1,15 +1,13 @@
 import { NextResponse } from 'next/server';
 import { locationRepo } from '@/lib/location/location-repository';
 import { matchesSpaceSearch } from '@/lib/search/search-normalizer';
-import { getServerSession } from '@/lib/auth/session';
 import { rejectIfMaintenanceForApi } from '@/lib/maintenance/maintenance-service';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(request: Request) {
   try {
-    const session = await getServerSession();
-    const maintRes = await rejectIfMaintenanceForApi(session.isAuthenticated ? session.role : null);
+    const maintRes = await rejectIfMaintenanceForApi(null);
     if (maintRes) return maintRes;
     const { searchParams } = new URL(request.url);
     const q = (searchParams.get('q') || '').trim();
@@ -27,21 +25,21 @@ export async function GET(request: Request) {
       if (!targetCity) {
         return NextResponse.json(
           { success: true, cities: [], localities: [], landmarks: [] },
-          { status: 200, headers: { 'Cache-Control': 'no-store' } }
+          { status: 200, headers: { 'Cache-Control': 'public, s-maxage=30, stale-while-revalidate=120' } }
         );
       }
 
-      const localities = await locationRepo.getLocalities({
-        cityId: targetCity.id,
-        activeOnly: true,
-        query: q || undefined,
-      });
-
-      // Also fetch actual active properties/spaces in this city to extract real localities/landmarks
-      const { spaces } = await locationRepo.searchApprovedSpacesStrict({
-        cityId: targetCity.id,
-        limit: 50,
-      });
+      const [localities, { spaces }] = await Promise.all([
+        locationRepo.getLocalities({
+          cityId: targetCity.id,
+          activeOnly: true,
+          query: q || undefined,
+        }),
+        locationRepo.searchApprovedSpacesStrict({
+          cityId: targetCity.id,
+          limit: 50,
+        }),
+      ]);
 
       const landmarkSuggestions: { label: string; area: string; city: string; state: string; spaceId?: string }[] = [];
       const seenLabels = new Set<string>(localities.map((l) => l.name.toLowerCase()));

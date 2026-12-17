@@ -9,7 +9,13 @@ import {
   setAccountPasswordWithOtpAction,
 } from '@/server/actions/auth-actions';
 import { sendOtpAction } from '@/server/actions/otp-actions';
-import { isStaffRole } from '@/lib/auth/rbac';
+import {
+  getLoginPortalContext,
+  getPortalHomePath,
+  isRedirectAllowedForRole,
+  isStaffRole,
+} from '@/lib/auth/rbac';
+import { clearPendingBookingIntents } from '@/lib/ui/pending-booking-intent';
 import {
   isStaleServerActionError,
   recoverFromStaleServerAction,
@@ -39,6 +45,9 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [errorCode, setErrorCode] = useState<string | null>(null);
+  const [errorTitle, setErrorTitle] = useState<string | null>(null);
+  const [errorExpectedPortalPath, setErrorExpectedPortalPath] = useState<string | null>(null);
+  const [errorExpectedPortalLabel, setErrorExpectedPortalLabel] = useState<string | null>(null);
   const [errorPhone, setErrorPhone] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
@@ -66,17 +75,70 @@ export default function LoginPage() {
     return () => clearInterval(timer);
   }, [otpCooldown]);
 
+  function getRedirectParam(): string | null {
+    if (typeof window === 'undefined') return null;
+    const params = new URLSearchParams(window.location.search);
+    return params.get('redirect') || params.get('next');
+  }
+
   function resolvePostLoginUrl(role?: string): string {
-    if (typeof window !== 'undefined') {
-      const params = new URLSearchParams(window.location.search);
-      const target = params.get('redirect') || params.get('next');
-      if (target && target.startsWith('/') && !target.startsWith('//')) {
-        return target;
-      }
+    const target = getRedirectParam();
+    if (target && isRedirectAllowedForRole(target, role)) {
+      return target;
     }
-    if (isStaffRole(role)) return '/admin';
-    if (role === 'provider') return '/host';
-    return '/account';
+    return getPortalHomePath(role);
+  }
+
+  function clearErrorState() {
+    setError(null);
+    setErrorCode(null);
+    setErrorTitle(null);
+    setErrorExpectedPortalPath(null);
+    setErrorExpectedPortalLabel(null);
+    setErrorPhone(null);
+  }
+
+  function applyRoleMismatchError(res: {
+    error?: string;
+    code?: string;
+    title?: string;
+    expectedPortalPath?: string;
+    expectedPortalLabel?: string;
+  }) {
+    clearPendingBookingIntents();
+    setError(res.error || 'This account belongs to a different portal.');
+    setErrorCode(res.code || 'ROLE_MISMATCH');
+    setErrorTitle(res.title || 'Wrong Account Type for This Panel');
+    setErrorExpectedPortalPath(res.expectedPortalPath || null);
+    setErrorExpectedPortalLabel(res.expectedPortalLabel || null);
+  }
+
+  async function handleSignInToOwnPortal() {
+    if (!email.trim() || !password) {
+      clearPendingBookingIntents();
+      window.location.assign('/login');
+      return;
+    }
+    clearErrorState();
+    setLoading(true);
+    try {
+      const fd = new FormData();
+      fd.append('email', email);
+      fd.append('password', password);
+      fd.append('portalContext', 'general');
+      const result = await loginAction(fd);
+      if (result?.success) {
+        clearPendingBookingIntents();
+        window.location.assign(getPortalHomePath(result.role));
+      } else {
+        setLoading(false);
+        setError(result?.error || 'Unable to sign in right now.');
+      }
+    } catch (err: any) {
+      if (recoverFromStaleServerAction(err)) return;
+      setLoading(false);
+      setError(err?.message || 'Sign in failed unexpectedly.');
+    }
   }
 
   // -------------------------------------------------------------
@@ -84,28 +146,35 @@ export default function LoginPage() {
   // -------------------------------------------------------------
   async function handleEmailPasswordSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    setError(null);
-    setErrorCode(null);
-    setErrorPhone(null);
+    clearErrorState();
     setLoading(true);
 
+    const portalContext = getLoginPortalContext(getRedirectParam());
     const formData = new FormData();
     formData.append('email', email);
     formData.append('password', password);
+    formData.append('portalContext', portalContext);
 
     try {
       const result = await loginAction(formData);
 
       if (result?.error) {
-        setError(result.error);
-        if ((result as any).code) {
-          setErrorCode((result as any).code);
-        }
-        if ((result as any).phone) {
-          setErrorPhone((result as any).phone);
+        if ((result as any).code?.startsWith('ROLE_MISMATCH')) {
+          applyRoleMismatchError(result as any);
+        } else {
+          setError(result.error);
+          if ((result as any).code) {
+            setErrorCode((result as any).code);
+          }
+          if ((result as any).phone) {
+            setErrorPhone((result as any).phone);
+          }
         }
         setLoading(false);
       } else if (result?.success) {
+        if (result.role !== 'customer') {
+          clearPendingBookingIntents();
+        }
         window.location.assign(resolvePostLoginUrl(result.role));
       } else {
         setError('Unable to sign in right now. Please try again.');
@@ -180,15 +249,24 @@ export default function LoginPage() {
 
     setLoading(true);
     try {
+      const portalContext = getLoginPortalContext(getRedirectParam());
       const result = await customerLoginWithOtpAction({
         phone: cleanPhone,
         otp: otp.trim(),
+        portalContext,
       });
 
       if (result.error) {
         setLoading(false);
-        setError(result.error);
+        if ((result as any).code?.startsWith('ROLE_MISMATCH')) {
+          applyRoleMismatchError(result as any);
+        } else {
+          setError(result.error);
+        }
       } else if (result.success) {
+        if (result.role !== 'customer') {
+          clearPendingBookingIntents();
+        }
         window.location.assign(resolvePostLoginUrl(result.role));
       } else {
         setLoading(false);
@@ -238,17 +316,26 @@ export default function LoginPage() {
 
     setLoading(true);
     try {
+      const portalContext = getLoginPortalContext(getRedirectParam());
       const result = await setAccountPasswordWithOtpAction({
         phone: cleanPhone,
         otp: otp.trim(),
         newPassword,
         email: email || undefined,
+        portalContext,
       });
       setLoading(false);
 
       if (result.error) {
-        setError(result.error);
+        if ((result as any).code?.startsWith('ROLE_MISMATCH')) {
+          applyRoleMismatchError(result as any);
+        } else {
+          setError(result.error);
+        }
       } else if (result.success) {
+        if (result.role !== 'customer') {
+          clearPendingBookingIntents();
+        }
         setSuccessMessage('Password saved successfully! Redirecting to your dashboard...');
         setTimeout(() => {
           window.location.assign(resolvePostLoginUrl(result.role));
@@ -324,7 +411,48 @@ export default function LoginPage() {
         {/* Clear Actionable Warning / Error Resolution */}
         {error && (
           <div className="space-y-2">
-            {errorCode === 'NO_PASSWORD_SET' ? (
+            {errorCode?.startsWith('ROLE_MISMATCH') ? (
+              <div className="p-4 bg-amber-50 border-2 border-amber-400 text-amber-950 rounded-control text-xs space-y-2.5 shadow-sm">
+                <div className="flex items-start gap-2 font-extrabold text-amber-950">
+                  <AlertCircle className="w-4 h-4 text-amber-700 mt-0.5 shrink-0" />
+                  <span>{errorTitle || 'Account Role Mismatch'}</span>
+                </div>
+                <p className="text-amber-900 text-[11px] leading-relaxed font-medium">
+                  {error}
+                </p>
+                <div className="flex flex-wrap gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      clearErrorState();
+                      setPassword('');
+                      setOtp('');
+                    }}
+                    className="py-1.5 px-3 bg-white border border-amber-400 text-amber-950 font-semibold rounded-control text-xs hover:bg-amber-100"
+                  >
+                    Use Another Account
+                  </button>
+                  {errorExpectedPortalLabel && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (loginMode === 'password' && email.trim() && password) {
+                          void handleSignInToOwnPortal();
+                        } else {
+                          clearPendingBookingIntents();
+                          window.location.assign(
+                            errorExpectedPortalPath === '/admin' ? '/admin/login' : '/login'
+                          );
+                        }
+                      }}
+                      className="py-1.5 px-3 bg-primary text-white font-semibold rounded-control text-xs hover:bg-primary-hover shadow-sm"
+                    >
+                      Open {errorExpectedPortalLabel} Instead &rarr;
+                    </button>
+                  )}
+                </div>
+              </div>
+            ) : errorCode === 'NO_PASSWORD_SET' ? (
               <div className="p-4 bg-amber-50 border border-amber-300 text-amber-900 rounded-control text-xs space-y-2 shadow-sm">
                 <div className="flex items-start gap-2 font-bold text-amber-950">
                   <AlertCircle className="w-4 h-4 text-amber-600 mt-0.5 shrink-0" />

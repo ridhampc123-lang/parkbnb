@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
+import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import {
   Search,
@@ -74,9 +75,13 @@ export function HomeDiscoveryClient({ initialSpaces, initialCityName }: HomeDisc
   useEffect(() => {
     if (!selectedCity) return;
     let cancelled = false;
+    let activeController: AbortController | null = null;
 
     async function fetchCitySpaces(showSpinner: boolean) {
       if (!selectedCity) return;
+      activeController?.abort();
+      const controller = new AbortController();
+      activeController = controller;
       if (showSpinner) {
         setSpaces([]); // Never show old city results while loading a different city
         setLoadingSpaces(true);
@@ -84,16 +89,16 @@ export function HomeDiscoveryClient({ initialSpaces, initialCityName }: HomeDisc
       try {
         const res = await fetch(
           `/api/parking/search?cityId=${encodeURIComponent(selectedCity.id)}&cityName=${encodeURIComponent(selectedCity.name)}`,
-          { cache: 'no-store' }
+          { cache: 'no-store', signal: controller.signal }
         );
         const data = await res.json();
         if (!cancelled && data.success) {
           setSpaces(data.spaces || []);
         }
       } catch {
-        if (!cancelled && showSpinner) setSpaces([]);
+        if (!cancelled && !controller.signal.aborted && showSpinner) setSpaces([]);
       } finally {
-        if (!cancelled && showSpinner) setLoadingSpaces(false);
+        if (!cancelled && !controller.signal.aborted && showSpinner) setLoadingSpaces(false);
       }
     }
 
@@ -116,39 +121,38 @@ export function HomeDiscoveryClient({ initialSpaces, initialCityName }: HomeDisc
 
     return () => {
       cancelled = true;
+      activeController?.abort();
       unsub();
     };
   }, [selectedCity, initialCityName, initialSpaces.length]);
 
-  // Debounced area/locality autocomplete scoped to selectedCity
+  // Debounced area/locality autocomplete scoped to selectedCity (only when input active or typed)
   useEffect(() => {
-    let cancelled = false;
+    if (!selectedCity || (!showSuggestions && !destination.trim())) {
+      return;
+    }
+    const controller = new AbortController();
     const timer = setTimeout(async () => {
-      if (!selectedCity) {
-        setLocalitySuggestions([]);
-        setLandmarkSuggestions([]);
-        return;
-      }
       try {
         const res = await fetch(
           `/api/locations/search?cityId=${encodeURIComponent(selectedCity.id)}&q=${encodeURIComponent(destination)}`,
-          { cache: 'no-store' }
+          { cache: 'no-store', signal: controller.signal }
         );
         const data = await res.json();
-        if (!cancelled && data.success) {
+        if (!controller.signal.aborted && data.success) {
           setLocalitySuggestions(data.localities || []);
           setLandmarkSuggestions(data.suggestions || []);
         }
       } catch {
-        // Ignore silently
+        // Ignore aborted or transient errors
       }
     }, 220);
 
     return () => {
-      cancelled = true;
+      controller.abort();
       clearTimeout(timer);
     };
-  }, [destination, selectedCity]);
+  }, [destination, selectedCity, showSuggestions]);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -526,11 +530,17 @@ export function HomeDiscoveryClient({ initialSpaces, initialCityName }: HomeDisc
                 {/* Image Preview */}
                 <div className="relative h-48 bg-surface-muted overflow-hidden">
                   {space.photos && space.photos[0] ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img
+                    <Image
                       src={space.photos[0].storage_path}
                       alt={space.title}
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500 ease-out"
+                      fill
+                      sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
+                      loading="lazy"
+                      unoptimized={
+                        space.photos[0].storage_path.startsWith('data:') ||
+                        space.photos[0].storage_path.startsWith('blob:')
+                      }
+                      className="object-cover group-hover:scale-105 transition-transform duration-500 ease-out"
                     />
                   ) : (
                     <div className="w-full h-full flex items-center justify-center text-muted-foreground">

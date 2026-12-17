@@ -17,11 +17,13 @@ import { getSupabaseConfigStatus } from '@/lib/supabase/config';
 import { generateCustomerPublicId, generateOwnerPublicId } from '@/lib/privacy/customer-privacy';
 import { verifyOtpAction } from './otp-actions';
 import { ensureServiceNotInMaintenance } from '@/lib/maintenance/maintenance-service';
+import { getRoleMismatchMessage, LoginPortalContext } from '@/lib/auth/rbac';
 
 export async function loginAction(formData: FormData) {
   try {
   const email = (formData.get('email') as string)?.trim().toLowerCase();
   const password = formData.get('password') as string;
+  const portalContext = ((formData.get('portalContext') as string) || 'general').trim() as LoginPortalContext;
 
   const validation = loginSchema.safeParse({ email, password });
   if (!validation.success) {
@@ -30,6 +32,7 @@ export async function loginAction(formData: FormData) {
 
   const store = getLocalStore();
   let authenticatedProfile: Profile | null = null;
+  let signedInWithSupabase = false;
 
   // 1. Primary: Attempt Supabase Auth if connected
   const supabase = await getSupabaseServerClient();
@@ -40,6 +43,7 @@ export async function loginAction(formData: FormData) {
         password,
       });
       if (!error && data?.user) {
+        signedInWithSupabase = true;
         authenticatedProfile = (await repository.getProfileById(data.user.id)) || (await repository.getProfileByEmail(email));
         if (!authenticatedProfile) {
           authenticatedProfile = await repository.upsertProfile({
@@ -111,8 +115,61 @@ export async function loginAction(formData: FormData) {
     };
   }
 
+  const clearRejectedAuthSession = async () => {
+    if (signedInWithSupabase && supabase) {
+      try {
+        await supabase.auth.signOut();
+      } catch {
+        // Non-blocking
+      }
+    }
+    try {
+      const cs = await cookies();
+      cs.set('parkbnb_auth_token', '', {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === 'production',
+        sameSite: 'lax',
+        maxAge: 0,
+        expires: new Date(0),
+        path: '/',
+      });
+      cs.delete('parkbnb_auth_token');
+      for (const c of cs.getAll()) {
+        if (c.name.startsWith('sb-') && c.name.includes('-auth-token')) {
+          cs.set(c.name, '', { maxAge: 0, expires: new Date(0), path: '/' });
+          cs.delete(c.name);
+        }
+      }
+    } catch {
+      // Non-request context
+    }
+  };
+
+  if (authenticatedProfile.status === 'suspended') {
+    await clearRejectedAuthSession();
+    return {
+      error: 'Your account is suspended. Please contact ParkBnB Support for assistance.',
+      code: 'ACCOUNT_SUSPENDED',
+    };
+  }
+
+  // Enforce strict role-vs-portal boundary before issuing any session cookie
+  const mismatch = getRoleMismatchMessage(authenticatedProfile.role, portalContext);
+  if (mismatch) {
+    await clearRejectedAuthSession();
+    return {
+      error: mismatch.message,
+      code: mismatch.code,
+      title: mismatch.title,
+      accountRole: mismatch.actualRole,
+      expectedPortalPath: mismatch.expectedPortalPath,
+      expectedPortalLabel: mismatch.expectedPortalLabel,
+    };
+  }
+
   const maintBlock = await ensureServiceNotInMaintenance(authenticatedProfile.role);
   if (maintBlock) {
+    await clearRejectedAuthSession();
     return maintBlock;
   }
 
@@ -559,12 +616,27 @@ export async function updateHostPayoutDetailsAction(formData: FormData) {
 /**
  * Direct Mobile OTP Customer Login Action
  */
-export async function customerLoginWithOtpAction(params: { phone: string; otp: string }) {
+export async function customerLoginWithOtpAction(params: {
+  phone: string;
+  otp: string;
+  portalContext?: LoginPortalContext;
+}) {
   const maintBlock = await ensureServiceNotInMaintenance();
   if (maintBlock) return { error: maintBlock.error };
-  const result = await verifyOtpAction(params);
+  const result = await verifyOtpAction({
+    phone: params.phone,
+    otp: params.otp,
+    portalContext: params.portalContext,
+  });
   if (result.error) {
-    return { error: result.error };
+    return {
+      error: result.error,
+      code: (result as any).code,
+      title: (result as any).title,
+      accountRole: (result as any).accountRole,
+      expectedPortalPath: (result as any).expectedPortalPath,
+      expectedPortalLabel: (result as any).expectedPortalLabel,
+    };
   }
   return {
     success: true,
@@ -581,10 +653,11 @@ export async function setAccountPasswordWithOtpAction(params: {
   otp: string;
   newPassword: string;
   email?: string;
+  portalContext?: LoginPortalContext;
 }) {
   const maintBlock = await ensureServiceNotInMaintenance();
   if (maintBlock) return { error: maintBlock.error };
-  const { phone, otp, newPassword, email } = params;
+  const { phone, otp, newPassword, email, portalContext } = params;
 
   if (!newPassword || newPassword.length < 6) {
     return { error: 'Password must be at least 6 characters long.' };
@@ -595,10 +668,18 @@ export async function setAccountPasswordWithOtpAction(params: {
     phone,
     otp,
     customerDetails: email ? { email } : undefined,
+    portalContext,
   });
 
   if (otpRes.error || !otpRes.profile) {
-    return { error: otpRes.error || 'Failed to verify mobile OTP.' };
+    return {
+      error: otpRes.error || 'Failed to verify mobile OTP.',
+      code: (otpRes as any).code,
+      title: (otpRes as any).title,
+      accountRole: (otpRes as any).accountRole,
+      expectedPortalPath: (otpRes as any).expectedPortalPath,
+      expectedPortalLabel: (otpRes as any).expectedPortalLabel,
+    };
   }
 
   // 2. Hash and save password
@@ -647,6 +728,15 @@ export async function completeCustomerOnboardingAction(params: {
   const session = await getServerSession();
   if (!session.isAuthenticated || !session.user) {
     return { error: 'Authentication required. Please verify your mobile number.' };
+  }
+  if (session.role !== 'customer') {
+    return {
+      error:
+        session.role === 'provider'
+          ? 'Parking Owner (Host) accounts cannot complete Driver booking onboarding.'
+          : 'Staff / Admin accounts cannot complete Driver booking onboarding.',
+      code: 'CUSTOMER_ROLE_REQUIRED',
+    };
   }
   const maintBlock = await ensureServiceNotInMaintenance(session.role);
   if (maintBlock) return { error: maintBlock.error };

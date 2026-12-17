@@ -30,6 +30,19 @@ export async function POST(request: Request) {
         { status: 401 }
       );
     }
+    if (session.role !== 'customer') {
+      return NextResponse.json(
+        {
+          success: false,
+          error:
+            session.role === 'provider'
+              ? 'Parking Owner (Host) accounts cannot book parking. Please sign in with a Driver / Customer account.'
+              : 'Only Driver / Customer accounts can hold a Quick Book spot.',
+          code: 'CUSTOMER_ROLE_REQUIRED',
+        },
+        { status: 403 }
+      );
+    }
     const maintRes = await rejectIfMaintenanceForApi(session.role);
     if (maintRes) return maintRes;
 

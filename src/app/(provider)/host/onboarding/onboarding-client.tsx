@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import {
   Building,
   ShieldCheck,
@@ -12,39 +13,59 @@ import {
   CreditCard,
   ArrowRight,
   Info,
-  Check
+  Check,
+  RefreshCw,
 } from 'lucide-react';
-import { ProviderProfile, Profile } from '@/types/database';
+import { ProviderProfile, Profile, OwnerRouteAccount } from '@/types/database';
 import { submitHostOnboardingKYCAction } from '@/server/actions/host-actions';
+import {
+  onboardOwnerRouteAccountAction,
+  syncOwnerRouteAccountAction,
+} from '@/server/actions/payment-route-actions';
 
 interface HostOnboardingClientProps {
   provider: ProviderProfile | null;
   profile: Profile | null;
+  routeAccount?: OwnerRouteAccount | null;
+  routeEnabled?: boolean;
 }
 
 export function HostOnboardingClient({
   provider,
   profile,
+  routeAccount = null,
+  routeEnabled = false,
 }: HostOnboardingClientProps) {
+  const router = useRouter();
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [routeBusy, setRouteBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
   const status = provider?.verification_status || 'draft';
 
-  // Form states
+  // Form states (masked existing account numbers require fresh input only if user updates bank)
   const [providerType, setProviderType] = useState(provider?.provider_type || 'individual_residential');
   const [businessName, setBusinessName] = useState(provider?.business_name || '');
-  const [panNumber, setPanNumber] = useState(provider?.pan_number || '');
+  const [panNumber, setPanNumber] = useState('');
   const [gstin, setGstin] = useState(provider?.gstin || '');
   const [authorityEvidence, setAuthorityEvidence] = useState('');
   const [bankName, setBankName] = useState(provider?.bank_name || '');
-  const [bankAccountNumber, setBankAccountNumber] = useState(provider?.bank_account_number || '');
-  const [confirmAccountNumber, setConfirmAccountNumber] = useState(provider?.bank_account_number || '');
-  const [bankAccountHolder, setBankAccountHolder] = useState(provider?.bank_account_holder || profile?.full_name || '');
+  const [bankAccountNumber, setBankAccountNumber] = useState('');
+  const [confirmAccountNumber, setConfirmAccountNumber] = useState('');
+  const [bankAccountHolder, setBankAccountHolder] = useState(
+    provider?.bank_account_holder || profile?.full_name || ''
+  );
   const [bankIfscCode, setBankIfscCode] = useState(provider?.bank_ifsc_code || '');
   const [upiId, setUpiId] = useState(provider?.upi_id || '');
-  const [payoutPreference, setPayoutPreference] = useState<'bank_transfer' | 'upi'>(provider?.payout_preference || 'bank_transfer');
+  const [payoutPreference, setPayoutPreference] = useState<'bank_transfer' | 'upi'>(
+    provider?.payout_preference || 'bank_transfer'
+  );
+  const [street1, setStreet1] = useState('ParkXora Registered Parking Site');
+  const [city, setCity] = useState('Bengaluru');
+  const [stateName, setStateName] = useState('Karnataka');
+  const [postalCode, setPostalCode] = useState('560001');
+  const [tncAccepted, setTncAccepted] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -61,11 +82,11 @@ export function HostOnboardingClient({
     const formData = new FormData();
     formData.append('provider_type', providerType);
     formData.append('business_name', businessName);
-    formData.append('pan_number', panNumber);
+    if (panNumber.trim()) formData.append('pan_number', panNumber);
     formData.append('gstin', gstin);
     formData.append('authority_evidence', authorityEvidence);
     formData.append('bank_name', bankName);
-    formData.append('bank_account_number', bankAccountNumber);
+    if (bankAccountNumber.trim()) formData.append('bank_account_number', bankAccountNumber);
     formData.append('bank_account_holder', bankAccountHolder);
     formData.append('bank_ifsc_code', bankIfscCode);
     formData.append('upi_id', upiId);
@@ -76,7 +97,10 @@ export function HostOnboardingClient({
       if (res.error) {
         setErrorMsg(res.error);
       } else {
-        setSuccessMsg('Your onboarding verification has been submitted successfully for operations review.');
+        setSuccessMsg(
+          'Your onboarding verification has been saved for compliance review. Complete Razorpay Route Linked Account registration below.'
+        );
+        router.refresh();
       }
     } catch {
       setErrorMsg('An unexpected error occurred during submission.');
@@ -85,13 +109,72 @@ export function HostOnboardingClient({
     }
   };
 
+  const handleRouteOnboard = async () => {
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    if (!panNumber.trim() || !bankAccountNumber.trim() || !bankIfscCode.trim() || !businessName.trim()) {
+      setErrorMsg('Legal business name, PAN, full bank account number, and IFSC code are required for Razorpay Route onboarding.');
+      return;
+    }
+    if (!tncAccepted) {
+      setErrorMsg('Please accept Razorpay Route linked account terms before registering.');
+      return;
+    }
+
+    setRouteBusy(true);
+    try {
+      const res = await onboardOwnerRouteAccountAction({
+        legalBusinessName: businessName.trim(),
+        businessType: providerType === 'commercial_operator' ? 'private_limited' : 'individual',
+        contactName: bankAccountHolder || profile?.full_name || businessName.trim(),
+        email: profile?.email || 'owner@parkbnb.in',
+        phone: profile?.phone || '9999999999',
+        pan: panNumber.trim().toUpperCase(),
+        gst: gstin.trim().toUpperCase() || undefined,
+        bankAccountNumber: bankAccountNumber.trim(),
+        bankIfsc: bankIfscCode.trim().toUpperCase(),
+        beneficiaryName: bankAccountHolder.trim() || profile?.full_name || businessName.trim(),
+        street1,
+        city,
+        state: stateName,
+        postalCode,
+        tncAccepted,
+      });
+
+      if (!('success' in res) || !res.success || res.error) {
+        setErrorMsg(res.error || 'Razorpay Route Linked Account registration failed.');
+      } else {
+        setSuccessMsg(
+          `Razorpay Route Linked Account registered (${('account' in res && res.account?.activation_status) || 'PENDING'}). Settlement releases unlock automatically after activation.`
+        );
+        router.refresh();
+      }
+    } finally {
+      setRouteBusy(false);
+    }
+  };
+
+  const handleSyncRoute = async () => {
+    setRouteBusy(true);
+    setErrorMsg(null);
+    const res = await syncOwnerRouteAccountAction();
+    setRouteBusy(false);
+    if ('error' in res && res.error) setErrorMsg(res.error);
+    else if ('account' in res) {
+      setSuccessMsg(`Route status synced: ${res.account?.activation_status || 'NOT_STARTED'}`);
+      router.refresh();
+    }
+  };
+
   return (
     <div className="space-y-6">
       {/* Header */}
       <div>
-        <h1 className="text-xl sm:text-2xl font-bold text-foreground">Parking Owner Onboarding & Verification</h1>
+        <h1 className="text-xl sm:text-2xl font-bold text-foreground">
+          Parking Owner Onboarding &amp; Razorpay Route KYC
+        </h1>
         <p className="text-xs sm:text-sm text-muted-foreground mt-1">
-          Complete mandatory property authority verification and bank payout setup to make your parking listings bookable.
+          Complete mandatory property verification and activate your Razorpay Route Linked Account for automatic booking settlements.
         </p>
       </div>
 
@@ -115,31 +198,42 @@ export function HostOnboardingClient({
             {status === 'draft' && <Info className="w-5 h-5 text-primary" />}
 
             <span className="font-bold text-sm uppercase tracking-wide">
-              Verification Status: {status.replace(/_/g, ' ')}
+              Property Verification: {status.replace(/_/g, ' ')} • Route Linked Account:{' '}
+              {routeAccount?.activation_status || 'NOT_STARTED'}
             </span>
           </div>
 
           <p className="text-xs leading-relaxed max-w-2xl">
-            {status === 'approved' &&
-              'Your parking provider account is fully verified. All approved listings are actively discoverable and bookable by drivers.'}
-            {(status === 'submitted' || status === 'under_review') &&
-              'Your verification documents have been received by our Verification & Legal review team. We typically review society permissions and documents within 24-48 business hours.'}
-            {status === 'rejected' &&
-              `Verification was declined: "${provider?.rejection_reason || 'Incomplete documentation'}". Please review the requirements below and resubmit.`}
-            {status === 'draft' &&
-              'Please complete the verification form below to activate your host account. Unverified hosts cannot receive driver bookings.'}
+            {routeAccount?.razorpay_linked_account_id
+              ? `Linked Account ${routeAccount.razorpay_linked_account_id} (${routeAccount.activation_status}). `
+              : 'No Razorpay Route Linked Account provisioned yet. '}
+            {!routeEnabled &&
+              'Note: Platform Razorpay Route live transfers are pending merchant approval; earnings remain safely recorded as pending.'}
           </p>
         </div>
 
-        {status === 'approved' && (
-          <Link
-            href="/host/spaces/new"
-            className="px-4 py-2 bg-primary hover:bg-primary-hover text-white text-xs font-bold rounded-control shadow-xs shrink-0 flex items-center gap-1.5"
-          >
-            <span>+ List New Space</span>
-            <ArrowRight className="w-3.5 h-3.5" />
-          </Link>
-        )}
+        <div className="flex items-center gap-2 shrink-0">
+          {routeAccount?.razorpay_linked_account_id && (
+            <button
+              type="button"
+              onClick={handleSyncRoute}
+              disabled={routeBusy}
+              className="px-3.5 py-2 bg-white hover:bg-surface-muted border border-border rounded-control text-xs font-bold flex items-center gap-1.5"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${routeBusy ? 'animate-spin' : ''}`} />
+              <span>Sync Route</span>
+            </button>
+          )}
+          {status === 'approved' && (
+            <Link
+              href="/host/spaces/new"
+              className="px-4 py-2 bg-primary hover:bg-primary-hover text-white text-xs font-bold rounded-control shadow-xs flex items-center gap-1.5"
+            >
+              <span>+ List New Space</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </Link>
+          )}
+        </div>
       </div>
 
       {/* Verification Form */}
@@ -159,24 +253,22 @@ export function HostOnboardingClient({
         )}
 
         <form onSubmit={handleSubmit} className="space-y-6">
-          {/* Section 1: Entity & Property Authority */}
+          {/* Section 1 */}
           <div className="space-y-4">
             <div className="flex items-center gap-2 border-b border-border pb-2.5">
               <Building className="w-4 h-4 text-primary" />
               <h2 className="text-sm font-bold text-foreground uppercase tracking-wider">
-                1. Provider Entity & Legal Authority
+                1. Provider Entity &amp; Legal Authority
               </h2>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-bold text-foreground mb-1">
-                  Provider Type
-                </label>
+                <label className="block text-xs font-bold text-foreground mb-1">Provider Type</label>
                 <select
                   value={providerType}
                   onChange={(e) => setProviderType(e.target.value as any)}
-                  className="w-full px-3.5 py-2.5 rounded-control border border-border bg-surface text-foreground text-xs focus:ring-2 focus:ring-primary/20"
+                  className="w-full px-3.5 py-2.5 rounded-control border border-border bg-surface text-foreground text-xs"
                 >
                   <option value="individual_residential">Individual / Residential Apartment Owner</option>
                   <option value="commercial_operator">Commercial Parking Lot / Mall Operator</option>
@@ -186,117 +278,132 @@ export function HostOnboardingClient({
 
               <div>
                 <label className="block text-xs font-bold text-foreground mb-1">
-                  Business / Building Display Name
+                  Business / Building Legal Name
                 </label>
                 <input
                   type="text"
                   value={businessName}
                   onChange={(e) => setBusinessName(e.target.value)}
-                  placeholder="E.g. Shivalik Heights Residents Association / Central Mall Parking"
-                  className="w-full px-3.5 py-2.5 rounded-control border border-border bg-surface text-foreground text-xs focus:ring-2 focus:ring-primary/20"
+                  placeholder="E.g. Shivalik Heights Residents Association"
+                  className="w-full px-3.5 py-2.5 rounded-control border border-border bg-surface text-foreground text-xs"
                 />
               </div>
             </div>
 
             <div>
               <label className="block text-xs font-bold text-foreground mb-1">
-                Property Right / Society Permission Notes
+                Property Authority / Ownership Evidence Summary
               </label>
               <textarea
-                rows={3}
+                rows={2}
                 value={authorityEvidence}
                 onChange={(e) => setAuthorityEvidence(e.target.value)}
-                placeholder="E.g., Allocated slot under society allotment letter dated 15/03/2024. Society allows visitor parking under written bye-law resolution #14..."
-                className="w-full p-3 rounded-control border border-border bg-surface text-foreground text-xs focus:ring-2 focus:ring-primary/20"
+                placeholder="Describe parking bay ownership / society NOC / commercial authorization..."
+                className="w-full px-3.5 py-2.5 rounded-control border border-border bg-surface text-foreground text-xs"
               />
-              <span className="text-[11px] text-muted-foreground mt-1 block">
-                Do not claim society parking is eligible without legal authority or association permission.
-              </span>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-xs font-bold text-foreground mb-1">
-                  PAN Number (Mandatory for Tax TDS)
-                </label>
-                <input
-                  type="text"
-                  value={panNumber}
-                  onChange={(e) => setPanNumber(e.target.value.toUpperCase())}
-                  maxLength={10}
-                  placeholder="ABCDE1234F"
-                  className="w-full px-3.5 py-2.5 rounded-control border border-border bg-surface text-foreground text-xs font-mono uppercase focus:ring-2 focus:ring-primary/20"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-foreground mb-1">
-                  GSTIN (Optional for Individuals)
-                </label>
-                <input
-                  type="text"
-                  value={gstin}
-                  onChange={(e) => setGstin(e.target.value.toUpperCase())}
-                  maxLength={15}
-                  placeholder="24AABCT1234E1Z5"
-                  className="w-full px-3.5 py-2.5 rounded-control border border-border bg-surface text-foreground text-xs font-mono uppercase focus:ring-2 focus:ring-primary/20"
-                />
-              </div>
             </div>
           </div>
 
-          {/* Section 2: Payout Settlement Setup */}
-          <div className="space-y-4 pt-2">
+          {/* Section 2: Tax & Registered Address */}
+          <div className="space-y-4">
             <div className="flex items-center gap-2 border-b border-border pb-2.5">
-              <CreditCard className="w-4 h-4 text-primary" />
+              <FileText className="w-4 h-4 text-primary" />
               <h2 className="text-sm font-bold text-foreground uppercase tracking-wider">
-                2. Bank Account & UPI Settlement
+                2. Tax Identity &amp; Route Address
               </h2>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-xs font-bold text-foreground mb-1">
-                  Settlement Method Preference
+                  PAN Number {provider?.pan_number ? `(Saved: ${provider.pan_number})` : ''}
                 </label>
-                <select
-                  value={payoutPreference}
-                  onChange={(e) => setPayoutPreference(e.target.value as any)}
-                  className="w-full px-3.5 py-2.5 rounded-control border border-border bg-surface text-foreground text-xs focus:ring-2 focus:ring-primary/20"
-                >
-                  <option value="bank_transfer">Direct Bank Transfer (NEFT / IMPS)</option>
-                  <option value="upi">Instant UPI Transfer</option>
-                </select>
+                <input
+                  type="password"
+                  value={panNumber}
+                  onChange={(e) => setPanNumber(e.target.value.toUpperCase())}
+                  maxLength={10}
+                  placeholder="Enter 10-character PAN (e.g. ABCDE1234F)"
+                  className="w-full px-3.5 py-2.5 rounded-control border border-border bg-surface text-foreground text-xs font-mono uppercase"
+                />
               </div>
 
               <div>
                 <label className="block text-xs font-bold text-foreground mb-1">
-                  UPI ID (VPA)
+                  GSTIN (Optional for Commercial Hosts)
                 </label>
                 <input
                   type="text"
-                  value={upiId}
-                  onChange={(e) => setUpiId(e.target.value)}
-                  placeholder="e.g. yourname@okhdfcbank or 9876543210@upi"
-                  className="w-full px-3.5 py-2.5 rounded-control border border-border bg-surface text-foreground text-xs font-mono focus:ring-2 focus:ring-primary/20"
+                  value={gstin}
+                  onChange={(e) => setGstin(e.target.value.toUpperCase())}
+                  maxLength={15}
+                  placeholder="e.g. 29ABCDE1234F1Z5"
+                  className="w-full px-3.5 py-2.5 rounded-control border border-border bg-surface text-foreground text-xs font-mono uppercase"
                 />
               </div>
             </div>
 
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-bold text-foreground mb-1">Street Address</label>
+                <input
+                  type="text"
+                  value={street1}
+                  onChange={(e) => setStreet1(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-control border border-border bg-surface text-foreground text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-foreground mb-1">City</label>
+                <input
+                  type="text"
+                  value={city}
+                  onChange={(e) => setCity(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-control border border-border bg-surface text-foreground text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-foreground mb-1">PIN Code</label>
+                <input
+                  type="text"
+                  value={postalCode}
+                  onChange={(e) => setPostalCode(e.target.value)}
+                  maxLength={6}
+                  className="w-full px-3.5 py-2.5 rounded-control border border-border bg-surface text-foreground text-xs font-mono"
+                />
+              </div>
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-foreground mb-1">State</label>
+              <input
+                type="text"
+                value={stateName}
+                onChange={(e) => setStateName(e.target.value)}
+                className="w-full sm:w-1/3 px-3.5 py-2.5 rounded-control border border-border bg-surface text-foreground text-xs"
+              />
+            </div>
+          </div>
+
+          {/* Section 3: Settlement Bank */}
+          <div className="space-y-4">
+            <div className="flex items-center gap-2 border-b border-border pb-2.5">
+              <CreditCard className="w-4 h-4 text-primary" />
+              <h2 className="text-sm font-bold text-foreground uppercase tracking-wider">
+                3. Bank Settlement Account {provider?.bank_account_number ? `(${provider.bank_account_number})` : ''}
+              </h2>
+            </div>
+
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-bold text-foreground mb-1">
-                  Bank Name
-                </label>
+                <label className="block text-xs font-bold text-foreground mb-1">Bank Name</label>
                 <input
                   type="text"
                   value={bankName}
                   onChange={(e) => setBankName(e.target.value)}
-                  placeholder="HDFC Bank, State Bank of India, ICICI..."
-                  className="w-full px-3.5 py-2.5 rounded-control border border-border bg-surface text-foreground text-xs focus:ring-2 focus:ring-primary/20"
+                  placeholder="HDFC Bank, SBI, ICICI..."
+                  className="w-full px-3.5 py-2.5 rounded-control border border-border bg-surface text-foreground text-xs"
                 />
               </div>
-
               <div>
                 <label className="block text-xs font-bold text-foreground mb-1">
                   Account Holder Legal Name
@@ -305,26 +412,22 @@ export function HostOnboardingClient({
                   type="text"
                   value={bankAccountHolder}
                   onChange={(e) => setBankAccountHolder(e.target.value)}
-                  placeholder="Name as printed on bank passbook"
-                  className="w-full px-3.5 py-2.5 rounded-control border border-border bg-surface text-foreground text-xs focus:ring-2 focus:ring-primary/20"
+                  className="w-full px-3.5 py-2.5 rounded-control border border-border bg-surface text-foreground text-xs"
                 />
               </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-bold text-foreground mb-1">
-                  Bank Account Number
-                </label>
+                <label className="block text-xs font-bold text-foreground mb-1">Bank Account Number</label>
                 <input
                   type="password"
                   value={bankAccountNumber}
                   onChange={(e) => setBankAccountNumber(e.target.value)}
                   placeholder="Enter 9 to 18 digit account number"
-                  className="w-full px-3.5 py-2.5 rounded-control border border-border bg-surface text-foreground text-xs font-mono focus:ring-2 focus:ring-primary/20"
+                  className="w-full px-3.5 py-2.5 rounded-control border border-border bg-surface text-foreground text-xs font-mono"
                 />
               </div>
-
               <div>
                 <label className="block text-xs font-bold text-foreground mb-1">
                   Confirm Bank Account Number
@@ -334,33 +437,84 @@ export function HostOnboardingClient({
                   value={confirmAccountNumber}
                   onChange={(e) => setConfirmAccountNumber(e.target.value)}
                   placeholder="Re-enter bank account number"
-                  className="w-full px-3.5 py-2.5 rounded-control border border-border bg-surface text-foreground text-xs font-mono focus:ring-2 focus:ring-primary/20"
+                  className="w-full px-3.5 py-2.5 rounded-control border border-border bg-surface text-foreground text-xs font-mono"
                 />
               </div>
             </div>
 
-            <div>
-              <label className="block text-xs font-bold text-foreground mb-1">
-                Bank IFSC Code
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-bold text-foreground mb-1">Bank IFSC Code</label>
+                <input
+                  type="text"
+                  value={bankIfscCode}
+                  onChange={(e) => setBankIfscCode(e.target.value.toUpperCase())}
+                  maxLength={11}
+                  placeholder="e.g. HDFC0001234"
+                  className="w-full px-3.5 py-2.5 rounded-control border border-border bg-surface text-foreground text-xs font-mono uppercase"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-foreground mb-1">UPI ID (Optional)</label>
+                <input
+                  type="text"
+                  value={upiId}
+                  onChange={(e) => setUpiId(e.target.value)}
+                  placeholder="name@okhdfcbank"
+                  className="w-full px-3.5 py-2.5 rounded-control border border-border bg-surface text-foreground text-xs"
+                />
+              </div>
+            </div>
+
+            <div className="flex items-center gap-4 text-xs">
+              <label className="flex items-center gap-1.5">
+                <input
+                  type="radio"
+                  checked={payoutPreference === 'bank_transfer'}
+                  onChange={() => setPayoutPreference('bank_transfer')}
+                />
+                <span>Razorpay Route Bank Settlement</span>
               </label>
-              <input
-                type="text"
-                value={bankIfscCode}
-                onChange={(e) => setBankIfscCode(e.target.value.toUpperCase())}
-                maxLength={11}
-                placeholder="e.g. HDFC0001234 or SBIN0000456"
-                className="w-full sm:w-1/2 px-3.5 py-2.5 rounded-control border border-border bg-surface text-foreground text-xs font-mono uppercase focus:ring-2 focus:ring-primary/20"
-              />
+              <label className="flex items-center gap-1.5">
+                <input
+                  type="radio"
+                  checked={payoutPreference === 'upi'}
+                  onChange={() => setPayoutPreference('upi')}
+                />
+                <span>UPI Reference</span>
+              </label>
             </div>
           </div>
 
-          <div className="pt-4 border-t border-border flex justify-end">
+          <label className="flex items-start gap-2.5 p-3 rounded-control border border-border bg-surface-muted/50 text-xs cursor-pointer">
+            <input
+              type="checkbox"
+              checked={tncAccepted}
+              onChange={(e) => setTncAccepted(e.target.checked)}
+              className="mt-0.5"
+            />
+            <span>
+              I accept the ParkXora Marketplace Agreement and Razorpay Route Linked Account Terms &amp; Conditions for automated booking settlement.
+            </span>
+          </label>
+
+          <div className="pt-4 border-t border-border flex flex-wrap justify-end gap-3">
             <button
               type="submit"
               disabled={isSubmitting}
-              className="px-6 py-2.5 bg-primary hover:bg-primary-hover text-white text-xs font-bold rounded-control shadow-xs transition-colors disabled:opacity-50"
+              className="px-5 py-2.5 bg-surface-muted hover:bg-border/60 text-foreground text-xs font-bold rounded-control border border-border transition-colors disabled:opacity-50"
             >
-              {isSubmitting ? 'Submitting Verification...' : 'Submit Verification for Review'}
+              {isSubmitting ? 'Saving Profile...' : 'Save Compliance Details'}
+            </button>
+
+            <button
+              type="button"
+              onClick={handleRouteOnboard}
+              disabled={routeBusy}
+              className="px-6 py-2.5 bg-primary hover:bg-primary-hover text-white text-xs font-bold rounded-control shadow-xs flex items-center gap-1.5 transition-colors disabled:opacity-50"
+            >
+              <ShieldCheck className="w-4 h-4" />
+              <span>{routeBusy ? 'Registering with Route...' : 'Register Razorpay Route Account'}</span>
             </button>
           </div>
         </form>

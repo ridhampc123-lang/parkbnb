@@ -31,6 +31,7 @@ import {
 import { availabilityRepo, withSpaceConcurrencyLock } from '@/lib/availability/availability-repository';
 import { DEFAULT_PARKING_TIMEZONE } from '@/lib/availability/timezone';
 import { isBookingPaymentConfirmed } from '@/lib/booking/payment-visibility';
+import { commissionService } from '@/lib/payments/commission-engine';
 
 /**
  * Ensures any identifier passed to PostgreSQL UUID columns is a strictly valid RFC-4122 UUID.
@@ -351,24 +352,24 @@ export class SupabaseRepository {
 
   async upsertProviderProfile(provider: Partial<ProviderProfile> & { id: string }): Promise<ProviderProfile> {
     const store = getLocalStore();
-    const existing = store.getProviderProfile(provider.id);
+    const existing = store.getProviderProfile(provider.id) || (await this.getProviderProfile(provider.id));
 
     const mergedProvider: ProviderProfile = {
       id: provider.id,
       owner_public_id: provider.owner_public_id || existing?.owner_public_id || generateOwnerPublicId(),
       provider_type: provider.provider_type || existing?.provider_type || 'individual_residential',
-      business_name: provider.business_name || existing?.business_name || null,
-      pan_number: provider.pan_number || existing?.pan_number || null,
-      gstin: provider.gstin || existing?.gstin || null,
+      business_name: provider.business_name !== undefined ? provider.business_name : (existing?.business_name || null),
+      pan_number: provider.pan_number !== undefined ? provider.pan_number : (existing?.pan_number || null),
+      gstin: provider.gstin !== undefined ? provider.gstin : (existing?.gstin || null),
       verification_status: provider.verification_status || existing?.verification_status || 'approved',
-      rejection_reason: provider.rejection_reason || existing?.rejection_reason || null,
+      rejection_reason: provider.rejection_reason !== undefined ? provider.rejection_reason : (existing?.rejection_reason || null),
       verified_at: provider.verified_at || existing?.verified_at || ((provider.verification_status || existing?.verification_status || 'approved') === 'approved' ? new Date().toISOString() : null),
-      verified_by: provider.verified_by || existing?.verified_by || null,
-      bank_name: provider.bank_name || existing?.bank_name || null,
-      bank_account_number: provider.bank_account_number || existing?.bank_account_number || null,
-      bank_account_holder: provider.bank_account_holder || existing?.bank_account_holder || null,
-      bank_ifsc_code: provider.bank_ifsc_code || existing?.bank_ifsc_code || null,
-      upi_id: provider.upi_id || existing?.upi_id || null,
+      verified_by: provider.verified_by !== undefined ? provider.verified_by : (existing?.verified_by || null),
+      bank_name: provider.bank_name !== undefined ? provider.bank_name : (existing?.bank_name || null),
+      bank_account_number: provider.bank_account_number !== undefined ? provider.bank_account_number : (existing?.bank_account_number || null),
+      bank_account_holder: provider.bank_account_holder !== undefined ? provider.bank_account_holder : (existing?.bank_account_holder || null),
+      bank_ifsc_code: provider.bank_ifsc_code !== undefined ? provider.bank_ifsc_code : (existing?.bank_ifsc_code || null),
+      upi_id: provider.upi_id !== undefined ? provider.upi_id : (existing?.upi_id || null),
       payout_preference: provider.payout_preference || existing?.payout_preference || 'bank_transfer',
       commission_rate: provider.commission_rate ?? existing?.commission_rate ?? null,
       created_at: existing?.created_at || new Date().toISOString(),
@@ -401,10 +402,17 @@ export class SupabaseRepository {
         if (mergedProvider.payout_preference) payload.payout_preference = mergedProvider.payout_preference;
 
         let { error: provErr } = await supabase.from('provider_profiles').upsert(payload);
-        if (provErr && provErr.code === 'PGRST204') {
-          // Self-heal: unmigrated upi_id / payout_preference
-          delete payload.upi_id;
-          delete payload.payout_preference;
+        let attempts = 0;
+        while (provErr && provErr.code === 'PGRST204' && attempts < 5) {
+          attempts += 1;
+          const missingColMatch = provErr.message?.match(/Could not find the '([^']+)' column/);
+          if (missingColMatch?.[1] && missingColMatch[1] in payload) {
+            delete payload[missingColMatch[1]];
+          } else {
+            delete payload.bank_name;
+            delete payload.upi_id;
+            delete payload.payout_preference;
+          }
           const retry = await supabase.from('provider_profiles').upsert(payload);
           provErr = retry.error;
         }
@@ -468,6 +476,9 @@ export class SupabaseRepository {
           const providers = data as ProviderProfile[];
           providers.forEach((p) => getLocalStore().saveProviderProfile(p, false));
           return providers;
+        }
+        if (error) {
+          console.warn('[Repository] getAllProviderProfiles error:', error.message);
         }
       } catch (e) {
         console.warn('[Repository] getAllProviderProfiles error:', e);
@@ -586,7 +597,40 @@ export class SupabaseRepository {
     ) {
       return this.adminMetricsCache.value;
     }
-    const localMetrics = getLocalStore().getAdminMetrics(options);
+    const windows = await this.getAdminMetricsMultiWindow(
+      hasWindow && options ? { custom: options } : undefined
+    );
+    return hasWindow && windows.custom ? windows.custom : windows.all;
+  }
+
+  async getAdminMetricsMultiWindow(
+    extraWindows?: Record<string, { startDate?: string; endDate?: string }>
+  ): Promise<Record<'today' | '7days' | '30days' | 'all', DashboardMetrics> & Record<string, DashboardMetrics>> {
+    const now = new Date();
+    const startOfTodayIso = new Date(
+      Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())
+    ).toISOString();
+    const days7AgoIso = new Date(now.getTime() - 7 * 24 * 60 * 60_000).toISOString();
+    const days30AgoIso = new Date(now.getTime() - 30 * 24 * 60 * 60_000).toISOString();
+
+    const buildWindowMap = (
+      compute: (opts?: { startDate?: string; endDate?: string }) => DashboardMetrics
+    ) => {
+      const out: Record<string, DashboardMetrics> = {
+        today: compute({ startDate: startOfTodayIso }),
+        '7days': compute({ startDate: days7AgoIso }),
+        '30days': compute({ startDate: days30AgoIso }),
+        all: compute(),
+      };
+      if (extraWindows) {
+        for (const [k, v] of Object.entries(extraWindows)) {
+          out[k] = compute(v);
+        }
+      }
+      return out as Record<'today' | '7days' | '30days' | 'all', DashboardMetrics> &
+        Record<string, DashboardMetrics>;
+    };
+
     const supabase = await this.getClient();
     if (supabase) {
       try {
@@ -615,19 +659,10 @@ export class SupabaseRepository {
         const allProf = (profiles || []) as Profile[];
         const allProv = (providers || []) as ProviderProfile[];
         const allSpc = (spaces || []) as ParkingSpace[];
-        let allBk = (bookings || []) as Booking[];
-        let allLedger = (ledgerRows || []) as FinancialLedgerEntry[];
-
-        if (options?.startDate) {
-          const sMs = new Date(options.startDate).getTime();
-          allBk = allBk.filter((b) => new Date(b.created_at).getTime() >= sMs);
-          allLedger = allLedger.filter((e) => new Date(e.created_at).getTime() >= sMs);
-        }
-        if (options?.endDate) {
-          const eMs = new Date(options.endDate).getTime();
-          allBk = allBk.filter((b) => new Date(b.created_at).getTime() <= eMs);
-          allLedger = allLedger.filter((e) => new Date(e.created_at).getTime() <= eMs);
-        }
+        const confirmedBookings = ((bookings || []) as Booking[]).filter((b) =>
+          isBookingPaymentConfirmed(b)
+        );
+        const rawLedger = (ledgerRows || []) as FinancialLedgerEntry[];
 
         const totalCustomers = allProf.filter(p => p.role === 'customer').length;
         const activeCustomers = allProf.filter(p => p.role === 'customer' && p.status === 'active').length;
@@ -643,92 +678,109 @@ export class SupabaseRepository {
         const pendingListings = allSpc.filter(s => s.status === 'submitted' || s.status === 'under_review').length;
         const rejectedListings = allSpc.filter(s => s.status === 'rejected').length;
 
-        // Exclude unconfirmed temporary holds / failed payments from Admin metrics
-        allBk = allBk.filter((b) => isBookingPaymentConfirmed(b));
-
-        const upcomingBookings = allBk.filter(b => b.status === 'confirmed').length;
-        const activeBookings = allBk.filter(b => b.status === 'active').length;
-        const completedBookings = allBk.filter(b => b.status === 'completed').length;
-        const cancelledBookings = allBk.filter(b => typeof b.status === 'string' && b.status.includes('cancelled')).length;
-        const overdueBookingsCount = allBk.filter(
-          (b) =>
-            b.checkout_status === 'OVERDUE_UNCONFIRMED' ||
-            b.checkout_status === 'OVERSTAY_CONFIRMED' ||
-            b.occupancy_status === 'overstay_confirmed'
-        ).length;
-
-        const round2 = (n: number) => Math.round(n * 100) / 100;
-        const eligible = allBk.filter(b => b.status === 'completed' || b.status === 'confirmed' || b.status === 'active');
-        const paymentTotals = round2(eligible.reduce((sum, b) => sum + (Number(b.total_amount) || 0), 0));
-        const adminCommissionFee = round2(eligible.reduce((sum, b) => sum + (Number(b.platform_fee) || 0), 0));
-        const adminTaxCollected = round2(eligible.reduce((sum, b) => sum + (Number(b.tax_amount) || 0), 0));
-        const platformRevenue = round2(adminCommissionFee + adminTaxCollected);
-        const ownerPayableBalance = round2(eligible.reduce((sum, b) => sum + (Number(b.provider_payout_amount) || 0), 0));
-
         const defaultRate = activeRule?.rate_percentage
           ? Number(activeRule.rate_percentage) / 100
           : getLocalStore().getPlatformSettings().platformCommissionRate;
         const gstRate = activeRule?.tax_rate_percentage
           ? Number(activeRule.tax_rate_percentage) / 100
           : getLocalStore().getPlatformSettings().gstRate;
+        const round2 = (n: number) => Math.round(n * 100) / 100;
+        const maintenanceMode = getLocalStore().getPlatformSettings().emergencyMaintenanceMode;
 
-        const commissionSummary = getLocalStore().getAdminCommissionSummary(
-          allLedger.length > 0 ? allLedger : undefined,
-          allBk,
-          defaultRate,
-          gstRate
-        );
+        const computeForWindow = (opts?: { startDate?: string; endDate?: string }): DashboardMetrics => {
+          const localMetrics = getLocalStore().getAdminMetrics(opts);
+          let allBk = confirmedBookings;
+          let allLedger = rawLedger;
+          if (opts?.startDate) {
+            const sMs = new Date(opts.startDate).getTime();
+            allBk = allBk.filter((b) => new Date(b.created_at).getTime() >= sMs);
+            allLedger = allLedger.filter((e) => new Date(e.created_at).getTime() >= sMs);
+          }
+          if (opts?.endDate) {
+            const eMs = new Date(opts.endDate).getTime();
+            allBk = allBk.filter((b) => new Date(b.created_at).getTime() <= eMs);
+            allLedger = allLedger.filter((e) => new Date(e.created_at).getTime() <= eMs);
+          }
 
-        const computed: DashboardMetrics = {
-          totalCustomers,
-          activeCustomers,
-          suspendedCustomers,
-          totalProviders,
-          totalParkingOwners: totalProviders,
-          verifiedOwners,
-          pendingOwnerVerification,
-          pendingVerifications: pendingOwnerVerification + pendingListings,
-          rejectedOwners,
-          totalListings,
-          activeListings,
-          pendingListings,
-          rejectedListings,
-          availableParkingSpaces: activeListings,
-          totalBookings: allBk.length,
-          upcomingBookings,
-          activeBookings,
-          completedBookings,
-          cancelledBookings,
-          disputedBookings: allBk.filter(b => b.status === 'disputed').length,
-          overdueBookingsCount,
-          paymentTotals,
-          grossTransactionVolume: paymentTotals,
-          platformRevenue,
-          adminCommissionFee,
-          adminTaxCollected,
-          adminCommissionReversed: commissionSummary.commissionReversed,
-          adminAccountSettled: commissionSummary.adminAccountSettled,
-          adminAccountBalance: commissionSummary.adminAccountBalance,
-          totalRefunded: commissionSummary.totalRefundsDisbursed,
-          platformCommissionRate: defaultRate,
-          gstRate,
-          ownerPayableBalance,
-          pendingPayouts: commissionSummary.pendingHostPayouts,
-          pendingHostPayouts: commissionSummary.pendingHostPayouts,
-          openDisputes: Number(ticketCount || 0) || localMetrics.openDisputes,
-          refundRequests: Number(openCancelCount || 0) || localMetrics.refundRequests,
-          supportTickets: Number(totalTicketsCount || 0) || localMetrics.supportTickets,
-          maintenanceMode: getLocalStore().getPlatformSettings().emergencyMaintenanceMode,
+          const upcomingBookings = allBk.filter(b => b.status === 'confirmed').length;
+          const activeBookings = allBk.filter(b => b.status === 'active').length;
+          const completedBookings = allBk.filter(b => b.status === 'completed').length;
+          const cancelledBookings = allBk.filter(b => typeof b.status === 'string' && b.status.includes('cancelled')).length;
+          const overdueBookingsCount = allBk.filter(
+            (b) =>
+              b.checkout_status === 'OVERDUE_UNCONFIRMED' ||
+              b.checkout_status === 'OVERSTAY_CONFIRMED' ||
+              b.occupancy_status === 'overstay_confirmed'
+          ).length;
+
+          const eligible = allBk.filter(b => b.status === 'completed' || b.status === 'confirmed' || b.status === 'active');
+          const paymentTotals = round2(eligible.reduce((sum, b) => sum + (Number(b.total_amount) || 0), 0));
+          const adminCommissionFee = round2(eligible.reduce((sum, b) => sum + (Number(b.platform_fee) || 0), 0));
+          const adminTaxCollected = round2(eligible.reduce((sum, b) => sum + (Number(b.tax_amount) || 0), 0));
+          const platformRevenue = round2(adminCommissionFee + adminTaxCollected);
+          const ownerPayableBalance = round2(eligible.reduce((sum, b) => sum + (Number(b.provider_payout_amount) || 0), 0));
+
+          const commissionSummary = getLocalStore().getAdminCommissionSummary(
+            allLedger.length > 0 ? allLedger : undefined,
+            allBk,
+            defaultRate,
+            gstRate
+          );
+
+          return {
+            totalCustomers,
+            activeCustomers,
+            suspendedCustomers,
+            totalProviders,
+            totalParkingOwners: totalProviders,
+            verifiedOwners,
+            pendingOwnerVerification,
+            pendingVerifications: pendingOwnerVerification + pendingListings,
+            rejectedOwners,
+            totalListings,
+            activeListings,
+            pendingListings,
+            rejectedListings,
+            availableParkingSpaces: activeListings,
+            totalBookings: allBk.length,
+            upcomingBookings,
+            activeBookings,
+            completedBookings,
+            cancelledBookings,
+            disputedBookings: allBk.filter(b => b.status === 'disputed').length,
+            overdueBookingsCount,
+            paymentTotals,
+            grossTransactionVolume: paymentTotals,
+            platformRevenue,
+            adminCommissionFee,
+            adminTaxCollected,
+            adminCommissionReversed: commissionSummary.commissionReversed,
+            adminAccountSettled: commissionSummary.adminAccountSettled,
+            adminAccountBalance: commissionSummary.adminAccountBalance,
+            totalRefunded: commissionSummary.totalRefundsDisbursed,
+            platformCommissionRate: defaultRate,
+            gstRate,
+            ownerPayableBalance,
+            pendingPayouts: commissionSummary.pendingHostPayouts,
+            pendingHostPayouts: commissionSummary.pendingHostPayouts,
+            openDisputes: Number(ticketCount || 0) || localMetrics.openDisputes,
+            refundRequests: Number(openCancelCount || 0) || localMetrics.refundRequests,
+            supportTickets: Number(totalTicketsCount || 0) || localMetrics.supportTickets,
+            maintenanceMode,
+          };
         };
-        if (!hasWindow && process.env.NODE_ENV !== 'test') {
-          this.adminMetricsCache = { value: computed, expiresAt: Date.now() + 4000 };
+
+        const result = buildWindowMap(computeForWindow);
+        if (process.env.NODE_ENV !== 'test') {
+          this.adminMetricsCache = { value: result.all, expiresAt: Date.now() + 10_000 };
         }
-        return computed;
+        return result;
       } catch (err) {
         console.warn('[Repository] getAdminMetrics error:', err);
       }
     }
-    return localMetrics;
+
+    return buildWindowMap((opts) => getLocalStore().getAdminMetrics(opts));
   }
 
   // -------------------------------------------------------------
@@ -1220,13 +1272,31 @@ export class SupabaseRepository {
           query = query.or(`space_public_id.eq.${id},id.eq.${validId}`);
         }
 
-        const { data, error } = await query
+        let { data, error } = await query
           .select(`
             *,
             property:properties (*),
             photos:parking_space_photos (*)
           `)
           .maybeSingle();
+
+        if (error && error.code === 'PGRST204') {
+          const missingColMatch = error.message?.match(/Could not find the '([^']+)' column/);
+          if (missingColMatch?.[1] && missingColMatch[1] in payload) {
+            delete payload[missingColMatch[1]];
+            let retryQuery = supabase.from('parking_spaces').update(payload);
+            retryQuery = isUuid ? retryQuery.eq('id', id) : retryQuery.or(`space_public_id.eq.${id},id.eq.${validId}`);
+            const retry = await retryQuery
+              .select(`
+                *,
+                property:properties (*),
+                photos:parking_space_photos (*)
+              `)
+              .maybeSingle();
+            data = retry.data;
+            error = retry.error;
+          }
+        }
 
         if (error) {
           console.error('[Repository] updateParkingSpace error:', error.message);
@@ -1793,6 +1863,12 @@ export class SupabaseRepository {
           duration_minutes: normalizedBooking.duration_minutes ?? Math.round((normalizedBooking.total_hours || 1) * 60),
           assigned_slot_number: normalizedBooking.assigned_slot_number ?? 1,
           pricing_snapshot_json: normalizedBooking.pricing_snapshot_json ?? null,
+          gross_amount_paise: normalizedBooking.gross_amount_paise ?? Math.round(normalizedBooking.total_amount * 100),
+          commission_percentage: normalizedBooking.commission_percentage ?? null,
+          platform_commission_paise: normalizedBooking.platform_commission_paise ?? Math.round(normalizedBooking.platform_fee * 100),
+          owner_share_paise: normalizedBooking.owner_share_paise ?? Math.round(normalizedBooking.provider_payout_amount * 100),
+          commission_source: normalizedBooking.commission_source ?? null,
+          commission_snapshot_at: normalizedBooking.commission_snapshot_at ?? null,
           booking_state: normalizedBooking.booking_state || 'pending_payment',
           payment_status: normalizedBooking.payment_status || 'pending',
           captured_amount: normalizedBooking.captured_amount ?? 0,
@@ -1956,37 +2032,12 @@ export class SupabaseRepository {
     gstRate: number;
     ruleName: string;
   }> {
-    const localSettings = getLocalStore().getPlatformSettings();
-    const supabase = await this.getClient();
-    if (supabase) {
-      try {
-        const { data } = await supabase
-          .from('commission_rules')
-          .select('name, rate_percentage, tax_rate_percentage')
-          .eq('is_active', true)
-          .order('created_at', { ascending: false })
-          .limit(1)
-          .maybeSingle();
-
-        if (data && data.rate_percentage !== undefined) {
-          const rate = Number(data.rate_percentage) / 100;
-          const tax = Number(data.tax_rate_percentage ?? 18) / 100;
-          getLocalStore().updatePlatformSettings({
-            platformCommissionRate: rate,
-            gstRate: tax,
-          }, 'system-sync');
-          return {
-            commissionRate: rate,
-            gstRate: tax,
-            ruleName: data.name || 'Standard Marketplace Commission',
-          };
-        }
-      } catch {}
-    }
+    const settings = await commissionService.getPlatformSettings();
+    const rate = settings.default_commission_percentage / 100;
     return {
-      commissionRate: localSettings.platformCommissionRate ?? 0.15,
-      gstRate: localSettings.gstRate ?? 0.18,
-      ruleName: 'Platform Commission Rate',
+      commissionRate: rate,
+      gstRate: 0,
+      ruleName: `ParkXora Marketplace Commission (${settings.default_commission_percentage}%)`,
     };
   }
 
@@ -2431,15 +2482,18 @@ export class SupabaseRepository {
     endTime: string,
     opts?: { instantProrate?: boolean }
   ) {
-    const [provider, rule] = await Promise.all([
-      this.getProviderProfile(space.provider_id),
-      this.getActiveCommissionRule(),
-    ]);
-    const effectiveRate =
-      typeof provider?.commission_rate === 'number' && !isNaN(provider.commission_rate) && provider.commission_rate >= 0
-        ? provider.commission_rate
-        : rule.commissionRate;
-    return getLocalStore().calculatePricing(space, startTime, endTime, effectiveRate, opts);
+    const effective = await commissionService.resolveEffectiveCommissionForOwner(space.provider_id);
+    const calc = getLocalStore().calculatePricing(
+      space,
+      startTime,
+      endTime,
+      effective.commissionPercentage / 100,
+      opts
+    );
+    return {
+      ...calc,
+      commissionSource: effective.source,
+    };
   }
 
   async getAllBookings(limit = 200): Promise<Booking[]> {

@@ -13,6 +13,9 @@ export async function addVehicleAction(formData: FormData) {
   if (!session.isAuthenticated || !session.user) {
     return { error: 'You must be signed in to manage vehicles.' };
   }
+  if (session.role !== 'customer') {
+    return { error: 'Only Driver / Customer accounts can manage vehicles.' };
+  }
   const maintBlock = await ensureServiceNotInMaintenance(session.role);
   if (maintBlock) return { error: maintBlock.error };
 
@@ -49,6 +52,9 @@ export async function deleteVehicleAction(vehicleId: string) {
   const session = await getServerSession();
   if (!session.isAuthenticated || !session.user) {
     return { error: 'Unauthorized' };
+  }
+  if (session.role !== 'customer') {
+    return { error: 'Only Driver / Customer accounts can manage vehicles.' };
   }
   const maintBlock = await ensureServiceNotInMaintenance(session.role);
   if (maintBlock) return { error: maintBlock.error };

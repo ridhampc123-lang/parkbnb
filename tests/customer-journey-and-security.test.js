@@ -48,10 +48,10 @@ describe('ParkBnB Phase 9: 23-Scenario Customer Journey, OTP Verification & Secu
     const pricing = store.calculatePricing(space, startTime, endTime);
     assert.equal(pricing.totalHours, 4);
     assert.equal(pricing.baseAmount, 160.00); // 4 * 40
-    assert.equal(pricing.platformFee, 24.00); // 15% of 160
-    assert.equal(pricing.taxAmount, 4.32); // 18% of 24
-    assert.equal(pricing.totalAmount, 188.32);
-    assert.equal(pricing.providerPayoutAmount, 160.00);
+    assert.equal(pricing.platformFee, 16.00); // 10% commission deducted from 160
+    assert.equal(pricing.taxAmount, 0); // ₹0 customer convenience fee
+    assert.equal(pricing.totalAmount, 160.00);
+    assert.equal(pricing.providerPayoutAmount, 144.00);
   });
 
   // --------------------------------------------------------------------------

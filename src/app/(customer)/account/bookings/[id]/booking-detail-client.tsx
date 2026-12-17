@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
+import dynamic from 'next/dynamic';
 import {
   MapPin,
   Calendar,
@@ -32,7 +33,10 @@ import {
   Printer,
   X,
 } from 'lucide-react';
-import { BookingChatPanel } from '@/components/messages/booking-chat-panel';
+const BookingChatPanel = dynamic(
+  () => import('@/components/messages/booking-chat-panel').then((m) => m.BookingChatPanel),
+  { ssr: false }
+);
 import {
   evaluateCheckInWindow,
   formatCheckInTimeLabel,
@@ -1336,19 +1340,19 @@ export function BookingDetailClient({
           <div className="space-y-1.5 text-xs text-muted-foreground border-t border-border pt-2">
             <div className="flex justify-between">
               <span>Parking Base Rate ({currentBooking.total_hours} hrs):</span>
-              <span className="font-mono text-foreground">₹{currentBooking.base_amount.toFixed(2)}</span>
+              <span className="font-mono text-foreground">₹{Number(currentBooking.base_amount || 0).toFixed(2)}</span>
             </div>
             <div className="flex justify-between">
               <span>Platform Convenience Fee (15%):</span>
-              <span className="font-mono text-foreground">₹{currentBooking.platform_fee.toFixed(2)}</span>
+              <span className="font-mono text-foreground">₹{Number(currentBooking.platform_fee || 0).toFixed(2)}</span>
             </div>
             <div className="flex justify-between">
               <span>GST on Service Fee (18%):</span>
-              <span className="font-mono text-foreground">₹{currentBooking.tax_amount.toFixed(2)}</span>
+              <span className="font-mono text-foreground">₹{Number(currentBooking.tax_amount || 0).toFixed(2)}</span>
             </div>
             <div className="flex justify-between border-t border-border pt-2 text-sm font-bold text-foreground">
               <span>Total Paid (Captured):</span>
-              <span className="font-mono text-emerald-700">₹{currentBooking.total_amount.toFixed(2)}</span>
+              <span className="font-mono text-emerald-700">₹{Number(currentBooking.total_amount || 0).toFixed(2)}</span>
             </div>
           </div>
         </div>
@@ -1527,7 +1531,7 @@ export function BookingDetailClient({
                       {ext.rejection_reason ? ` — ${ext.rejection_reason}` : ''}
                     </div>
                   </div>
-                  <span className="font-mono font-bold text-foreground shrink-0">₹{ext.total_amount.toFixed(2)}</span>
+                  <span className="font-mono font-bold text-foreground shrink-0">₹{Number(ext.total_amount || 0).toFixed(2)}</span>
                 </div>
               );
             })}

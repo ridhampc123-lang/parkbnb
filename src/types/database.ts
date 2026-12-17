@@ -180,6 +180,7 @@ export interface ParkingSpace {
   has_ev_charging: boolean;
   height_limit_meters?: number | null;
   status: VerificationStatus;
+  rejection_reason?: string | null;
   is_active: boolean;
   availability_status?: 'open' | 'closed';
   availability_schedule_mode?: 'every_day' | 'custom_weekly';
@@ -273,6 +274,7 @@ export interface BookingPriceQuote {
     totalAmount: number;
     providerPayoutAmount: number;
     commissionRateUsed: number;
+    commissionSourceUsed?: string;
     gstRateUsed: number;
     currency: string;
   };
@@ -345,6 +347,16 @@ export interface Booking {
   duration_minutes?: number | null;
   assigned_slot_number?: number;
   pricing_snapshot_json?: Record<string, unknown> | null;
+  gross_amount_paise?: number | null;
+  commission_percentage?: number | null;
+  commission_rate?: number | null;
+  platform_commission_paise?: number | null;
+  owner_share_paise?: number | null;
+  commission_source?: 'global_default' | 'owner_override' | null;
+  commission_snapshot_at?: string | null;
+  commission_locked_at?: string | null;
+  completed_verified_by?: string | null;
+  completed_verified_at?: string | null;
   created_at: string;
   updated_at: string;
   space?: ParkingSpace;
@@ -697,6 +709,18 @@ export interface AdminCommissionSummary {
   providerPayoutsDisbursed: number;
   pendingHostPayouts: number;
   totalRefundsDisbursed: number;
+  maxCommissionPercentage?: number;
+  totalGatewayChargesPaise?: number;
+  totalRouteFeesPaise?: number;
+  pendingOwnerSettlementsPaise?: number;
+  onHoldTransfersPaise?: number;
+  processingTransfersPaise?: number;
+  completedSettlementsPaise?: number;
+  failedTransfersPaise?: number;
+  failedTransfersCount?: number;
+  reversedTransfersPaise?: number;
+  reversedTransfersCount?: number;
+  openDiscrepanciesCount?: number;
 }
 
 export interface Country {
@@ -985,6 +1009,228 @@ export interface CancellationAuditLog {
   reason?: string | null;
   metadata?: Record<string, unknown>;
   created_at: string;
+}
+
+// ============================================================================
+// RAZORPAY ROUTE MARKETPLACE, COMMISSION GOVERNANCE & RECONCILIATION TYPES
+// ============================================================================
+
+export type RouteOnboardingStatus =
+  | 'NOT_STARTED'
+  | 'PENDING'
+  | 'UNDER_REVIEW'
+  | 'NEEDS_INFORMATION'
+  | 'ACTIVE'
+  | 'REJECTED'
+  | 'SUSPENDED';
+
+export type RouteTransferStatus =
+  | 'pending_account'
+  | 'pending_route_approval'
+  | 'created'
+  | 'pending'
+  | 'processed'
+  | 'failed'
+  | 'reversed'
+  | 'partially_reversed';
+
+export type RouteSettlementStatus =
+  | 'pending'
+  | 'on_hold'
+  | 'processing'
+  | 'settled'
+  | 'failed'
+  | 'reversed';
+
+export interface PlatformCommissionSettings {
+  id: string;
+  settings_key: string;
+  default_commission_percentage: number;
+  max_commission_percentage: number;
+  require_owner_consent_on_increase: boolean;
+  effective_from: string;
+  updated_by?: string | null;
+  updated_at: string;
+}
+
+export interface OwnerCommissionOverride {
+  id: string;
+  owner_id: string;
+  commission_percentage: number;
+  pending_commission_percentage?: number | null;
+  is_active: boolean;
+  consent_status: 'not_required' | 'pending_owner_consent' | 'accepted' | 'declined';
+  consent_requested_at?: string | null;
+  consent_responded_at?: string | null;
+  effective_from: string;
+  reason: string;
+  created_by?: string | null;
+  updated_by?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CommissionHistoryEntry {
+  id: string;
+  old_percentage?: number | null;
+  new_percentage: number;
+  scope:
+    | 'global_default'
+    | 'owner_override'
+    | 'owner_override_activated'
+    | 'owner_override_deactivated'
+    | 'owner_consent_requested'
+    | 'owner_consent_accepted'
+    | 'owner_consent_declined'
+    | 'max_policy';
+  owner_id?: string | null;
+  reason: string;
+  effective_from: string;
+  changed_by?: string | null;
+  changed_by_email?: string | null;
+  metadata?: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface OwnerRouteAccount {
+  id: string;
+  owner_id: string;
+  razorpay_linked_account_id?: string | null;
+  razorpay_product_id?: string | null;
+  onboarding_status: RouteOnboardingStatus;
+  activation_status: RouteOnboardingStatus;
+  razorpay_raw_status?: string | null;
+  reference_id?: string | null;
+  business_type?: string | null;
+  tnc_accepted: boolean;
+  tnc_accepted_at?: string | null;
+  requirements_pending?: Array<Record<string, unknown>>;
+  last_error?: string | null;
+  last_synced_at?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PaymentLedgerRecord {
+  id: string;
+  booking_id: string;
+  extension_id?: string | null;
+  customer_id: string;
+  owner_id: string;
+  razorpay_order_id: string;
+  razorpay_payment_id: string;
+  gross_amount_paise: number;
+  commission_percentage: number;
+  platform_commission_paise: number;
+  owner_share_paise: number;
+  gateway_fee_paise?: number | null;
+  gateway_tax_paise?: number | null;
+  route_fee_paise?: number | null;
+  route_tax_paise?: number | null;
+  payment_status: PaymentStatus;
+  entry_kind: 'payment' | 'extension_payment' | 'adjustment';
+  notes?: Record<string, unknown>;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface OwnerTransferRecord {
+  id: string;
+  booking_id: string;
+  extension_id?: string | null;
+  payment_ledger_id?: string | null;
+  owner_id: string;
+  razorpay_payment_id?: string | null;
+  razorpay_linked_account_id?: string | null;
+  razorpay_transfer_id?: string | null;
+  idempotency_key: string;
+  amount_paise: number;
+  reversed_amount_paise: number;
+  transfer_status: RouteTransferStatus;
+  settlement_status: RouteSettlementStatus;
+  on_hold: boolean;
+  on_hold_until?: string | null;
+  razorpay_settlement_id?: string | null;
+  route_fee_paise?: number | null;
+  route_tax_paise?: number | null;
+  released_at?: string | null;
+  released_by?: string | null;
+  settled_at?: string | null;
+  failure_reason?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface TransferReversalRecord {
+  id: string;
+  transfer_record_id: string;
+  refund_id?: string | null;
+  booking_id: string;
+  razorpay_transfer_id: string;
+  razorpay_reversal_id?: string | null;
+  amount_paise: number;
+  status: 'pending' | 'processed' | 'failed';
+  idempotency_key: string;
+  failure_reason?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface WebhookEventInboxRecord {
+  id: string;
+  razorpay_event_id: string;
+  event_type: string;
+  entity_id?: string | null;
+  payload: Record<string, unknown>;
+  signature_verified: boolean;
+  processing_status: 'received' | 'processing' | 'processed' | 'failed' | 'ignored';
+  processing_attempts: number;
+  last_error?: string | null;
+  received_at: string;
+  processed_at?: string | null;
+}
+
+export interface FinancialAuditLogRecord {
+  id: string;
+  actor_id?: string | null;
+  actor_role?: string | null;
+  action: string;
+  entity_type: string;
+  entity_id: string;
+  previous_values?: Record<string, unknown> | null;
+  new_values?: Record<string, unknown> | null;
+  reason?: string | null;
+  created_at: string;
+}
+
+export interface ReconciliationRunRecord {
+  id: string;
+  run_by?: string | null;
+  status: 'running' | 'completed' | 'failed';
+  checked_payments: number;
+  checked_transfers: number;
+  discrepancy_count: number;
+  summary: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface ReconciliationDiscrepancyRecord {
+  id: string;
+  run_id?: string | null;
+  discrepancy_type: string;
+  severity: 'low' | 'medium' | 'high' | 'critical';
+  booking_id?: string | null;
+  razorpay_payment_id?: string | null;
+  razorpay_transfer_id?: string | null;
+  expected_paise?: number | null;
+  actual_paise?: number | null;
+  details: string;
+  status: 'open' | 'acknowledged' | 'resolved';
+  resolution_note?: string | null;
+  resolved_by?: string | null;
+  resolved_at?: string | null;
+  created_at: string;
+  updated_at: string;
 }
 
 export interface RefundAuditLog {

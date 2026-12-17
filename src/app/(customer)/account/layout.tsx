@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import { cookies } from 'next/headers';
 import { getServerSession } from '@/lib/auth/session';
-import { hasVerifiedSession, isStaffRole } from '@/lib/auth/rbac';
+import { getPortalHomePath, hasVerifiedSession, isStaffRole } from '@/lib/auth/rbac';
 import { redirect } from 'next/navigation';
 import { UserNavbar } from '@/components/layout/user-navbar';
 import { UserFooter } from '@/components/layout/user-footer';
@@ -37,6 +37,9 @@ export default async function CustomerLayout({
   if (session.role === 'provider') {
     redirect('/host');
   }
+  if (session.role !== 'customer') {
+    redirect(getPortalHomePath(session.role));
+  }
 
   if (maintenance.enabled) {
     return (
@@ -55,13 +58,17 @@ export default async function CustomerLayout({
     null;
 
   let unreadAlerts = 0;
+  let reconsentDocs: Awaited<ReturnType<typeof legalRepository.getReconsentRequiredDocuments>> = [];
   try {
-    const inbox = await notificationService.getUserNotifications(session.user.id, 30);
+    const [inbox, docs] = await Promise.all([
+      notificationService.getUserNotifications(session.user.id, 1, { unreadOnly: true }),
+      legalRepository.getReconsentRequiredDocuments(session.user.id),
+    ]);
     unreadAlerts = inbox.unreadCount;
+    reconsentDocs = docs;
   } catch {
     unreadAlerts = 0;
   }
-  const reconsentDocs = await legalRepository.getReconsentRequiredDocuments(session.user.id);
   const firstName = session.profile.full_name?.split(' ')[0] || 'Driver';
 
   return (

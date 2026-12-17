@@ -20,8 +20,20 @@ export function isBookingPaymentConfirmed(booking?: Partial<Booking> | null): bo
   }
 
   if (
-    booking.payment_status === 'pending' ||
     booking.payment_status === 'failed'
+  ) {
+    return false;
+  }
+
+  const isConfirmedLifecycleStatus =
+    booking.status === 'confirmed' ||
+    booking.status === 'active' ||
+    booking.status === 'completed';
+
+  if (
+    booking.payment_status === 'pending' &&
+    !isConfirmedLifecycleStatus &&
+    Number(booking.captured_amount || 0) <= 0
   ) {
     return false;
   }

@@ -1,9 +1,9 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { getServerSession } from '@/lib/auth/session';
-import { hasVerifiedSession, isStaffRole } from '@/lib/auth/rbac';
+import { getPortalHomePath, hasVerifiedSession, isStaffRole } from '@/lib/auth/rbac';
 import { redirect } from 'next/navigation';
-import { Building, PlusCircle, Search, ShieldCheck, Clock } from 'lucide-react';
+import { Building, PlusCircle, ShieldCheck, Clock } from 'lucide-react';
 import { getLocalStore } from '@/lib/store/marketplace-store';
 import { repository } from '@/lib/db/supabase-repository';
 import { HostNavbar } from '@/components/layout/host-navbar';
@@ -37,6 +37,9 @@ export default async function HostLayout({
   }
   if (session.role === 'customer') {
     redirect('/account');
+  }
+  if (session.role !== 'provider') {
+    redirect(getPortalHomePath(session.role));
   }
 
   if (maintenance.enabled) {
@@ -107,14 +110,6 @@ export default async function HostLayout({
 
           {/* Action Buttons */}
           <div className="flex items-center gap-2 shrink-0">
-            <Link
-              href="/search"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-control border border-border bg-surface hover:bg-surface-muted text-foreground transition-colors"
-            >
-              <Search className="w-3.5 h-3.5 text-primary" />
-              <span>Driver View</span>
-            </Link>
-
             <Link
               href="/host/spaces/new"
               className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold rounded-control bg-primary hover:bg-primary-hover text-white shadow-xs transition-colors"

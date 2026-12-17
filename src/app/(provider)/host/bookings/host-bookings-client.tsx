@@ -48,7 +48,12 @@ import {
   MessageSquare
 } from 'lucide-react';
 import Link from 'next/link';
-import { BookingChatPanel } from '@/components/messages/booking-chat-panel';
+import dynamic from 'next/dynamic';
+
+const BookingChatPanel = dynamic(
+  () => import('@/components/messages/booking-chat-panel').then((m) => m.BookingChatPanel),
+  { ssr: false }
+);
 
 export function HostBookingsClient({
   bookings: initialBookings,
@@ -613,7 +618,7 @@ export function HostBookingsClient({
 
                       {/* Net Payout */}
                       <td className="p-3.5 font-mono font-bold text-emerald-700">
-                        ₹{b.provider_payout_amount.toFixed(2)}
+                        ₹{Number(b.provider_payout_amount || 0).toFixed(2)}
                       </td>
 
                       {/* Gate Actions & Remote Occupancy Confirmation */}
@@ -750,7 +755,7 @@ export function HostBookingsClient({
 
                     <div className="text-right">
                       <span className="text-xs font-mono font-black text-emerald-700">
-                        ₹{b.provider_payout_amount.toFixed(2)}
+                        ₹{Number(b.provider_payout_amount || 0).toFixed(2)}
                       </span>
                     </div>
                   </div>
@@ -968,7 +973,7 @@ export function HostBookingsClient({
               <div className="flex justify-between py-1 border-b border-border">
                 <span className="text-muted-foreground">Net Payout to Host:</span>
                 <span className="font-bold text-emerald-700 font-mono">
-                  ₹{selectedBooking.provider_payout_amount.toFixed(2)}
+                  ₹{Number(selectedBooking.provider_payout_amount || 0).toFixed(2)}
                 </span>
               </div>
 

@@ -37,6 +37,8 @@ import {
   RazorpayFetchFn,
 } from './razorpay-gateway';
 import { cancellationNotifications } from './cancellation-notifications';
+import { marketplacePaymentService } from '@/lib/payments/marketplace-payment-service';
+import { inrToPaise } from '@/lib/payments/commission-engine';
 
 export const DEFAULT_CANCELLATION_POLICY: CancellationPolicy = {
   id: '00000000-0000-4000-a000-000000000100',
@@ -471,6 +473,23 @@ class CancellationRepository {
       }
     }
     return record;
+  }
+
+  async getPaymentOrderByRazorpayOrderId(razorpayOrderId: string): Promise<PaymentOrderRecord | null> {
+    const mem = getMemStore().paymentOrders.get(razorpayOrderId);
+    if (mem) return mem;
+    const supabase = this.getAdminClient();
+    if (supabase) {
+      try {
+        const { data, error } = await supabase
+          .from('payment_orders')
+          .select('*')
+          .eq('razorpay_order_id', razorpayOrderId)
+          .maybeSingle();
+        if (!error && data) return data as PaymentOrderRecord;
+      } catch {}
+    }
+    return null;
   }
 
   async recordCapturedPaymentTransaction(params: {
@@ -1888,6 +1907,45 @@ class CancellationRepository {
       assertValidRefundStatusTransition(prevStatus, 'processing');
     } catch {}
 
+    // Reverse Route owner transfers proportionally before/alongside Razorpay refund (skip on duplicate_payment)
+    if (refund.refund_type !== 'duplicate_payment' && booking) {
+      const revRes = await marketplacePaymentService.reverseOwnerTransfersForRefund({
+        booking,
+        refundId: refund.id,
+        refundAmountPaise: inrToPaise(amount),
+        idempotencyKey: refund.idempotency_key,
+        actorId: params.actorId,
+        actorRole: params.actorRole,
+        fetchFn: params.fetchFn,
+      });
+      if (!revRes.success) {
+        const nowFailIso = new Date().toISOString();
+        const blockedRefund: RefundEntity = {
+          ...refund,
+          status: 'failed',
+          failure_reason: revRes.error || 'Owner Route transfer reversal failed prior to refund.',
+          updated_at: nowFailIso,
+        };
+        getMemStore().refunds.set(refund.id, blockedRefund);
+        const supabase = this.getAdminClient();
+        if (supabase) {
+          await supabase
+            .from('refunds')
+            .update({
+              status: 'failed',
+              failure_reason: blockedRefund.failure_reason,
+              updated_at: nowFailIso,
+            })
+            .eq('id', ensureValidUuid(refund.id));
+        }
+        return {
+          success: false,
+          refund: blockedRefund,
+          error: blockedRefund.failure_reason || undefined,
+        };
+      }
+    }
+
     // Call actual Razorpay Refund API (never fakes success)
     const apiRes = await createRazorpayRefund({
       razorpayPaymentId: refund.razorpay_payment_id || '',
@@ -2067,6 +2125,27 @@ class CancellationRepository {
       description: `Verified Razorpay refund (${params.refund.provider_refund_id || params.refund.id}) for ${params.booking.booking_reference}`,
       reference_id: params.refund.provider_refund_id || params.refund.id,
     });
+
+    if (params.refund.refund_type !== 'duplicate_payment' && params.refund.razorpay_payment_id) {
+      const { getPaymentMemStore } = await import('@/lib/payments/marketplace-payment-service');
+      const ledgerRow = getPaymentMemStore().paymentLedger.get(params.refund.razorpay_payment_id);
+      if (ledgerRow) {
+        getPaymentMemStore().paymentLedger.set(params.refund.razorpay_payment_id, {
+          ...ledgerRow,
+          payment_status: nextPaymentStatus === 'partially_refunded' ? 'partially_refunded' : 'refunded',
+          updated_at: nowIso,
+        });
+      }
+      if (supabase) {
+        await supabase
+          .from('payment_ledger')
+          .update({
+            payment_status: nextPaymentStatus === 'partially_refunded' ? 'partially_refunded' : 'refunded',
+            updated_at: nowIso,
+          })
+          .eq('razorpay_payment_id', params.refund.razorpay_payment_id);
+      }
+    }
 
     await cancellationNotifications.onRefundStatusChanged({
       refundId: params.refund.id,

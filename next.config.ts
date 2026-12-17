@@ -13,7 +13,12 @@ const nextConfig: NextConfig = {
     "@supabase/ssr",
     "@supabase/supabase-js",
   ],
+  experimental: {
+    optimizePackageImports: ["lucide-react"],
+  },
   images: {
+    formats: ["image/avif", "image/webp"],
+    minimumCacheTTL: 300,
     remotePatterns: [
       {
         protocol: "https",

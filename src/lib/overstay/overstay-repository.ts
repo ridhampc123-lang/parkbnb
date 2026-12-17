@@ -31,6 +31,8 @@ import {
 import { notificationService } from '@/lib/notifications/notification-service';
 import { FcmTransportFn } from '@/lib/notifications/fcm-v1';
 import { realtimeBus } from '@/lib/realtime/event-bus';
+import { commissionService, inrToPaise } from '@/lib/payments/commission-engine';
+import { marketplacePaymentService } from '@/lib/payments/marketplace-payment-service';
 import {
   isPreArrivalReminderDue,
   isUncheckedInExpiredBooking,
@@ -112,6 +114,25 @@ class OverstayRepository {
           'extension_approved_at',
           'extension_count',
           'overstay_fee_settled',
+          'booking_state',
+          'payment_status',
+          'cancellation_status',
+          'refund_status',
+          'captured_amount',
+          'refunded_amount',
+          'accepted_policy_id',
+          'accepted_policy_version',
+          'policy_accepted_at',
+          'gross_amount_paise',
+          'commission_percentage',
+          'platform_commission_paise',
+          'owner_share_paise',
+          'commission_source',
+          'commission_snapshot_at',
+          'completed_verified_by',
+          'completed_verified_at',
+          'cancellation_reason',
+          'cancelled_at',
         ];
         for (const col of allowedColumns) {
           if (updates[col] !== undefined) {
@@ -124,35 +145,24 @@ class OverstayRepository {
           dbPayload.booking_duration_range = `[${history.previousBooking.start_time}, ${updates.end_time}]`;
         }
 
-        const { error } = await supabase.from('bookings').update(dbPayload).eq('id', validId);
+        let { error } = await supabase.from('bookings').update(dbPayload).eq('id', validId);
+        let pgrstAttempts = 0;
+        while (error && error.code === 'PGRST204' && pgrstAttempts < 6) {
+          pgrstAttempts += 1;
+          const missingColMatch = error.message?.match(/Could not find the '([^']+)' column/);
+          if (missingColMatch?.[1] && missingColMatch[1] in dbPayload) {
+            delete dbPayload[missingColMatch[1]];
+            const retry = await supabase.from('bookings').update(dbPayload).eq('id', validId);
+            error = retry.error;
+          } else {
+            break;
+          }
+        }
         if (error) {
           if (error.code === '23P01') {
             throw new Error('BOOKING_CONFLICT_DETECTED');
           }
-          // Pre-migration fallback for extended columns
-          if (error.code === 'PGRST204') {
-            const corePayload: Record<string, unknown> = {
-              updated_at: new Date().toISOString(),
-            };
-            if (updates.status !== undefined) corePayload.status = updates.status;
-            if (updates.end_time !== undefined) corePayload.end_time = updates.end_time;
-            if (updates.total_hours !== undefined) corePayload.total_hours = updates.total_hours;
-            if (updates.base_amount !== undefined) corePayload.base_amount = updates.base_amount;
-            if (updates.platform_fee !== undefined) corePayload.platform_fee = updates.platform_fee;
-            if (updates.tax_amount !== undefined) corePayload.tax_amount = updates.tax_amount;
-            if (updates.total_amount !== undefined) corePayload.total_amount = updates.total_amount;
-            if (updates.provider_payout_amount !== undefined)
-              corePayload.provider_payout_amount = updates.provider_payout_amount;
-            if (updates.check_in_at !== undefined) corePayload.check_in_at = updates.check_in_at;
-            if (updates.check_out_at !== undefined) corePayload.check_out_at = updates.check_out_at;
-            if (updates.end_time && history?.previousBooking?.start_time) {
-              corePayload.booking_duration_range = `[${history.previousBooking.start_time}, ${updates.end_time}]`;
-            }
-            const { error: retryErr } = await supabase.from('bookings').update(corePayload).eq('id', validId);
-            if (retryErr?.code === '23P01') {
-              throw new Error('BOOKING_CONFLICT_DETECTED');
-            }
-          }
+          console.error('[OverstayRepo] updateBookingOverstayState DB error:', error.message);
         }
       } catch (err: any) {
         if (err?.message === 'BOOKING_CONFLICT_DETECTED') {
@@ -626,6 +636,29 @@ class OverstayRepository {
     const policy = await this.getOwnerOverstayPolicy(booking.provider_id);
 
     if (params.action === 'vehicle_left') {
+      if (!isAdmin) {
+        if (['hold_pending', 'payment_failed', 'expired'].includes(booking.status) || booking.status.includes('cancelled')) {
+          return {
+            success: false,
+            error: 'Booking is not in an active or confirmed state eligible for completion.',
+          };
+        }
+        const hasPlatformProgress =
+          booking.status === 'active' ||
+          Boolean(booking.check_in_at) ||
+          booking.customer_response_status === 'left' ||
+          Boolean(booking.departure_declared_at) ||
+          Date.now() >= new Date(booking.end_time).getTime();
+
+        if (!hasPlatformProgress) {
+          return {
+            success: false,
+            error:
+              'Owner cannot mark booking completed before vehicle check-in, customer departure declaration, or scheduled end time.',
+          };
+        }
+      }
+
       const feeCalc = calculateOverstayFee({
         space,
         scheduledEndIso: booking.scheduled_end_at || booking.end_time,
@@ -655,6 +688,15 @@ class OverstayRepository {
           metadata: { signalSource: params.signalSource || 'owner_remote' },
         }
       );
+
+      if (updated?.status === 'completed') {
+        await marketplacePaymentService.releaseOwnerTransferOnBookingCompletion({
+          booking: updated,
+          actorId: params.actorId,
+          actorRole: params.actorRole,
+          verificationSource: isAdmin ? 'admin_force_complete' : 'owner_confirmed_post_end',
+        });
+      }
 
       await this.recordOccupancyConfirmation({
         booking_id: booking.id,
@@ -864,10 +906,12 @@ class OverstayRepository {
     }
 
     const isAfterScheduledEnd = Date.now() > prevEndMs;
+    const effectiveComm = await commissionService.resolveEffectiveCommissionForOwner(booking.provider_id);
     const pricing = calculateExtensionPricing({
       space,
       additionalMinutes,
       multiplier: isAfterScheduledEnd ? policy.overstay_hourly_multiplier : 1,
+      commissionRate: effectiveComm.commissionPercentage / 100,
     });
 
     return {
@@ -1366,6 +1410,28 @@ class OverstayRepository {
       return { success: false, error: 'Webhook order ID does not match pending extension order.' };
     }
 
+    // Server-side API verification of payment status, order, and amount when Razorpay is configured
+    const expectedExtPaise = inrToPaise(ext.total_amount);
+    let extGatewayFeePaise: number | null = null;
+    let extGatewayTaxPaise: number | null = null;
+    if (!params.verifiedByWebhook && (creds.isConfigured || params.requireRazorpayVerification || process.env.NODE_ENV === 'production')) {
+      const verifiedExtPay = await marketplacePaymentService.verifyRazorpayCapturedPayment({
+        bookingId: ext.booking_id,
+        expectedOrderId: params.orderId || ext.razorpay_order_id || undefined,
+        paymentId: params.paymentId,
+        expectedAmountPaise: expectedExtPaise,
+      });
+      if (!verifiedExtPay.valid) {
+        await this.failExtensionPayment({
+          extensionId: ext.id,
+          reason: verifiedExtPay.reason || 'Razorpay captured payment verification failed',
+        });
+        return { success: false, error: verifiedExtPay.reason || 'Extension payment verification failed.' };
+      }
+      extGatewayFeePaise = verifiedExtPay.gatewayFeePaise ?? null;
+      extGatewayTaxPaise = verifiedExtPay.gatewayTaxPaise ?? null;
+    }
+
     // Concurrency-locked re-verification before applying extension to booking end_time!
     return withSpaceConcurrencyLock(ext.space_id, async () => {
       const booking = await repository.getBookingById(ext.booking_id);
@@ -1503,6 +1569,22 @@ class OverstayRepository {
         currency: 'INR',
         description: `Host extension payout for ${booking.booking_reference}`,
         reference_id: approvedExt.id,
+      });
+
+      // Record ledger & held Razorpay Route transfer for extension payment
+      const extPct =
+        booking.commission_percentage ??
+        (await commissionService.resolveEffectiveCommissionForOwner(booking.provider_id)).commissionPercentage;
+      await marketplacePaymentService.recordMarketplacePaymentAndCreateTransfer({
+        booking: updatedBooking || booking,
+        extensionId: approvedExt.id,
+        razorpayOrderId: approvedExt.razorpay_order_id || `order_ext_${approvedExt.id.slice(0, 8)}`,
+        razorpayPaymentId: params.paymentId,
+        grossAmountPaise: expectedExtPaise,
+        commissionPercentage: extPct,
+        gatewayFeePaise: extGatewayFeePaise,
+        gatewayTaxPaise: extGatewayTaxPaise,
+        entryKind: 'extension_payment',
       });
 
       // Invalidate previous checkout jobs & schedule updated reminders for the extended end_time
@@ -1675,6 +1757,15 @@ class OverstayRepository {
         reason: `${params.reason.trim()}${params.evidenceNote ? ` | Evidence: ${params.evidenceNote.trim()}` : ''}`,
       }
     );
+
+    if (resolvedStatus === 'completed' && updated) {
+      await marketplacePaymentService.releaseOwnerTransferOnBookingCompletion({
+        booking: updated,
+        actorId: params.adminId,
+        actorRole: 'admin',
+        verificationSource: 'admin_force_complete',
+      });
+    }
 
     if (params.newOccupancyStatus === 'vacant_confirmed' || params.newOccupancyStatus === 'overstay_confirmed') {
       await this.recordOccupancyConfirmation({
@@ -1994,7 +2085,7 @@ class OverstayRepository {
           });
 
           if (recorded) {
-            await this.updateBookingOverstayState(
+            const completedBooking = await this.updateBookingOverstayState(
               b.id,
               {
                 status: 'completed',
@@ -2012,6 +2103,15 @@ class OverstayRepository {
                 reason: 'Scheduled booking time ended — automatic checkout completed and space released',
               }
             );
+
+            if (completedBooking?.status === 'completed') {
+              await marketplacePaymentService.releaseOwnerTransferOnBookingCompletion({
+                booking: completedBooking,
+                actorId: null,
+                actorRole: 'system',
+                verificationSource: 'auto_checkout_cron',
+              });
+            }
 
             await this.dispatchNotification({
               bookingId: b.id,

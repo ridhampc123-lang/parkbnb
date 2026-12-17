@@ -13,11 +13,16 @@ import { generateSpacePublicId, generateOwnerPublicId } from '@/lib/privacy/cust
 import { realtimeBus } from '@/lib/realtime/event-bus';
 import { legalRepository } from '@/lib/legal/legal-repository';
 import { ensureServiceNotInMaintenance } from '@/lib/maintenance/maintenance-service';
+import { availabilityRepo } from '@/lib/availability/availability-repository';
+import { quickBookService } from '@/lib/quick-book/quick-book-service';
 
 export async function createSpaceAction(formData: FormData) {
   const session = await getServerSession();
   if (!session.isAuthenticated || !session.user) {
     return { error: 'Authentication required. Please sign in as a host.' };
+  }
+  if (session.role !== 'provider') {
+    return { error: 'Only Parking Owner (Host) accounts can create parking spaces.' };
   }
   const maintBlock = await ensureServiceNotInMaintenance(session.role);
   if (maintBlock) return { error: maintBlock.error };
@@ -250,6 +255,31 @@ export async function createSpaceAction(formData: FormData) {
     ? `${baseDescription}${baseDescription.endsWith('.') ? '' : '.'} ${evSpecText}`
     : baseDescription;
 
+  // Availability schedule & Quick Book preferences from creation form
+  let parsedAvailableDays: number[] = [0, 1, 2, 3, 4, 5, 6];
+  try {
+    const rawDays = formData.get('available_days') as string;
+    if (rawDays) {
+      const arr = JSON.parse(rawDays);
+      if (Array.isArray(arr) && arr.length > 0) {
+        parsedAvailableDays = arr.map(Number).filter((n) => n >= 0 && n <= 6);
+      }
+    }
+  } catch {
+    // Fallback to all 7 days
+  }
+  const hoursMode = (formData.get('hours_mode') as string) === 'custom' ? 'custom' : '24_7';
+  const operatingStart = ((formData.get('operating_hours_start') as string) || (hoursMode === '24_7' ? '00:00' : '08:00')).slice(0, 5);
+  const operatingEnd = ((formData.get('operating_hours_end') as string) || (hoursMode === '24_7' ? '23:59' : '22:00')).slice(0, 5);
+  const scheduleMode: 'every_day' | 'custom_weekly' =
+    parsedAvailableDays.length === 7 && hoursMode === '24_7' ? 'every_day' : 'custom_weekly';
+
+  const enableQuickBook = formData.get('enable_quick_book') === 'true';
+  const qbTotalCapacity = Math.max(1, Math.min(500, Number(formData.get('qb_total_capacity')) || 1));
+  const qbMinDuration = Math.max(15, Number(formData.get('qb_min_duration')) || 30);
+  const qbMaxDuration = Math.max(30, Number(formData.get('qb_max_duration')) || 480);
+  const qbBufferMinutes = Math.max(0, Number(formData.get('qb_buffer_minutes')) || 10);
+
   const space: ParkingSpace = {
     id: spaceId,
     space_public_id: spacePublicId,
@@ -274,7 +304,7 @@ export async function createSpaceAction(formData: FormData) {
     status: 'submitted', // Under review by Admin
     is_active: false,    // INACTIVE until Admin verifies and approves
     availability_status: (formData.get('availability_status') as 'open' | 'closed') || 'open',
-    availability_schedule_mode: (formData.get('availability_schedule_mode') as 'every_day' | 'custom_weekly') || 'every_day',
+    availability_schedule_mode: scheduleMode,
     availability_timezone: (formData.get('availability_timezone') as string) || 'Asia/Kolkata',
     availability_updated_at: new Date().toISOString(),
     created_at: new Date().toISOString(),
@@ -295,6 +325,48 @@ export async function createSpaceAction(formData: FormData) {
   // Only update local store AFTER confirmed database write
   store.createProperty(property);
   store.createSpace(savedSpace);
+
+  // Persist initial weekly availability schedule & Quick Book preference
+  try {
+    const weeklyRules = [0, 1, 2, 3, 4, 5, 6].map((day) => ({
+      day_of_week: day,
+      start_time: operatingStart,
+      end_time: operatingEnd,
+      is_enabled: parsedAvailableDays.includes(day),
+    }));
+    await availabilityRepo.saveWeeklySchedule({
+      spaceId: savedSpace.id,
+      actorId: session.user.id,
+      actorRole: session.role,
+      scheduleMode,
+      timezone: savedSpace.availability_timezone || 'Asia/Kolkata',
+      rules: weeklyRules,
+    });
+  } catch (schedErr) {
+    console.warn('[Space Action] Failed to save initial weekly schedule:', schedErr);
+  }
+
+  try {
+    await quickBookService.saveListingSettings({
+      listingId: savedSpace.id,
+      actorId: session.user.id,
+      actorRole: session.role,
+      actorEmail: session.profile?.email || session.user.email || 'host@parkbnb.in',
+      updates: {
+        is_enabled: enableQuickBook,
+        total_capacity: enableQuickBook ? qbTotalCapacity : 1,
+        hourly_rate: savedSpace.hourly_rate,
+        minimum_duration_minutes: qbMinDuration,
+        maximum_duration_minutes: qbMaxDuration,
+        buffer_minutes: qbBufferMinutes,
+        operating_hours_start: operatingStart,
+        operating_hours_end: operatingEnd,
+        available_days: parsedAvailableDays,
+      },
+    });
+  } catch (qbErr) {
+    console.warn('[Space Action] Failed to save initial Quick Book settings:', qbErr);
+  }
 
   const ownerConfirmed = formData.get('owner_authority_confirmed');
   if (ownerConfirmed === 'true' || ownerConfirmed === 'on') {
@@ -527,6 +599,62 @@ export async function hostDeleteSpaceAction(spaceId: string) {
   revalidatePath('/(marketplace)/search', 'page');
   revalidatePath('/', 'page');
   revalidatePath('/', 'layout');
+
+  return { success: true };
+}
+
+export async function resubmitSpaceForReviewAction(spaceId: string) {
+  const session = await getServerSession();
+  if (!session.isAuthenticated || !session.user) {
+    return { error: 'Authentication required.' };
+  }
+  const maintBlock = await ensureServiceNotInMaintenance(session.role);
+  if (maintBlock) return { error: maintBlock.error };
+
+  const store = getLocalStore();
+  const space = (await repository.getSpaceById(spaceId)) || store.getSpaceById(spaceId);
+  if (!space || space.provider_id !== session.user.id) {
+    return { error: 'Space not found or unauthorized.' };
+  }
+
+  try {
+    await repository.updateParkingSpace(spaceId, {
+      status: 'submitted',
+      is_active: false,
+      rejection_reason: null,
+    });
+  } catch (err: any) {
+    console.error('[Space Action] Failed to resubmit space:', err);
+    return { error: err?.message || 'Failed to resubmit space for review.' };
+  }
+
+  store.updateSpace(spaceId, {
+    status: 'submitted',
+    is_active: false,
+    rejection_reason: null,
+  });
+
+  await repository.recordAuditLog({
+    operator_email: session.profile?.email || 'host@parkbnb.in',
+    action: 'SPACE_RESUBMITTED_BY_HOST',
+    category: 'space',
+    target_id: spaceId,
+    target_name: space.title,
+    details: `Host resubmitted "${space.title}" (${space.identifier}) for admin verification.`,
+  });
+
+  realtimeBus.emit({
+    domain: 'space',
+    action: 'space_resubmitted',
+    spaceId,
+    providerId: session.user.id,
+  });
+
+  revalidatePath('/host/spaces');
+  revalidatePath(`/host/spaces/${spaceId}`);
+  revalidatePath('/host');
+  revalidatePath('/admin/verifications');
+  revalidatePath('/admin');
 
   return { success: true };
 }
