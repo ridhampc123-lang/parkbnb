@@ -3,6 +3,7 @@
 import { Suspense, useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
+import dynamic from 'next/dynamic';
 import { useSearchParams, useRouter } from 'next/navigation';
 import {
   Search,
@@ -33,6 +34,20 @@ import { matchesSpaceSearch } from '@/lib/search/search-normalizer';
 import { useLocationContext } from '@/components/location/location-provider';
 import { DEFAULT_PARKING_TIMEZONE, getLocalPartsInTimezone, localDateTimeToUtcIso } from '@/lib/availability/timezone';
 import { subscribePortalRealtimeEvents, usePortalRealtimeSync } from '@/lib/realtime/use-portal-sync';
+import { INDIAN_CITIES } from '@/lib/constants/cities';
+
+const ParkingLeafletMap = dynamic(
+  () => import('@/components/map/parking-leaflet-map').then((m) => m.ParkingLeafletMap),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="h-full w-full min-h-[500px] rounded-card bg-slate-100 border border-border flex flex-col items-center justify-center gap-2 text-xs text-muted-foreground">
+        <Loader2 className="w-6 h-6 animate-spin text-primary" />
+        <span>Loading interactive OpenStreetMap...</span>
+      </div>
+    ),
+  }
+);
 
 interface ParkingSpaceWithDistance extends ParkingSpace {
   distanceKm?: number;
@@ -1253,131 +1268,53 @@ export function SearchClient({
           )}
         </div>
 
-        {/* Right: Interactive Mobility Map Preview (5 cols on desktop, full screen on mobile when Map selected) */}
+        {/* Right: Real Free OpenStreetMap Interactive Map (5 cols on desktop, full screen on mobile when Map selected) */}
         <div
-          className={`lg:col-span-5 border-l border-border bg-slate-100 p-2 sm:p-4 relative min-h-[calc(100vh-140px)] lg:min-h-0 ${
+          className={`lg:col-span-5 border-l border-border bg-slate-100 p-2 sm:p-4 relative min-h-[calc(100vh-140px)] lg:min-h-[600px] ${
             mobileTab === 'list' ? 'hidden lg:block' : 'block'
           }`}
         >
-          <div className="h-full w-full rounded-card overflow-hidden bg-slate-200 border border-border relative flex flex-col items-center justify-center min-h-[500px]">
-            {/* Visual India Map Grid */}
-            <div className="absolute inset-0 bg-[radial-gradient(#cbd5e1_1px,transparent_1px)] [background-size:16px_16px] opacity-70"></div>
-
-            {/* Map Header Overlay */}
-            <div className="absolute top-3 left-3 right-3 bg-white/95 backdrop-blur px-3 py-2 rounded-control border border-border shadow-xs flex items-center justify-between text-xs z-30">
-              <span className="font-semibold text-foreground flex items-center gap-1.5 truncate">
-                <MapPin className="w-4 h-4 text-primary shrink-0" />
-                <span className="truncate">
-                  {customerCoords
-                    ? 'Nearest Parkings to Your GPS'
-                    : activeCityConfig
-                      ? `${activeCityConfig.name} Mobility Hub`
-                      : 'Pan-India Parking Grid'}
-                </span>
-              </span>
-              <span className="text-[11px] text-muted-foreground font-mono shrink-0 ml-2">
-                {customerCoords
-                  ? `${Number(customerCoords.lat || 0).toFixed(2)}°N, ${Number(customerCoords.lng || 0).toFixed(2)}°E`
-                  : activeCityConfig &&
-                      typeof activeCityConfig.latitude === 'number' &&
-                      activeCityConfig.latitude !== 0
-                    ? `${activeCityConfig.latitude.toFixed(2)}° N`
-                    : `${filteredSpaces.length} Spots`}
-              </span>
-            </div>
-
-            {/* Customer Location Pin Marker (if GPS is active) */}
-            {customerCoords && (
-              <div
-                style={{ left: '50%', top: '50%' }}
-                className="absolute transform -translate-x-1/2 -translate-y-1/2 z-30 pointer-events-none"
-              >
-                <div className="relative flex items-center justify-center">
-                  <span className="w-10 h-10 rounded-full bg-blue-500/25 animate-ping absolute"></span>
-                  <div className="px-2.5 py-1 rounded-full bg-blue-600 text-white text-[10px] font-bold shadow-xl flex items-center gap-1 border-2 border-white">
-                    <Navigation className="w-3 h-3 fill-white" />
-                    <span>You are here</span>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* Interactive Pin Markers */}
-            <div className="relative w-full h-full flex items-center justify-center">
-              {filteredSpaces.map((space, idx) => {
-                const isSelected = selectedSpaceId === space.id;
-                const leftPos = `${18 + ((idx * 23) % 64)}%`;
-                const topPos = `${22 + ((idx * 29) % 56)}%`;
-
-                return (
-                  <div
-                    key={space.id}
-                    onClick={() => setSelectedSpaceId(space.id)}
-                    style={{ left: leftPos, top: topPos }}
-                    className={`absolute transform -translate-x-1/2 -translate-y-1/2 cursor-pointer transition-all duration-200 group z-20`}
-                  >
-                    <div
-                      className={`px-2.5 py-1.5 rounded-full text-xs font-bold shadow-md flex items-center gap-1 transition-transform min-h-[36px] ${
-                        availabilityMap[space.id] === false
-                          ? 'bg-red-700 text-white'
-                          : isSelected
-                            ? 'bg-slate-900 text-white scale-110 ring-2 ring-primary'
-                            : 'bg-primary text-white hover:scale-105'
-                      }`}
-                    >
-                      <MapPin className="w-3 h-3 text-accent" />
-                      <span>₹{space.hourly_rate}</span>
-                      {availabilityMap[space.id] === false && <span className="text-[9px] font-normal opacity-90">(Booked)</span>}
-                    </div>
-
-                    {/* Hover/Tap Card */}
-                    <div
-                      className={`${
-                        isSelected ? 'block' : 'hidden group-hover:block'
-                      } absolute bottom-full left-1/2 transform -translate-x-1/2 mb-2 w-56 bg-white p-3 rounded-card shadow-xl border border-border text-[11px] z-40`}
-                    >
-                      <div className="font-bold text-foreground line-clamp-1">{space.title}</div>
-                      <div className="text-muted-foreground text-[10px]">
-                        {space.property?.area}, {space.property?.city}
-                      </div>
-                      {availabilityMap[space.id] === false && (
-                        <div className="text-red-600 font-bold text-[10px] mt-0.5">
-                          ⚠️ Reserved for selected hours
-                        </div>
-                      )}
-                      {space.distanceText && (
-                        <div className="text-blue-600 font-bold font-mono text-[10px] mt-0.5">
-                          📍 {space.distanceText} away (~{space.walkingTimeMinutes}m walk)
-                        </div>
-                      )}
-                      <div className="flex items-center justify-between mt-2 pt-2 border-t border-border">
-                        <span className="text-primary font-bold">₹{space.hourly_rate} / hr</span>
-                        <Link
-                          href={buildSpaceDetailHref(space.id)}
-                          className={`px-2.5 py-1 text-white text-[10px] font-bold rounded-control ${
-                            availabilityMap[space.id] === false
-                              ? 'bg-amber-600 hover:bg-amber-700'
-                              : 'bg-primary hover:bg-primary-hover'
-                          }`}
-                        >
-                          {isNonCustomerSignedIn
-                            ? 'View Details'
-                            : availabilityMap[space.id] === false
-                              ? 'Occupied (View)'
-                              : 'Book Slot'}
-                        </Link>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-
-            {/* Map Disclaimer */}
-            <div className="absolute bottom-3 left-3 right-3 bg-white/95 backdrop-blur p-2.5 rounded-control border border-border text-[11px] text-muted-foreground text-center z-30">
-              Exact residential gate pins and clearance access codes are revealed upon confirmed booking to protect host privacy.
-            </div>
-          </div>
+          <ParkingLeafletMap
+            spaces={filteredSpaces}
+            availabilityMap={availabilityMap}
+            selectedSpaceId={selectedSpaceId}
+            onSelectSpace={setSelectedSpaceId}
+            customerCoords={customerCoords}
+            fallbackCenter={(() => {
+              if (customerCoords) return customerCoords;
+              if (
+                activeCityConfig &&
+                typeof activeCityConfig.latitude === 'number' &&
+                activeCityConfig.latitude !== 0 &&
+                typeof activeCityConfig.longitude === 'number' &&
+                activeCityConfig.longitude !== 0
+              ) {
+                return { lat: activeCityConfig.latitude, lng: activeCityConfig.longitude };
+              }
+              const matchedCity = INDIAN_CITIES.find(
+                (c) => c.name.toLowerCase() === (cityFilter || '').trim().toLowerCase()
+              );
+              return matchedCity
+                ? { lat: matchedCity.lat, lng: matchedCity.lng }
+                : { lat: 23.0225, lng: 72.5714 };
+            })()}
+            buildDetailHref={buildSpaceDetailHref}
+            isNonCustomerSignedIn={isNonCustomerSignedIn}
+            onNavigate={(href) => router.push(href)}
+            visible={mobileTab === 'map'}
+            headerTitle={
+              customerCoords
+                ? 'Nearest Parkings to Your GPS'
+                : activeCityConfig
+                  ? `${activeCityConfig.name} Live Parking Map`
+                  : 'Pan-India Live Parking Map'
+            }
+            headerBadge={
+              customerCoords
+                ? `${Number(customerCoords.lat || 0).toFixed(2)}°N, ${Number(customerCoords.lng || 0).toFixed(2)}°E`
+                : `${filteredSpaces.length} Spot${filteredSpaces.length === 1 ? '' : 's'}`
+            }
+          />
         </div>
       </div>
 

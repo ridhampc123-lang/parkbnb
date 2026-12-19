@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import Link from 'next/link';
+import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import {
   Zap,
@@ -61,6 +62,20 @@ import { recoverFromStaleServerAction } from '@/lib/ui/stale-action-recovery';
 import { acceptCancellationPolicyAction } from '@/server/actions/cancellation-actions';
 import { subscribePortalRealtimeEvents, usePortalRealtimeSync } from '@/lib/realtime/use-portal-sync';
 import { generateGoogleMapsDirectionUrl } from '@/lib/location/pincode-directory';
+import { INDIAN_CITIES } from '@/lib/constants/cities';
+
+const ParkingLeafletMap = dynamic(
+  () => import('@/components/map/parking-leaflet-map').then((m) => m.ParkingLeafletMap),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="h-[380px] w-full rounded-card bg-slate-100 border border-border flex flex-col items-center justify-center gap-2 text-xs text-muted-foreground">
+        <Loader2 className="w-6 h-6 animate-spin text-primary" />
+        <span>Loading interactive OpenStreetMap...</span>
+      </div>
+    ),
+  }
+);
 
 interface QuickBookClientProps {
   initialGlobalConfig: GlobalQuickBookConfig;
@@ -1183,6 +1198,42 @@ export function QuickBookClient({
               >
                 Back to Card List
               </button>
+            </div>
+            <div className="h-[380px] sm:h-[440px] w-full">
+              <ParkingLeafletMap
+                spaces={results.map((item) => ({
+                  ...item.space,
+                  distanceKm: item.distanceKm ?? undefined,
+                  distanceText: item.distanceKm !== null ? `${item.distanceKm} km` : undefined,
+                }))}
+                availabilityMap={Object.fromEntries(
+                  results.map((item) => [item.space.id, item.availabilityBadge === 'available_now'])
+                )}
+                selectedSpaceId={selectedCandidate?.space.id || null}
+                customerCoords={coords}
+                fallbackCenter={(() => {
+                  if (coords) return coords;
+                  const cityMatch = activeCities.find(
+                    (c) => c.id === selectedCityId || c.name.toLowerCase() === (selectedCityName || '').toLowerCase()
+                  );
+                  if (cityMatch && cityMatch.latitude && cityMatch.longitude) {
+                    return { lat: cityMatch.latitude, lng: cityMatch.longitude };
+                  }
+                  const staticMatch = INDIAN_CITIES.find(
+                    (c) => c.name.toLowerCase() === (selectedCityName || '').toLowerCase()
+                  );
+                  return staticMatch
+                    ? { lat: staticMatch.lat, lng: staticMatch.lng }
+                    : { lat: 23.0225, lng: 72.5714 };
+                })()}
+                buildDetailHref={(spaceId) => `/parking/${spaceId}`}
+                isNonCustomerSignedIn={isNonCustomerSignedIn}
+                onNavigate={(href) => router.push(href)}
+                visible={viewMode === 'map'}
+                headerTitle={selectedCityName ? `${selectedCityName} Quick-Book Live Map` : 'Quick-Book Live Map'}
+                headerBadge={`${results.length} Spot${results.length === 1 ? '' : 's'}`}
+                minHeightClass="min-h-[380px]"
+              />
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               {results.map((item) => {
