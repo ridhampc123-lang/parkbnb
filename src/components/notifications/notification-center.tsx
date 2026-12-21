@@ -195,25 +195,33 @@ export function NotificationCenter({
   async function handleEnablePush() {
     setPushLoading(true);
     setBanner(null);
-    const { enableBrowserPushNotifications } = await import('@/lib/firebase/messaging');
-    const res = await enableBrowserPushNotifications({ promptIfDefault: true });
-    setPushLoading(false);
+    try {
+      const { enableBrowserPushNotifications } = await import('@/lib/firebase/messaging');
+      const res = await enableBrowserPushNotifications({ promptIfDefault: true });
 
-    if (typeof Notification !== 'undefined') {
-      setPermissionState(Notification.permission);
-    }
+      if (typeof Notification !== 'undefined') {
+        setPermissionState(Notification.permission);
+      }
 
-    if (res.ok) {
-      setBanner({
-        type: 'success',
-        text: 'Firebase push notifications enabled for this browser device.',
-      });
-      refreshAll();
-    } else {
+      if (res.ok) {
+        setBanner({
+          type: 'success',
+          text: 'Firebase push notifications enabled & synced for this device.',
+        });
+        void refreshAll();
+      } else {
+        setBanner({
+          type: 'error',
+          text: res.message,
+        });
+      }
+    } catch (err: any) {
       setBanner({
         type: 'error',
-        text: res.message,
+        text: err?.message || 'Unexpected error while enabling push notifications on this device.',
       });
+    } finally {
+      setPushLoading(false);
     }
   }
 
@@ -492,6 +500,18 @@ export function NotificationCenter({
                     : 'Enable Push on This Device'}
                 </span>
               </button>
+            )}
+
+            {banner && (
+              <div
+                className={`p-2.5 rounded-control border text-[11px] leading-snug ${
+                  banner.type === 'success'
+                    ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                    : 'bg-rose-50 border-rose-200 text-rose-900'
+                }`}
+              >
+                {banner.text}
+              </div>
             )}
 
             {/* Registered Active Devices */}
