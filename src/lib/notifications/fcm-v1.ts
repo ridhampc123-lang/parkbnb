@@ -196,6 +196,9 @@ export async function getGoogleFcmAccessToken(creds: FcmServiceAccountCredential
  */
 export function buildFcmV1Payload(msg: FcmPushMessage): Record<string, unknown> {
   const safeLink = msg.link && msg.link.startsWith('/') ? msg.link : '/account/notifications';
+  const appBase = (process.env.NEXT_PUBLIC_APP_URL || '').trim().replace(/\/$/, '');
+  const fullHttpsLink =
+    appBase && appBase.startsWith('https://') ? `${appBase}${safeLink}` : undefined;
   const tag = msg.tag || `${msg.eventType}_${msg.bookingId || 'general'}`;
 
   return {
@@ -224,7 +227,7 @@ export function buildFcmV1Payload(msg: FcmPushMessage): Record<string, unknown> 
           requireInteraction: msg.eventType.includes('OVERDUE') || msg.eventType.includes('CHECKOUT'),
         },
         fcm_options: {
-          link: safeLink,
+          link: fullHttpsLink || safeLink,
         },
       },
       android: {

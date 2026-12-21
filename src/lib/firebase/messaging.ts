@@ -145,8 +145,10 @@ export async function enableBrowserPushNotifications(opts?: {
   }
 
   try {
+    // Use Firebase's dedicated push scope so /sw.js (PWA shell at scope '/') can NEVER overwrite
+    // or evict /firebase-messaging-sw.js and silently drop background mobile push notifications.
     const registration = await navigator.serviceWorker.register(buildServiceWorkerUrl(), {
-      scope: '/',
+      scope: '/firebase-cloud-messaging-push-scope',
     });
     const messaging = await getMessagingInstance();
     if (!messaging) {
