@@ -31,6 +31,16 @@ function normalizePrivateKeyPem(raw: string): string {
     const wrapped = bodyBase64.match(/.{1,64}/g)?.join('\n') || '';
     return `-----BEGIN ${label}-----\n${wrapped}\n-----END ${label}-----\n`;
   }
+  const strippedBase64 = key.replace(/\s+/g, '');
+  if (
+    !key.includes('-----BEGIN') &&
+    !key.includes('-----END') &&
+    strippedBase64.length >= 1200 &&
+    /^[A-Za-z0-9+/=]+$/.test(strippedBase64)
+  ) {
+    const wrapped = strippedBase64.match(/.{1,64}/g)?.join('\n') || '';
+    return `-----BEGIN PRIVATE KEY-----\n${wrapped}\n-----END PRIVATE KEY-----\n`;
+  }
   return key && !key.endsWith('\n') ? `${key}\n` : key;
 }
 

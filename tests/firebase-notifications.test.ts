@@ -519,12 +519,18 @@ describe('Firebase Cloud Messaging (FCM HTTP v1) + Supabase Realtime Notificatio
       process.env.FIREBASE_PROJECT_ID = 'test-project';
       process.env.FIREBASE_CLIENT_EMAIL = 'firebase-adminsdk@test-project.iam.gserviceaccount.com';
 
+      const bareBody = privateKey
+        .replace(/-----BEGIN PRIVATE KEY-----/g, '')
+        .replace(/-----END PRIVATE KEY-----/g, '')
+        .trim();
+
       const variants = [
         privateKey,
         `"${privateKey.replace(/\n/g, '\\n')}"`,
         `'${privateKey.replace(/\n/g, '\\\\n')}'`,
         privateKey.replace(/\n/g, '\r\n'),
         privateKey.replace(/\n/g, ' '),
+        bareBody,
       ];
 
       for (const variant of variants) {
