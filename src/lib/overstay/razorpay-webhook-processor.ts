@@ -536,6 +536,19 @@ export async function processRazorpayWebhookEvent(
             target_name: booking.booking_reference,
             details: `Hold released on space ${booking.space_id} after Razorpay payment.failed webhook.`,
           });
+          await notificationService
+            .sendNotification({
+              userId: booking.customer_id,
+              recipientRole: 'customer',
+              eventType: 'PAYMENT_FAILED',
+              title: 'Payment Failed',
+              message: `Your payment for booking ${booking.booking_reference} could not be completed. The temporary hold has been released—please retry booking.`,
+              bookingId: booking.id,
+              link: `/account/bookings/${booking.id}`,
+              idempotencyKey: `cust_payment_failed:${booking.id}:${payment?.id || webhookEventId}`,
+              skipPush: booking.source === 'quick_book' || booking.booking_type === 'instant',
+            })
+            .catch(() => {});
         }
       }
       await marketplacePaymentService.finalizeWebhookEvent({

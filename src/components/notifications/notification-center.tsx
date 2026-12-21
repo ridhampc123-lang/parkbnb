@@ -27,6 +27,7 @@ import {
   createUniqueRealtimeChannel,
   removeRealtimeChannelSafely,
 } from '@/lib/supabase/realtime-channel';
+import { subscribePortalRealtimeEvents } from '@/lib/realtime/use-portal-sync';
 
 interface NotificationCenterProps {
   userId: string;
@@ -115,6 +116,19 @@ export function NotificationCenter({
       authListener?.subscription?.unsubscribe();
       removeRealtimeChannelSafely(supabase, channel);
     };
+  }, [userId, refreshAll]);
+
+  // Instant SSE / cookie-auth realtime sync (parity with NotificationBell)
+  useEffect(() => {
+    if (!userId) return;
+    return subscribePortalRealtimeEvents(
+      (evt) => {
+        if (!evt.userId || evt.userId === userId) {
+          refreshAll();
+        }
+      },
+      ['notification']
+    );
   }, [userId, refreshAll]);
 
   // Foreground FCM push listener (lazily imports Firebase Messaging only when permission is already granted)

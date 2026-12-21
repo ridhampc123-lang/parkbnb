@@ -11,6 +11,7 @@ import { getSupabaseServiceRoleClient } from '@/lib/supabase/service-role';
 import { getLocalStore } from '@/lib/store/marketplace-store';
 import { repository } from '@/lib/db/supabase-repository';
 import { legalRepository } from '@/lib/legal/legal-repository';
+import { notificationService } from '@/lib/notifications/notification-service';
 import { Profile, ProviderProfile, CustomerVehicle, VehicleType } from '@/types/database';
 import { signSessionToken, hashPassword, verifyPassword } from '@/lib/auth/session-token';
 import { getSupabaseConfigStatus } from '@/lib/supabase/config';
@@ -391,6 +392,24 @@ export async function registerAction(formData: FormData) {
       updated_at: new Date().toISOString(),
     };
     savedProvider = await repository.upsertProviderProfile(newProvider);
+  }
+
+  // Send welcome notification (non-blocking, deterministic idempotency key)
+  try {
+    await notificationService.sendNotification({
+      userId,
+      recipientRole: role === 'provider' ? 'provider' : 'customer',
+      eventType: role === 'provider' ? 'OWNER_WELCOME' : 'CUSTOMER_WELCOME',
+      title: role === 'provider' ? 'Welcome to ParkBnB Hosting!' : 'Welcome to ParkBnB!',
+      message:
+        role === 'provider'
+          ? `Hi ${full_name}, your host account is ready. Add your parking space and start earning today.`
+          : `Hi ${full_name}, your account is ready. Search verified parking spots and reserve in seconds.`,
+      link: role === 'provider' ? '/host/spaces/new' : '/search',
+      idempotencyKey: `welcome:${userId}`,
+    });
+  } catch {
+    // Non-blocking: never fail registration because of notification dispatch
   }
 
   // Record explicit legal consent versions using server timestamps

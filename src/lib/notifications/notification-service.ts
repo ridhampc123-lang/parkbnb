@@ -29,6 +29,7 @@ export interface SendNotificationInput {
   jobId?: string | null;
   pushTransport?: FcmTransportFn;
   skipPush?: boolean;
+  skipInApp?: boolean;
 }
 
 class NotificationService {
@@ -302,11 +303,17 @@ class NotificationService {
     pushAttempted: number;
     pushSucceeded: number;
     pushFailed: number;
+    deliveries: NotificationDelivery[];
   }> {
     const store = getLocalStore();
     const validUserId = ensureValidUuid(input.userId);
     const nowIso = new Date().toISOString();
-    const idemKey = input.idempotencyKey || `${input.eventType}:${input.userId}:${input.bookingId || crypto.randomUUID()}`;
+    const idemKey =
+      input.idempotencyKey ||
+      (input.bookingId
+        ? `${input.eventType}:${input.userId}:${input.bookingId}`
+        : `${input.eventType}:${input.userId}:${crypto.randomUUID()}`);
+    const deliveries: NotificationDelivery[] = [];
 
     const supabase = this.getAdminClient();
 
@@ -326,6 +333,7 @@ class NotificationService {
             pushAttempted: 0,
             pushSucceeded: 0,
             pushFailed: 0,
+            deliveries,
           };
         }
       } catch {}
@@ -337,7 +345,7 @@ class NotificationService {
     let savedRecord: NotificationRecord | null = null;
     let wasCreated = false;
 
-    if (prefs.in_app_enabled && categoryAllowed) {
+    if (!input.skipInApp && prefs.in_app_enabled && categoryAllowed) {
       const record: NotificationRecord = {
         id: crypto.randomUUID(),
         user_id: input.userId,
@@ -371,6 +379,7 @@ class NotificationService {
           pushAttempted: 0,
           pushSucceeded: 0,
           pushFailed: 0,
+          deliveries,
         };
       }
 
@@ -403,35 +412,81 @@ class NotificationService {
               pushAttempted: 0,
               pushSucceeded: 0,
               pushFailed: 0,
+              deliveries,
             };
           }
 
-          if (!dbErr && dbNotif) {
+          if (dbErr) {
+            wasCreated = false;
+            console.warn('[NotificationService] insert notification db error:', dbErr.code, dbErr.message);
+            deliveries.push(
+              await this.recordDelivery({
+                notificationId: null,
+                jobId: input.jobId || null,
+                userId: input.userId,
+                channel: 'in_app',
+                status: 'failed',
+                errorCode: dbErr.code || 'DB_INSERT_FAILED',
+                errorMessage: dbErr.message || 'Failed to persist in-app notification to database',
+                attemptCount: 1,
+              })
+            );
+          } else if (dbNotif) {
             savedRecord = dbNotif as NotificationRecord;
+            deliveries.push(
+              await this.recordDelivery({
+                notificationId: savedRecord.id,
+                jobId: input.jobId || null,
+                userId: input.userId,
+                channel: 'in_app',
+                status: 'sent',
+                attemptCount: 1,
+                sentAt: nowIso,
+              })
+            );
+          }
+        } catch (err: any) {
+          wasCreated = false;
+          console.warn('[NotificationService] insert notification notice:', err?.message);
+          deliveries.push(
             await this.recordDelivery({
-              notificationId: savedRecord.id,
+              notificationId: null,
               jobId: input.jobId || null,
               userId: input.userId,
               channel: 'in_app',
-              status: 'sent',
+              status: 'failed',
+              errorCode: 'DB_INSERT_EXCEPTION',
+              errorMessage: err?.message || 'Unexpected database error inserting notification',
               attemptCount: 1,
-              sentAt: nowIso,
-            });
-          }
-        } catch (err: any) {
-          console.warn('[NotificationService] insert notification notice:', err?.message);
+            })
+          );
         }
       } else {
+        deliveries.push(
+          await this.recordDelivery({
+            notificationId: record.id,
+            jobId: input.jobId || null,
+            userId: input.userId,
+            channel: 'in_app',
+            status: 'sent',
+            attemptCount: 1,
+            sentAt: nowIso,
+          })
+        );
+      }
+    } else if (input.skipInApp) {
+      deliveries.push(
         await this.recordDelivery({
-          notificationId: record.id,
+          notificationId: null,
           jobId: input.jobId || null,
           userId: input.userId,
           channel: 'in_app',
-          status: 'sent',
-          attemptCount: 1,
-          sentAt: nowIso,
-        });
-      }
+          status: 'skipped',
+          errorCode: 'IN_APP_SKIPPED_BY_CALLER',
+          errorMessage: 'In-app channel skipped for this dispatch.',
+          attemptCount: 0,
+        })
+      );
     }
 
     // Dispatch Firebase Cloud Messaging Push to all active devices of this user
@@ -440,31 +495,48 @@ class NotificationService {
     let pushFailed = 0;
 
     if (input.skipPush || !prefs.push_enabled || !categoryAllowed) {
-      if (!prefs.push_enabled || !categoryAllowed) {
-        await this.recordDelivery({
-          notificationId: savedRecord?.id || null,
-          jobId: input.jobId || null,
-          userId: input.userId,
-          channel: 'push',
-          status: 'skipped',
-          errorCode: !prefs.push_enabled ? 'PUSH_DISABLED_BY_USER' : 'CATEGORY_DISABLED_BY_USER',
-          errorMessage: 'Push channel disabled in user notification preferences.',
-          attemptCount: 0,
-        });
+      if (!input.skipPush && (!prefs.push_enabled || !categoryAllowed)) {
+        deliveries.push(
+          await this.recordDelivery({
+            notificationId: savedRecord?.id || null,
+            jobId: input.jobId || null,
+            userId: input.userId,
+            channel: 'push',
+            status: 'skipped',
+            errorCode: !prefs.push_enabled ? 'PUSH_DISABLED_BY_USER' : 'CATEGORY_DISABLED_BY_USER',
+            errorMessage: 'Push channel disabled in user notification preferences.',
+            attemptCount: 0,
+          })
+        );
+      } else if (input.skipPush) {
+        deliveries.push(
+          await this.recordDelivery({
+            notificationId: savedRecord?.id || null,
+            jobId: input.jobId || null,
+            userId: input.userId,
+            channel: 'push',
+            status: 'skipped',
+            errorCode: 'PUSH_SKIPPED_BY_CALLER',
+            errorMessage: 'Push channel skipped for this dispatch.',
+            attemptCount: 0,
+          })
+        );
       }
     } else {
       const devices = await this.getUserDevices(input.userId, true);
       if (devices.length === 0) {
-        await this.recordDelivery({
-          notificationId: savedRecord?.id || null,
-          jobId: input.jobId || null,
-          userId: input.userId,
-          channel: 'push',
-          status: 'skipped',
-          errorCode: 'NO_ACTIVE_DEVICE',
-          errorMessage: 'User has no registered active FCM device tokens.',
-          attemptCount: 0,
-        });
+        deliveries.push(
+          await this.recordDelivery({
+            notificationId: savedRecord?.id || null,
+            jobId: input.jobId || null,
+            userId: input.userId,
+            channel: 'push',
+            status: 'skipped',
+            errorCode: 'NO_ACTIVE_DEVICE',
+            errorMessage: 'User has no registered active FCM device tokens.',
+            attemptCount: 0,
+          })
+        );
       }
       for (const device of devices) {
         pushAttempted++;
@@ -486,36 +558,40 @@ class NotificationService {
 
         if (verifiedSent) {
           pushSucceeded++;
-          await this.recordDelivery({
-            notificationId: savedRecord?.id || null,
-            jobId: input.jobId || null,
-            userId: input.userId,
-            deviceId: device.id,
-            channel: 'push',
-            status: 'sent',
-            providerMessageId: sendRes.providerMessageId || null,
-            providerResponse: sendRes.rawResponse || null,
-            attemptCount: 1,
-            sentAt: new Date().toISOString(),
-          });
+          deliveries.push(
+            await this.recordDelivery({
+              notificationId: savedRecord?.id || null,
+              jobId: input.jobId || null,
+              userId: input.userId,
+              deviceId: device.id,
+              channel: 'push',
+              status: 'sent',
+              providerMessageId: sendRes.providerMessageId || null,
+              providerResponse: sendRes.rawResponse || null,
+              attemptCount: 1,
+              sentAt: new Date().toISOString(),
+            })
+          );
         } else {
           pushFailed++;
           if (sendRes.isInvalidToken) {
             await this.revokeInvalidTokenEverywhere(device.fcm_token);
           }
 
-          await this.recordDelivery({
-            notificationId: savedRecord?.id || null,
-            jobId: input.jobId || null,
-            userId: input.userId,
-            deviceId: device.id,
-            channel: 'push',
-            status: 'failed',
-            providerResponse: sendRes.rawResponse || null,
-            errorCode: sendRes.isInvalidToken ? 'INVALID_FCM_TOKEN' : sendRes.errorCode || 'FCM_ERROR',
-            errorMessage: sendRes.errorMessage || 'Push delivery was not confirmed by Firebase',
-            attemptCount: 1,
-          });
+          deliveries.push(
+            await this.recordDelivery({
+              notificationId: savedRecord?.id || null,
+              jobId: input.jobId || null,
+              userId: input.userId,
+              deviceId: device.id,
+              channel: 'push',
+              status: 'failed',
+              providerResponse: sendRes.rawResponse || null,
+              errorCode: sendRes.isInvalidToken ? 'INVALID_FCM_TOKEN' : sendRes.errorCode || 'FCM_ERROR',
+              errorMessage: sendRes.errorMessage || 'Push delivery was not confirmed by Firebase',
+              attemptCount: 1,
+            })
+          );
         }
       }
     }
@@ -536,6 +612,7 @@ class NotificationService {
       pushAttempted,
       pushSucceeded,
       pushFailed,
+      deliveries,
     };
   }
 
