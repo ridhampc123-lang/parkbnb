@@ -6,6 +6,34 @@ interface FcmCreds {
   privateKeyPem: string;
 }
 
+function normalizePrivateKeyPem(raw: string): string {
+  let key = (raw || '').trim();
+  while (
+    (key.startsWith('"') && key.endsWith('"')) ||
+    (key.startsWith("'") && key.endsWith("'"))
+  ) {
+    key = key.slice(1, -1).trim();
+  }
+  key = key
+    .replace(/\\\\n/g, '\n')
+    .replace(/\\n/g, '\n')
+    .replace(/\\r/g, '')
+    .replace(/\r\n/g, '\n')
+    .replace(/\r/g, '')
+    .trim();
+
+  const pemMatch = key.match(
+    /-----BEGIN (PRIVATE KEY|RSA PRIVATE KEY)-----([\s\S]*?)-----END \1-----/
+  );
+  if (pemMatch) {
+    const label = pemMatch[1];
+    const bodyBase64 = pemMatch[2].replace(/[^A-Za-z0-9+/=]/g, '');
+    const wrapped = bodyBase64.match(/.{1,64}/g)?.join('\n') || '';
+    return `-----BEGIN ${label}-----\n${wrapped}\n-----END ${label}-----\n`;
+  }
+  return key && !key.endsWith('\n') ? `${key}\n` : key;
+}
+
 function resolveFcmCredentials(): FcmCreds | null {
   const jsonRaw = Deno.env.get('FIREBASE_SERVICE_ACCOUNT_JSON');
   if (jsonRaw && jsonRaw.trim().startsWith('{')) {
@@ -15,7 +43,7 @@ function resolveFcmCredentials(): FcmCreds | null {
         return {
           projectId: String(parsed.project_id),
           clientEmail: String(parsed.client_email),
-          privateKeyPem: String(parsed.private_key).replace(/\\n/g, '\n'),
+          privateKeyPem: normalizePrivateKeyPem(String(parsed.private_key)),
         };
       }
     } catch {
@@ -25,7 +53,7 @@ function resolveFcmCredentials(): FcmCreds | null {
 
   const projectId = Deno.env.get('FIREBASE_PROJECT_ID') || 'parkxora';
   const clientEmail = Deno.env.get('FIREBASE_CLIENT_EMAIL') || '';
-  const privateKeyPem = (Deno.env.get('FIREBASE_PRIVATE_KEY') || '').replace(/\\n/g, '\n');
+  const privateKeyPem = normalizePrivateKeyPem(Deno.env.get('FIREBASE_PRIVATE_KEY') || '');
 
   if (!projectId || !clientEmail || !privateKeyPem) {
     return null;

@@ -43,7 +43,7 @@ let cachedOAuthToken: { accessToken: string; expiresAtMs: number; clientEmail: s
 function normalizePrivateKey(raw: string): string {
   let key = (raw || '').trim();
   // Strip accidental wrapping quotes added in Vercel env var UI
-  if (
+  while (
     (key.startsWith('"') && key.endsWith('"')) ||
     (key.startsWith("'") && key.endsWith("'"))
   ) {
@@ -57,6 +57,17 @@ function normalizePrivateKey(raw: string): string {
     .replace(/\r\n/g, '\n')
     .replace(/\r/g, '')
     .trim();
+
+  // Reconstruct canonical PEM lines if someone pasted the key with spaces instead of newlines
+  const pemMatch = key.match(
+    /-----BEGIN (PRIVATE KEY|RSA PRIVATE KEY)-----([\s\S]*?)-----END \1-----/
+  );
+  if (pemMatch) {
+    const label = pemMatch[1];
+    const bodyBase64 = pemMatch[2].replace(/[^A-Za-z0-9+/=]/g, '');
+    const wrapped = bodyBase64.match(/.{1,64}/g)?.join('\n') || '';
+    return `-----BEGIN ${label}-----\n${wrapped}\n-----END ${label}-----\n`;
+  }
 
   // Ensure a trailing newline for strict OpenSSL PEM parsing
   if (key && !key.endsWith('\n')) {
@@ -131,7 +142,18 @@ export async function getGoogleFcmAccessToken(creds: FcmServiceAccountCredential
   const signer = crypto.createSign('RSA-SHA256');
   signer.update(signingInput);
   signer.end();
-  const signature = base64UrlEncode(signer.sign(crypto.createPrivateKey({ key: creds.privateKey, format: 'pem' })));
+  let keyObject: crypto.KeyObject;
+  try {
+    keyObject = crypto.createPrivateKey({ key: creds.privateKey, format: 'pem' });
+  } catch (err: any) {
+    const hasBegin = creds.privateKey.includes('-----BEGIN');
+    const hasEnd = creds.privateKey.includes('-----END');
+    const lines = creds.privateKey.split('\n').filter(Boolean).length;
+    throw new Error(
+      `Invalid FIREBASE_PRIVATE_KEY PEM (${err?.message || 'decode failed'}; len=${creds.privateKey.length}, lines=${lines}, hasBegin=${hasBegin}, hasEnd=${hasEnd}). Re-copy private_key from Firebase JSON without outer quotes.`
+    );
+  }
+  const signature = base64UrlEncode(signer.sign(keyObject));
   const assertion = `${signingInput}.${signature}`;
 
   const tokenRes = await fetch('https://oauth2.googleapis.com/token', {

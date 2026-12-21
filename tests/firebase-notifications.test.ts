@@ -499,4 +499,50 @@ describe('Firebase Cloud Messaging (FCM HTTP v1) + Supabase Realtime Notificatio
     const sqlNoComments = sql.replace(/--.*$/gm, '');
     assert.equal(/email_enabled|notify_email|smtp|nodemailer|resend/i.test(sqlNoComments), false);
   });
+
+  it('12. Normalizes FIREBASE_PRIVATE_KEY across quoted, double-escaped, CRLF, and space-wrapped formats', async () => {
+    const nodeCrypto = await import('node:crypto');
+    const { resolveFcmServiceAccountCredentials } = await import('../src/lib/notifications/fcm-v1');
+    const { privateKey } = nodeCrypto.generateKeyPairSync('rsa', {
+      modulusLength: 2048,
+      privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+      publicKeyEncoding: { type: 'spki', format: 'pem' },
+    });
+
+    const prevProject = process.env.FIREBASE_PROJECT_ID;
+    const prevEmail = process.env.FIREBASE_CLIENT_EMAIL;
+    const prevKey = process.env.FIREBASE_PRIVATE_KEY;
+    const prevJson = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
+
+    try {
+      delete process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
+      process.env.FIREBASE_PROJECT_ID = 'test-project';
+      process.env.FIREBASE_CLIENT_EMAIL = 'firebase-adminsdk@test-project.iam.gserviceaccount.com';
+
+      const variants = [
+        privateKey,
+        `"${privateKey.replace(/\n/g, '\\n')}"`,
+        `'${privateKey.replace(/\n/g, '\\\\n')}'`,
+        privateKey.replace(/\n/g, '\r\n'),
+        privateKey.replace(/\n/g, ' '),
+      ];
+
+      for (const variant of variants) {
+        process.env.FIREBASE_PRIVATE_KEY = variant;
+        const creds = resolveFcmServiceAccountCredentials();
+        assert.ok(creds, 'Expected credentials to resolve');
+        const keyObj = nodeCrypto.createPrivateKey({ key: creds.privateKey, format: 'pem' });
+        assert.equal(keyObj.asymmetricKeyType, 'rsa');
+      }
+    } finally {
+      if (prevProject === undefined) delete process.env.FIREBASE_PROJECT_ID;
+      else process.env.FIREBASE_PROJECT_ID = prevProject;
+      if (prevEmail === undefined) delete process.env.FIREBASE_CLIENT_EMAIL;
+      else process.env.FIREBASE_CLIENT_EMAIL = prevEmail;
+      if (prevKey === undefined) delete process.env.FIREBASE_PRIVATE_KEY;
+      else process.env.FIREBASE_PRIVATE_KEY = prevKey;
+      if (prevJson === undefined) delete process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
+      else process.env.FIREBASE_SERVICE_ACCOUNT_JSON = prevJson;
+    }
+  });
 });
