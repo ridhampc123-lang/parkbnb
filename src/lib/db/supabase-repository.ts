@@ -78,7 +78,13 @@ export class SupabaseRepository {
   // 1. PROFILES & USER ACCOUNTS
   // -------------------------------------------------------------
 
-  async getProfileById(id: string): Promise<Profile | null> {
+  async getProfileLookupById(
+    id: string
+  ): Promise<
+    | { status: 'found'; profile: Profile }
+    | { status: 'not_found' }
+    | { status: 'error' }
+  > {
     const config = getSupabaseConfigStatus();
     const supabase = await this.getClient();
     if (supabase) {
@@ -92,23 +98,35 @@ export class SupabaseRepository {
         if (!error && data) {
           const profile = data as Profile;
           getLocalStore().createProfile(profile, false);
-          return profile;
+          return { status: 'found', profile };
         }
 
         // When cloud database affirmatively returns no row, user does not exist
         if (error && error.code === 'PGRST116') {
-          return null;
+          return { status: 'not_found' };
+        }
+
+        if (error) {
+          console.warn('[Repository] getProfileLookupById db error:', error.code, error.message);
+          return { status: 'error' };
         }
       } catch (e) {
-        console.warn('[Repository] getProfileById error:', e);
+        console.warn('[Repository] getProfileLookupById error:', e);
+        return { status: 'error' };
       }
     }
 
     if (config.isConfigured) {
-      return null;
+      return { status: 'error' };
     }
 
-    return getLocalStore().getProfileById(id) || null;
+    const localProfile = getLocalStore().getProfileById(id);
+    return localProfile ? { status: 'found', profile: localProfile } : { status: 'not_found' };
+  }
+
+  async getProfileById(id: string): Promise<Profile | null> {
+    const result = await this.getProfileLookupById(id);
+    return result.status === 'found' ? result.profile : null;
   }
 
   async getProfilesByIds(ids: string[]): Promise<Profile[]> {

@@ -39,6 +39,7 @@ const BookingChatPanel = dynamic(
   { ssr: false }
 );
 import { generateGoogleMapsDirectionUrl } from '@/lib/location/pincode-directory';
+import { loadRazorpayCheckoutScript } from '@/lib/ui/razorpay-checkout';
 import {
   initiateBookingHoldAction,
   confirmBookingPaymentAction,
@@ -378,13 +379,14 @@ export function SpaceDetailClient({
     return () => clearInterval(interval);
   }, [isHoldActive, bookingId]);
 
+  const isOtpCoolingDown = otpCooldown > 0;
   useEffect(() => {
-    if (otpCooldown <= 0) return;
+    if (!isOtpCoolingDown) return;
     const interval = setInterval(() => {
-      setOtpCooldown((prev) => Math.max(0, prev - 1));
+      setOtpCooldown((prev) => (prev <= 1 ? 0 : prev - 1));
     }, 1000);
     return () => clearInterval(interval);
-  }, [otpCooldown]);
+  }, [isOtpCoolingDown]);
 
   // -------------------------------------------------------------
   // Real-Time Dynamic Slot Availability & Overlap Check
@@ -1000,19 +1002,6 @@ export function SpaceDetailClient({
       setPolicyAccepted(false);
       setCheckoutStep('payment');
     }
-  }
-
-  function loadRazorpayCheckoutScript(): Promise<boolean> {
-    if (typeof window === 'undefined') return Promise.resolve(false);
-    if ((window as any).Razorpay) return Promise.resolve(true);
-    return new Promise((resolve) => {
-      const script = document.createElement('script');
-      script.src = 'https://checkout.razorpay.com/v1/checkout.js';
-      script.async = true;
-      script.onload = () => resolve(true);
-      script.onerror = () => resolve(false);
-      document.body.appendChild(script);
-    });
   }
 
   // -------------------------------------------------------------

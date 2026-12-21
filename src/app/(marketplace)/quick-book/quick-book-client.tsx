@@ -38,6 +38,7 @@ import {
   VehicleType,
 } from '@/types/database';
 import { getPortalHomePath } from '@/lib/auth/rbac';
+import { loadRazorpayCheckoutScript } from '@/lib/ui/razorpay-checkout';
 import {
   GlobalQuickBookConfig,
   QuickBookCandidateResult,
@@ -122,21 +123,6 @@ function formatCountdown(seconds: number): string {
   const mm = Math.floor(s / 60);
   const ss = s % 60;
   return `${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')}`;
-}
-
-function loadRazorpayCheckoutScript(): Promise<boolean> {
-  return new Promise((resolve) => {
-    if (typeof window !== 'undefined' && (window as any).Razorpay) {
-      resolve(true);
-      return;
-    }
-    const script = document.createElement('script');
-    script.src = 'https://checkout.razorpay.com/v1/checkout.js';
-    script.async = true;
-    script.onload = () => resolve(true);
-    script.onerror = () => resolve(false);
-    document.body.appendChild(script);
-  });
 }
 
 export function QuickBookClient({
@@ -396,11 +382,12 @@ export function QuickBookClient({
   );
 
   // OTP resend timer
+  const isAuthCoolingDown = authCooldown > 0;
   useEffect(() => {
-    if (authCooldown <= 0) return;
-    const t = setInterval(() => setAuthCooldown((c) => Math.max(0, c - 1)), 1000);
+    if (!isAuthCoolingDown) return;
+    const t = setInterval(() => setAuthCooldown((c) => (c <= 1 ? 0 : c - 1)), 1000);
     return () => clearInterval(t);
-  }, [authCooldown]);
+  }, [isAuthCoolingDown]);
 
   // Restore any pending Quick Book reservation automatically upon returning logged-in from /login or /register
   useEffect(() => {

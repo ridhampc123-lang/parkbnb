@@ -30,7 +30,7 @@ import {
   adminReactivateOwnerAction,
 } from '@/server/actions/admin-actions';
 import type { UniversalLookupResult } from '@/lib/store/marketplace-store';
-import { detectIdentifierType } from '@/lib/privacy/customer-privacy';
+import { detectIdentifierType } from '@/lib/privacy/identifier-utils';
 
 export function UniversalLookupClient() {
   const [query, setQuery] = useState('');

@@ -74,6 +74,18 @@ export function ModalScrollLock() {
     let lastTouchY: number | null = null;
     let rafId: number | null = null;
 
+    const attachScrollListeners = () => {
+      document.addEventListener('wheel', onWheel, { passive: false });
+      document.addEventListener('touchstart', onTouchStart, { passive: true });
+      document.addEventListener('touchmove', onTouchMove, { passive: false });
+    };
+
+    const detachScrollListeners = () => {
+      document.removeEventListener('wheel', onWheel);
+      document.removeEventListener('touchstart', onTouchStart);
+      document.removeEventListener('touchmove', onTouchMove);
+    };
+
     const lockScroll = () => {
       if (isLocked) return;
       isLocked = true;
@@ -100,11 +112,16 @@ export function ModalScrollLock() {
       if (scrollbarWidth > 0) {
         body.style.paddingRight = `${computedPaddingRight + scrollbarWidth}px`;
       }
+
+      // Only register non-passive wheel/touch listeners while a modal is actually open
+      // so normal page scrolling always runs on the compositor thread.
+      attachScrollListeners();
     };
 
     const unlockScroll = () => {
       if (!isLocked) return;
       isLocked = false;
+      detachScrollListeners();
 
       const html = document.documentElement;
       const body = document.body;
@@ -128,8 +145,7 @@ export function ModalScrollLock() {
     };
 
     const scheduleSync = () => {
-      syncLockState();
-      if (rafId !== null) cancelAnimationFrame(rafId);
+      if (rafId !== null) return;
       rafId = requestAnimationFrame(() => {
         rafId = null;
         syncLockState();
@@ -198,25 +214,21 @@ export function ModalScrollLock() {
       scheduleSync();
     });
 
+    // Avoid observing high-frequency `class`/`style` changes across the entire DOM tree
+    // (hover toggles, Leaflet pan/zoom transforms, CSS transitions).
     observer.observe(document.body, {
       childList: true,
       subtree: true,
       attributes: true,
-      attributeFilter: ['class', 'style', 'hidden', 'aria-hidden', 'data-modal-open'],
+      attributeFilter: ['hidden', 'aria-hidden', 'data-modal-open'],
     });
-
-    document.addEventListener('wheel', onWheel, { passive: false });
-    document.addEventListener('touchstart', onTouchStart, { passive: true });
-    document.addEventListener('touchmove', onTouchMove, { passive: false });
 
     syncLockState();
 
     return () => {
       if (rafId !== null) cancelAnimationFrame(rafId);
       observer.disconnect();
-      document.removeEventListener('wheel', onWheel);
-      document.removeEventListener('touchstart', onTouchStart);
-      document.removeEventListener('touchmove', onTouchMove);
+      detachScrollListeners();
       unlockScroll();
     };
   }, [pathname]);

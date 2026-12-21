@@ -77,7 +77,7 @@ export async function getMaintenanceState(forceFresh = false): Promise<Maintenan
             supportEmail,
             updatedAt: data.updated_at || undefined,
           };
-          maintenanceStateCache = { state, expiresAt: Date.now() + 1000 };
+          maintenanceStateCache = { state, expiresAt: Date.now() + 10_000 };
           return state;
         }
 
@@ -108,7 +108,7 @@ export async function getMaintenanceState(forceFresh = false): Promise<Maintenan
             supportEmail,
             updatedAt: markerRow.updated_at || undefined,
           };
-          maintenanceStateCache = { state, expiresAt: Date.now() + 1000 };
+          maintenanceStateCache = { state, expiresAt: Date.now() + 10_000 };
           return state;
         }
       }
@@ -123,7 +123,7 @@ export async function getMaintenanceState(forceFresh = false): Promise<Maintenan
     supportEmail: local.supportEmail || 'ops@parkbnb.in',
   };
   if (process.env.NODE_ENV !== 'test') {
-    maintenanceStateCache = { state: fallbackState, expiresAt: Date.now() + 1000 };
+    maintenanceStateCache = { state: fallbackState, expiresAt: Date.now() + 10_000 };
   }
   return fallbackState;
 }

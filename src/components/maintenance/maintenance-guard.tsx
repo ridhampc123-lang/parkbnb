@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import {
   acquireSharedPortalEventSource,
+  isSharedSseOpen,
   subscribePortalRealtimeEvents,
 } from '@/lib/realtime/use-portal-sync';
 import { MaintenanceScreen } from './maintenance-screen';
@@ -22,6 +23,7 @@ export function MaintenanceGuard({
 }) {
   const [maintenanceActive, setMaintenanceActive] = useState(initialEnabled);
   const maintenanceActiveRef = useRef(initialEnabled);
+  const checkInFlightRef = useRef(false);
   const [contacts, setContacts] = useState({ supportHotline, supportEmail });
 
   useEffect(() => {
@@ -43,6 +45,8 @@ export function MaintenanceGuard({
   }, []);
 
   const checkLiveStatus = useCallback(async () => {
+    if (checkInFlightRef.current) return;
+    checkInFlightRef.current = true;
     try {
       const res = await fetch('/api/maintenance/status', { cache: 'no-store' });
       if (!res.ok) return;
@@ -51,13 +55,18 @@ export function MaintenanceGuard({
         applyMaintenanceFlag(data.maintenanceMode);
       }
       if (data.supportHotline || data.supportEmail) {
-        setContacts({
-          supportHotline: data.supportHotline || supportHotline,
-          supportEmail: data.supportEmail || supportEmail,
-        });
+        const nextHotline = data.supportHotline || supportHotline;
+        const nextEmail = data.supportEmail || supportEmail;
+        setContacts((prev) =>
+          prev.supportHotline === nextHotline && prev.supportEmail === nextEmail
+            ? prev
+            : { supportHotline: nextHotline, supportEmail: nextEmail }
+        );
       }
     } catch {
       // Ignore transient offline errors
+    } finally {
+      checkInFlightRef.current = false;
     }
   }, [applyMaintenanceFlag, supportHotline, supportEmail]);
 
@@ -95,12 +104,16 @@ export function MaintenanceGuard({
     window.addEventListener('pageshow', onPageShow);
     document.addEventListener('visibilitychange', onCheck);
 
-    // Poll every 3.5s unconditionally when visible & not already locked (MaintenanceScreen handles locked polling)
+    // Fallback poll only when SSE isn't open (replaces unconditional 3.5s storm)
     const interval = setInterval(() => {
-      if (!maintenanceActiveRef.current && document.visibilityState === 'visible') {
+      if (
+        !maintenanceActiveRef.current &&
+        !isSharedSseOpen() &&
+        document.visibilityState === 'visible'
+      ) {
         void checkLiveStatus();
       }
-    }, 3500);
+    }, 60_000);
 
     return () => {
       unsub();

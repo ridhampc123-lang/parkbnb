@@ -27,11 +27,6 @@ import {
   createUniqueRealtimeChannel,
   removeRealtimeChannelSafely,
 } from '@/lib/supabase/realtime-channel';
-import {
-  enableBrowserPushNotifications,
-  revokeCurrentBrowserPushToken,
-  subscribeForegroundPush,
-} from '@/lib/firebase/messaging';
 
 interface NotificationCenterProps {
   userId: string;
@@ -122,19 +117,27 @@ export function NotificationCenter({
     };
   }, [userId, refreshAll]);
 
-  // Foreground FCM push listener
+  // Foreground FCM push listener (lazily imports Firebase Messaging only when permission is already granted)
   useEffect(() => {
+    if (typeof window === 'undefined' || typeof Notification === 'undefined') return;
+    if (Notification.permission !== 'granted') return;
+
     let cancelled = false;
     let unsub: (() => void) | null = null;
-    subscribeForegroundPush(() => {
-      if (!cancelled) refreshAll();
-    }).then((fn) => {
-      if (cancelled) {
-        if (typeof fn === 'function') fn();
-      } else {
-        unsub = fn;
-      }
-    });
+    import('@/lib/firebase/messaging')
+      .then(({ subscribeForegroundPush }) =>
+        subscribeForegroundPush(() => {
+          if (!cancelled) refreshAll();
+        })
+      )
+      .then((fn) => {
+        if (cancelled) {
+          if (typeof fn === 'function') fn();
+        } else {
+          unsub = fn;
+        }
+      })
+      .catch(() => {});
     return () => {
       cancelled = true;
       if (unsub) unsub();
@@ -178,6 +181,7 @@ export function NotificationCenter({
   async function handleEnablePush() {
     setPushLoading(true);
     setBanner(null);
+    const { enableBrowserPushNotifications } = await import('@/lib/firebase/messaging');
     const res = await enableBrowserPushNotifications({ promptIfDefault: true });
     setPushLoading(false);
 
@@ -220,6 +224,7 @@ export function NotificationCenter({
     setPrefsSaving(true);
 
     if (field === 'push_enabled' && !value) {
+      const { revokeCurrentBrowserPushToken } = await import('@/lib/firebase/messaging');
       await revokeCurrentBrowserPushToken();
     }
 

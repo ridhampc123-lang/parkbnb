@@ -522,7 +522,7 @@ export function HomeDiscoveryClient({ initialSpaces, initialCityName }: HomeDisc
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-            {spaces.map((space) => (
+            {spaces.map((space, idx) => (
               <div
                 key={space.id}
                 className="group card-elevated bg-surface rounded-card border border-border overflow-hidden flex flex-col"
@@ -535,7 +535,8 @@ export function HomeDiscoveryClient({ initialSpaces, initialCityName }: HomeDisc
                       alt={space.title}
                       fill
                       sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
-                      loading="lazy"
+                      priority={idx < 2}
+                      loading={idx < 2 ? 'eager' : 'lazy'}
                       unoptimized={
                         space.photos[0].storage_path.startsWith('data:') ||
                         space.photos[0].storage_path.startsWith('blob:')

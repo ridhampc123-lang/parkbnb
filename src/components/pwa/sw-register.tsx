@@ -16,8 +16,9 @@ export function ServiceWorkerAndInstallPrompt() {
     }
 
     // 2. Register Service Worker safely
+    let handleWindowLoad: (() => void) | null = null;
     if ('serviceWorker' in navigator && process.env.NODE_ENV === 'production') {
-      window.addEventListener('load', () => {
+      const registerSw = () => {
         navigator.serviceWorker
           .register('/sw.js')
           .then((reg) => {
@@ -26,7 +27,14 @@ export function ServiceWorkerAndInstallPrompt() {
           .catch((err) => {
             console.warn('[PWA] ServiceWorker registration failed:', err);
           });
-      });
+      };
+
+      if (document.readyState === 'complete') {
+        registerSw();
+      } else {
+        handleWindowLoad = registerSw;
+        window.addEventListener('load', handleWindowLoad, { once: true });
+      }
     }
 
     // 3. Listen for PWA install prompt
@@ -43,6 +51,9 @@ export function ServiceWorkerAndInstallPrompt() {
     window.addEventListener('beforeinstallprompt', handleBeforeInstall);
 
     return () => {
+      if (handleWindowLoad) {
+        window.removeEventListener('load', handleWindowLoad);
+      }
       window.removeEventListener('beforeinstallprompt', handleBeforeInstall);
     };
   }, []);

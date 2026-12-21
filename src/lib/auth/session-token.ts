@@ -12,10 +12,32 @@ export interface SessionPayload {
   jti: string; // Unique session ID
 }
 
-const SESSION_SECRET =
-  process.env.SESSION_SECRET ||
-  process.env.SUPABASE_SECRET_KEY ||
-  'parkbnb-auth-sec-k9x7v2-salt-2026-production-hmac';
+const globalForSessionSecret = globalThis as unknown as {
+  __parkbnbDevSessionSecret?: string;
+};
+
+function getSessionSecret(): string | null {
+  const configured = process.env.SESSION_SECRET || process.env.SUPABASE_SECRET_KEY;
+  if (configured && configured.trim().length > 0) {
+    return configured.trim();
+  }
+
+  // Fail closed in production / Vercel deployments: never fall back to a hardcoded secret.
+  if (
+    process.env.NODE_ENV === 'production' ||
+    process.env.VERCEL_ENV === 'production' ||
+    process.env.VERCEL_ENV === 'preview'
+  ) {
+    return null;
+  }
+
+  // Non-production (local dev / unit tests): generate an ephemeral CSPRNG secret per process.
+  if (!globalForSessionSecret.__parkbnbDevSessionSecret) {
+    globalForSessionSecret.__parkbnbDevSessionSecret = crypto.randomBytes(32).toString('hex');
+  }
+  return globalForSessionSecret.__parkbnbDevSessionSecret;
+}
+
 const LEGACY_SESSION_SECRETS = process.env.CRON_SECRET
   ? [process.env.CRON_SECRET]
   : [];
@@ -73,8 +95,15 @@ export function signSessionToken(
   const encodedHeader = base64UrlEncode(headerStr);
   const encodedPayload = base64UrlEncode(payloadStr);
 
+  const secret = getSessionSecret();
+  if (!secret) {
+    throw new Error(
+      'Missing SESSION_SECRET (or SUPABASE_SECRET_KEY) in production environment. Refusing to sign session token without a strong secret.'
+    );
+  }
+
   const signature = crypto
-    .createHmac('sha256', SESSION_SECRET)
+    .createHmac('sha256', secret)
     .update(`${encodedHeader}.${encodedPayload}`)
     .digest('base64')
     .replace(/=/g, '')
@@ -114,8 +143,17 @@ export function verifySessionToken(token: string): SessionPayload | null {
     );
   };
 
+  const activeSecret = getSessionSecret();
+  const candidateSecrets = [
+    ...(activeSecret ? [activeSecret] : []),
+    ...LEGACY_SESSION_SECRETS,
+  ];
+  if (candidateSecrets.length === 0) {
+    return null;
+  }
+
   // Keep existing sessions valid when CRON_SECRET is configured independently.
-  if (![SESSION_SECRET, ...LEGACY_SESSION_SECRETS].some(matchesSecret)) {
+  if (!candidateSecrets.some(matchesSecret)) {
     return null;
   }
 

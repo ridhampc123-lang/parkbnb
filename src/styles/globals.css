@@ -228,18 +228,7 @@ body {
 
 /* Global Modal / Popup Background Scroll Lock & Scroll-Chaining Prevention */
 html.parkbnb-scroll-locked,
-body.parkbnb-scroll-locked,
-html:has(
-    .fixed.inset-0:not(.hidden):not([hidden]):not(.pointer-events-none),
-    [role="dialog"][aria-modal="true"]:not(.hidden):not([hidden]):not(.pointer-events-none),
-    [data-modal-open="true"]:not(.hidden):not([hidden])
-  ),
-html:has(
-    .fixed.inset-0:not(.hidden):not([hidden]):not(.pointer-events-none),
-    [role="dialog"][aria-modal="true"]:not(.hidden):not([hidden]):not(.pointer-events-none),
-    [data-modal-open="true"]:not(.hidden):not([hidden])
-  )
-  body {
+body.parkbnb-scroll-locked {
   overflow: hidden !important;
   overscroll-behavior: none !important;
 }

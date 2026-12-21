@@ -2,7 +2,6 @@ import { cache } from 'react';
 import { cookies } from 'next/headers';
 import { getSupabaseServerClient } from '../supabase/server';
 import { Profile, UserRole } from '@/types/database';
-import { getLocalStore } from '../store/marketplace-store';
 import { repository } from '../db/supabase-repository';
 import { generateCustomerPublicId } from '../privacy/customer-privacy';
 import { verifySessionToken } from './session-token';
@@ -121,18 +120,29 @@ const getServerSessionImpl = async (): Promise<UserSession> => {
       const tokenPayload = verifySessionToken(localAuthCookie);
 
       if (tokenPayload) {
-        // Resolve from persistent Supabase PostgreSQL
-        let profile: Profile | null = null;
+        // Resolve from persistent Supabase PostgreSQL, distinguishing transient DB errors
+        // from affirmative "user not found" so temporary glitches never wipe the auth cookie.
+        let lookup: Awaited<ReturnType<typeof repository.getProfileLookupById>> = {
+          status: 'error',
+        };
         try {
-          profile = await repository.getProfileById(tokenPayload.sub);
+          lookup = await repository.getProfileLookupById(tokenPayload.sub);
         } catch {
-          // Cold start
+          // Cold start / transient timeout
+        }
+
+        if (lookup.status === 'error') {
+          return {
+            user: null,
+            profile: null,
+            role: 'customer',
+            isAuthenticated: false,
+          };
         }
 
         // Strictly verify that the user profile actually exists in the database.
-        // If the user was deleted, purged, or does not exist, reject the session immediately.
-        // Never synthesize a ghost user from a stale or orphaned cookie.
-        if (!profile) {
+        // Only delete the cookie when Postgres affirmatively confirms the user does not exist.
+        if (lookup.status === 'not_found') {
           try {
             cookieStore.set('parkbnb_auth_token', '', {
               httpOnly: true,
@@ -153,6 +163,8 @@ const getServerSessionImpl = async (): Promise<UserSession> => {
             isAuthenticated: false,
           };
         }
+
+        const profile = lookup.profile;
 
         if (profile.status !== 'suspended') {
           return {

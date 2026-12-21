@@ -45,7 +45,7 @@ async function isMaintenanceModeActive(
         const rows = (await res.json()) as Array<{ emergency_maintenance_mode?: boolean }>;
         if (Array.isArray(rows) && rows.length > 0) {
           const active = Boolean(rows[0]?.emergency_maintenance_mode);
-          cachedMaintenance = { active, expiresAt: Date.now() + 1000 };
+          cachedMaintenance = { active, expiresAt: Date.now() + 15_000 };
           return active;
         }
       }
@@ -61,7 +61,7 @@ async function isMaintenanceModeActive(
         const rows = (await markerRes.json()) as Array<{ brand_name?: string }>;
         if (Array.isArray(rows) && rows.length > 0) {
           const active = rows[0]?.brand_name === 'MAINTENANCE_ON';
-          cachedMaintenance = { active, expiresAt: Date.now() + 1000 };
+          cachedMaintenance = { active, expiresAt: Date.now() + 15_000 };
           return active;
         }
       }
@@ -80,7 +80,7 @@ async function isMaintenanceModeActive(
     if (res.ok) {
       const data = (await res.json()) as { maintenanceMode?: boolean };
       const active = Boolean(data?.maintenanceMode);
-      cachedMaintenance = { active, expiresAt: Date.now() + 1000 };
+      cachedMaintenance = { active, expiresAt: Date.now() + 15_000 };
       return active;
     }
   } catch {
@@ -159,7 +159,11 @@ export async function middleware(request: NextRequest) {
 
   // Fast-path: remaining API endpoints don't need middleware Supabase auth roundtrips
   if (pathname.startsWith('/api/')) {
-    return NextResponse.next({ request });
+    const apiRes = NextResponse.next({ request });
+    apiRes.headers.set('X-Frame-Options', 'DENY');
+    apiRes.headers.set('X-Content-Type-Options', 'nosniff');
+    apiRes.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+    return apiRes;
   }
 
   let supabaseResponse = NextResponse.next({

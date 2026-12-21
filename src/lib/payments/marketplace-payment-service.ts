@@ -59,6 +59,81 @@ export function getPaymentMemStore(): InMemoryPaymentMarketplaceStore {
   return globalForPay.__parkxoraPaymentMarketplaceStore;
 }
 
+let warnedMissingDistributedLockRpc = false;
+
+async function acquireDistributedFinancialLock(
+  lockKey: string,
+  ownerToken: string,
+  ttlSeconds = 30,
+  waitTimeoutMs = 15_000
+): Promise<{ acquired: boolean; supported: boolean }> {
+  if (!getSupabaseConfigStatus().isConfigured || process.env.NODE_ENV === 'test') {
+    return { acquired: true, supported: false };
+  }
+  const supabase = getSupabaseServiceRoleClient();
+  if (!supabase) {
+    return { acquired: true, supported: false };
+  }
+
+  const deadline = Date.now() + waitTimeoutMs;
+  let attempt = 0;
+
+  while (Date.now() < deadline) {
+    try {
+      const { data, error } = await supabase.rpc('acquire_financial_lock', {
+        p_lock_key: lockKey,
+        p_owner_token: ownerToken,
+        p_ttl_seconds: ttlSeconds,
+      });
+
+      if (error) {
+        // Migration not yet applied: fall back to in-process lock gracefully without breaking payments
+        if (
+          error.code === 'PGRST202' ||
+          error.code === '42883' ||
+          error.message?.includes('acquire_financial_lock')
+        ) {
+          if (!warnedMissingDistributedLockRpc) {
+            warnedMissingDistributedLockRpc = true;
+            console.warn(
+              '[PaymentLock] acquire_financial_lock RPC not yet migrated; using in-process lock only.'
+            );
+          }
+          return { acquired: true, supported: false };
+        }
+        // Fail closed on unexpected DB errors so concurrent financial ops don't race silently
+        throw new Error(`Unable to acquire distributed financial lock: ${error.message}`);
+      }
+
+      if (data === true) {
+        return { acquired: true, supported: true };
+      }
+    } catch (err) {
+      throw err;
+    }
+
+    attempt += 1;
+    const delayMs = Math.min(400, 60 * attempt);
+    await new Promise((r) => setTimeout(r, delayMs));
+  }
+
+  return { acquired: false, supported: true };
+}
+
+async function releaseDistributedFinancialLock(lockKey: string, ownerToken: string): Promise<void> {
+  if (!getSupabaseConfigStatus().isConfigured || process.env.NODE_ENV === 'test') return;
+  const supabase = getSupabaseServiceRoleClient();
+  if (!supabase) return;
+  try {
+    await supabase.rpc('release_financial_lock', {
+      p_lock_key: lockKey,
+      p_owner_token: ownerToken,
+    });
+  } catch (err) {
+    console.warn('[PaymentLock] Failed to release distributed lock (will auto-expire):', err);
+  }
+}
+
 export async function withFinancialLock<T>(lockKey: string, fn: () => Promise<T>): Promise<T> {
   const mem = getPaymentMemStore();
   const prev = mem.locks.get(lockKey) || Promise.resolve();
@@ -70,9 +145,21 @@ export async function withFinancialLock<T>(lockKey: string, fn: () => Promise<T>
   mem.locks.set(lockKey, chained);
 
   await prev.catch(() => {});
+  const ownerToken = crypto.randomUUID();
+  let distributedAcquired = false;
   try {
+    const lockRes = await acquireDistributedFinancialLock(lockKey, ownerToken);
+    if (!lockRes.acquired) {
+      throw new Error(
+        `Financial operation for "${lockKey}" is currently in progress. Please retry in a few seconds.`
+      );
+    }
+    distributedAcquired = lockRes.supported;
     return await fn();
   } finally {
+    if (distributedAcquired) {
+      await releaseDistributedFinancialLock(lockKey, ownerToken);
+    }
     release();
     if (mem.locks.get(lockKey) === chained) {
       mem.locks.delete(lockKey);

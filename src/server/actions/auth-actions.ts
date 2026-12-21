@@ -293,21 +293,18 @@ export async function registerAction(formData: FormData) {
         supabaseUserId = adminCreated.user.id;
       } else if (adminErr) {
         console.info('[Auth] Service role admin createUser note:', adminErr.message);
-        // Paginate auth.users cleanly so existing users past page 1 are always found
-        for (let page = 1; page <= 5 && !supabaseUserId; page++) {
-          const { data: userList } = await adminClient.auth.admin.listUsers({ page, perPage: 1000 });
-          const users = userList?.users || [];
-          const existingAuthUser = users.find((u) => u.email?.toLowerCase() === email);
-          if (existingAuthUser) {
-            await adminClient.auth.admin.updateUserById(existingAuthUser.id, {
-              password,
-              email_confirm: true,
-              user_metadata: { full_name, role },
-            });
-            supabaseUserId = existingAuthUser.id;
-            break;
-          }
-          if (users.length < 1000) break;
+        const msg = adminErr.message.toLowerCase();
+        const isDuplicateAuthUser =
+          adminErr.status === 422 ||
+          msg.includes('already been registered') ||
+          msg.includes('already exists') ||
+          msg.includes('duplicate');
+        if (isDuplicateAuthUser) {
+          // Never overwrite password or role metadata on an existing auth.users account.
+          return {
+            error:
+              'An account with this email address already exists. Please sign in or reset your password.',
+          };
         }
       }
     } catch (err) {

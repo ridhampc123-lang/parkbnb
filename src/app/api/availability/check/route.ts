@@ -27,15 +27,26 @@ export async function GET(request: Request) {
     const session = await getServerSession();
     const excludingCustomerId = session.isAuthenticated && session.user ? session.user.id : undefined;
 
-    const evaluation = await availabilityRepo.evaluateSpace(spaceId, startTime, endTime, {
-      excludingCustomerId,
-      vehicleType,
-    });
     const startMs = new Date(startTime).getTime();
-    const localDateStr = !isNaN(startMs)
+    const initialDateStr = !isNaN(startMs)
+      ? getLocalPartsInTimezone(startMs, DEFAULT_PARKING_TIMEZONE).dateStr
+      : startTime.slice(0, 10);
+
+    const [evaluation, initialBusyIntervals] = await Promise.all([
+      availabilityRepo.evaluateSpace(spaceId, startTime, endTime, {
+        excludingCustomerId,
+        vehicleType,
+      }),
+      availabilityRepo.getPublicBusyIntervals(spaceId, initialDateStr),
+    ]);
+
+    const resolvedDateStr = !isNaN(startMs)
       ? getLocalPartsInTimezone(startMs, evaluation.timezone || DEFAULT_PARKING_TIMEZONE).dateStr
       : startTime.slice(0, 10);
-    const busyIntervals = await availabilityRepo.getPublicBusyIntervals(spaceId, localDateStr);
+    const busyIntervals =
+      resolvedDateStr === initialDateStr
+        ? initialBusyIntervals
+        : await availabilityRepo.getPublicBusyIntervals(spaceId, resolvedDateStr);
 
     return NextResponse.json(
       {
