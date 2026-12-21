@@ -36,6 +36,36 @@ export type FcmTransportFn = (params: {
 let cachedOAuthToken: { accessToken: string; expiresAtMs: number; clientEmail: string } | null = null;
 
 /**
+ * Normalizes PEM private keys pasted into Vercel / dotenv environments:
+ * strips accidental surrounding quotes, converts escaped \\n / \n to real newlines,
+ * and normalizes CRLF line endings so OpenSSL can decode the PKCS#8 key reliably.
+ */
+function normalizePrivateKey(raw: string): string {
+  let key = (raw || '').trim();
+  // Strip accidental wrapping quotes added in Vercel env var UI
+  if (
+    (key.startsWith('"') && key.endsWith('"')) ||
+    (key.startsWith("'") && key.endsWith("'"))
+  ) {
+    key = key.slice(1, -1).trim();
+  }
+  // Handle double-escaped (\\n) and single-escaped (\n) newlines, plus CRLF
+  key = key
+    .replace(/\\\\n/g, '\n')
+    .replace(/\\n/g, '\n')
+    .replace(/\\r/g, '')
+    .replace(/\r\n/g, '\n')
+    .replace(/\r/g, '')
+    .trim();
+
+  // Ensure a trailing newline for strict OpenSSL PEM parsing
+  if (key && !key.endsWith('\n')) {
+    key += '\n';
+  }
+  return key;
+}
+
+/**
  * Resolves Firebase Service Account credentials strictly from server-side environment variables.
  * Never exposed to client bundles.
  */
@@ -46,7 +76,7 @@ export function resolveFcmServiceAccountCredentials(): FcmServiceAccountCredenti
       const parsed = JSON.parse(jsonRaw);
       const projectId = parsed.project_id || process.env.FIREBASE_PROJECT_ID || process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID;
       const clientEmail = parsed.client_email;
-      const privateKey = typeof parsed.private_key === 'string' ? parsed.private_key.replace(/\\n/g, '\n') : '';
+      const privateKey = typeof parsed.private_key === 'string' ? normalizePrivateKey(parsed.private_key) : '';
       if (projectId && clientEmail && privateKey) {
         return { projectId, clientEmail, privateKey };
       }
@@ -58,7 +88,7 @@ export function resolveFcmServiceAccountCredentials(): FcmServiceAccountCredenti
   const projectId = process.env.FIREBASE_PROJECT_ID || process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID || '';
   const clientEmail = process.env.FIREBASE_CLIENT_EMAIL || '';
   const rawPrivateKey = process.env.FIREBASE_PRIVATE_KEY || '';
-  const privateKey = rawPrivateKey.replace(/\\n/g, '\n');
+  const privateKey = normalizePrivateKey(rawPrivateKey);
 
   if (!projectId || !clientEmail || !privateKey) {
     return null;
@@ -101,7 +131,7 @@ export async function getGoogleFcmAccessToken(creds: FcmServiceAccountCredential
   const signer = crypto.createSign('RSA-SHA256');
   signer.update(signingInput);
   signer.end();
-  const signature = base64UrlEncode(signer.sign(creds.privateKey));
+  const signature = base64UrlEncode(signer.sign(crypto.createPrivateKey({ key: creds.privateKey, format: 'pem' })));
   const assertion = `${signingInput}.${signature}`;
 
   const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
