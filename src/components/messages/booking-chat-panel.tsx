@@ -49,6 +49,7 @@ export function BookingChatPanel({
   compact = false,
 }: BookingChatPanelProps) {
   const [messages, setMessages] = useState<BookingMessage[]>(initialMessages || []);
+  const [effectiveCanSend, setEffectiveCanSend] = useState<boolean>(canSend);
   const [loading, setLoading] = useState(!initialMessages);
   const [sending, setSending] = useState(false);
   const [draft, setDraft] = useState('');
@@ -56,6 +57,10 @@ export function BookingChatPanel({
   const bottomRef = useRef<HTMLDivElement>(null);
   const onMessagesChangeRef = useRef(onMessagesChange);
   const hadInitialMessagesRef = useRef(Boolean(initialMessages));
+
+  useEffect(() => {
+    setEffectiveCanSend(canSend);
+  }, [canSend]);
 
   useEffect(() => {
     onMessagesChangeRef.current = onMessagesChange;
@@ -74,6 +79,9 @@ export function BookingChatPanel({
         if (res.ok && data.success) {
           const list = Array.isArray(data.messages) ? (data.messages as BookingMessage[]) : [];
           setMessages(list);
+          if (typeof data.canSend === 'boolean') {
+            setEffectiveCanSend(data.canSend);
+          }
           setError(null);
           onMessagesChangeRef.current?.(list);
         } else if (!silent) {
@@ -142,7 +150,7 @@ export function BookingChatPanel({
 
   async function handleSend(textOverride?: string) {
     const body = (textOverride ?? draft).trim();
-    if (!body || sending || !canSend) return;
+    if (!body || sending || !effectiveCanSend) return;
 
     setSending(true);
     setError(null);
@@ -294,7 +302,7 @@ export function BookingChatPanel({
           </div>
         )}
 
-        {canSend && messages.length === 0 && (
+        {effectiveCanSend && messages.length === 0 && (
           <div className="flex flex-wrap gap-1.5">
             {quickReplies.map((q) => (
               <button
@@ -310,7 +318,7 @@ export function BookingChatPanel({
           </div>
         )}
 
-        {canSend ? (
+        {effectiveCanSend ? (
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -344,7 +352,7 @@ export function BookingChatPanel({
         ) : (
           <div className="p-2.5 bg-surface-muted border border-border rounded-control text-[11px] text-muted-foreground flex items-center gap-2">
             <Lock className="w-3.5 h-3.5 shrink-0" />
-            <span>Messaging is closed for this reservation.</span>
+            <span>This booking is closed. Message history is read-only.</span>
           </div>
         )}
       </div>

@@ -1124,6 +1124,7 @@ export function HostBookingsClient({
               spaceTitle={chatBooking.space?.title}
               spaceIdentifier={chatBooking.space?.identifier}
               bookingReference={chatBooking.booking_customer_reference || chatBooking.booking_reference}
+              canSend={chatBooking.status === 'confirmed' || chatBooking.status === 'active' || chatBooking.status === 'disputed'}
               compact
             />
           </div>
@@ -1229,6 +1230,7 @@ export function HostBookingsClient({
               spaceTitle={chatBooking.space?.title}
               spaceIdentifier={chatBooking.space?.identifier}
               bookingReference={chatBooking.booking_customer_reference || chatBooking.booking_reference}
+              canSend={chatBooking.status === 'confirmed' || chatBooking.status === 'active' || chatBooking.status === 'disputed'}
               compact
             />
           </div>
@@ -1382,6 +1384,7 @@ export function HostBookingsClient({
               spaceTitle={chatBooking.space?.title}
               spaceIdentifier={chatBooking.space?.identifier}
               bookingReference={chatBooking.booking_customer_reference || chatBooking.booking_reference}
+              canSend={chatBooking.status === 'confirmed' || chatBooking.status === 'active' || chatBooking.status === 'disputed'}
               compact
             />
           </div>

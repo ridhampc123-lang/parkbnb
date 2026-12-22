@@ -5,6 +5,7 @@ import { getServerSession } from '@/lib/auth/session';
 import { hasPermission, isStaffRole } from '@/lib/auth/rbac';
 import { locationRepo } from '@/lib/location/location-repository';
 import { repository } from '@/lib/db/supabase-repository';
+import { realtimeBus } from '@/lib/realtime/event-bus';
 
 function isAuthorizedLocationAdmin(session: Awaited<ReturnType<typeof getServerSession>>): boolean {
   if (!session.isAuthenticated) return false;
@@ -51,6 +52,12 @@ export async function adminCreateStateAction(params: {
   });
 
   revalidateLocationDependentPaths();
+  realtimeBus.emit({
+    domain: 'location',
+    action: 'STATE_CREATED',
+    entityId: res.state!.id,
+    isPublic: true,
+  });
   return { success: true, state: res.state };
 }
 
@@ -82,6 +89,12 @@ export async function adminUpdateStateAction(params: {
   });
 
   revalidateLocationDependentPaths();
+  realtimeBus.emit({
+    domain: 'location',
+    action: 'STATE_UPDATED',
+    entityId: params.stateId,
+    isPublic: true,
+  });
   return { success: true, state: res.state };
 }
 
@@ -112,6 +125,12 @@ export async function adminCreateCityAction(params: {
   });
 
   revalidateLocationDependentPaths();
+  realtimeBus.emit({
+    domain: 'location',
+    action: 'CITY_CREATED',
+    entityId: res.city!.id,
+    isPublic: true,
+  });
   return { success: true, city: res.city };
 }
 
@@ -149,6 +168,12 @@ export async function adminUpdateCityAction(params: {
   });
 
   revalidateLocationDependentPaths();
+  realtimeBus.emit({
+    domain: 'location',
+    action: 'CITY_UPDATED',
+    entityId: params.cityId,
+    isPublic: true,
+  });
   return { success: true, city: res.city };
 }
 
@@ -182,6 +207,12 @@ export async function adminDeleteCityAction(cityId: string) {
   });
 
   revalidateLocationDependentPaths();
+  realtimeBus.emit({
+    domain: 'location',
+    action: 'CITY_DELETED',
+    entityId: cityId,
+    isPublic: true,
+  });
   return { success: true };
 }
 
@@ -211,5 +242,11 @@ export async function adminCreateLocalityAction(params: {
   });
 
   revalidateLocationDependentPaths();
+  realtimeBus.emit({
+    domain: 'location',
+    action: 'LOCALITY_CREATED',
+    entityId: res.locality!.id,
+    isPublic: true,
+  });
   return { success: true, locality: res.locality };
 }

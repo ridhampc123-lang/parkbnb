@@ -17,6 +17,7 @@ import {
   Loader2,
   List,
   Map as MapIcon,
+  Search,
   SlidersHorizontal,
   ArrowRight,
   ExternalLink,
@@ -951,17 +952,34 @@ export function QuickBookClient({
 
               {/* Destination / Area Filter */}
               <div className="md:col-span-4 relative">
-                <MapPin className="w-4 h-4 text-primary absolute left-3 top-3.5" />
+                <MapPin className="w-4 h-4 text-primary absolute left-3 top-3.5 pointer-events-none" />
                 <input
                   type="text"
+                  enterKeyHint="search"
                   value={destination}
                   onChange={(e) => setDestination(e.target.value)}
                   onKeyDown={(e) => {
-                    if (e.key === 'Enter') void fetchDiscovery();
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      void fetchDiscovery();
+                    }
                   }}
                   placeholder={`Area, street or hub in ${selectedCityName || 'city'}...`}
-                  className="w-full min-h-[44px] pl-9 pr-3 py-2 text-xs bg-surface-muted border border-border rounded-control text-foreground"
+                  className="w-full min-h-[44px] pl-9 pr-9 py-2 text-xs bg-surface-muted border border-border rounded-control text-foreground"
                 />
+                {destination && (
+                  <button
+                    type="button"
+                    aria-label="Clear area search"
+                    onClick={() => {
+                      setDestination('');
+                      void fetchDiscovery({ dest: '' });
+                    }}
+                    className="absolute right-2.5 top-3 p-0.5 rounded-full text-muted-foreground hover:text-foreground hover:bg-border/60 transition-colors"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
               </div>
 
               <div className="md:col-span-2">
@@ -971,8 +989,8 @@ export function QuickBookClient({
                   disabled={loading}
                   className="w-full min-h-[44px] px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-control transition-colors flex items-center justify-center gap-1.5"
                 >
-                  {loading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <SlidersHorizontal className="w-3.5 h-3.5" />}
-                  <span>Refresh</span>
+                  {loading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Search className="w-3.5 h-3.5" />}
+                  <span>Search</span>
                 </button>
               </div>
             </div>

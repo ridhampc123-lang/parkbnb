@@ -652,6 +652,9 @@ export class SupabaseRepository {
     const supabase = await this.getClient();
     if (supabase) {
       try {
+        const isLive = Boolean(
+          getSupabaseConfigStatus().isConfigured && process.env.NODE_ENV !== 'test'
+        );
         const [
           { data: profiles },
           { data: providers },
@@ -659,9 +662,9 @@ export class SupabaseRepository {
           { data: bookings },
           { data: ledgerRows },
           { data: activeRule },
-          { count: openCancelCount },
-          { count: ticketCount },
-          { count: totalTicketsCount },
+          { count: openCancelCount, error: openCancelError },
+          { count: ticketCount, error: ticketError },
+          { count: totalTicketsCount, error: totalTicketsError },
         ] = await Promise.all([
           supabase.from('profiles').select('id, role, status'),
           supabase.from('provider_profiles').select('id, verification_status, commission_rate'),
@@ -781,9 +784,24 @@ export class SupabaseRepository {
             ownerPayableBalance,
             pendingPayouts: commissionSummary.pendingHostPayouts,
             pendingHostPayouts: commissionSummary.pendingHostPayouts,
-            openDisputes: Number(ticketCount || 0) || localMetrics.openDisputes,
-            refundRequests: Number(openCancelCount || 0) || localMetrics.refundRequests,
-            supportTickets: Number(totalTicketsCount || 0) || localMetrics.supportTickets,
+            openDisputes:
+              !ticketError && ticketCount !== null && ticketCount !== undefined
+                ? Number(ticketCount)
+                : isLive
+                  ? 0
+                  : localMetrics.openDisputes,
+            refundRequests:
+              !openCancelError && openCancelCount !== null && openCancelCount !== undefined
+                ? Number(openCancelCount)
+                : isLive
+                  ? 0
+                  : localMetrics.refundRequests,
+            supportTickets:
+              !totalTicketsError && totalTicketsCount !== null && totalTicketsCount !== undefined
+                ? Number(totalTicketsCount)
+                : isLive
+                  ? 0
+                  : localMetrics.supportTickets,
             maintenanceMode,
           };
         };

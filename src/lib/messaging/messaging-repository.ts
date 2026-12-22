@@ -4,6 +4,7 @@ import { getSupabaseServiceRoleClient } from '@/lib/supabase/service-role';
 import { getLocalStore } from '@/lib/store/marketplace-store';
 import { ensureValidUuid, repository } from '@/lib/db/supabase-repository';
 import { isStaffRole } from '@/lib/auth/rbac';
+import { isBookingPaymentConfirmed } from '@/lib/booking/payment-visibility';
 import { maskCustomerDisplayName } from '@/lib/privacy/customer-privacy';
 import { notificationService } from '@/lib/notifications/notification-service';
 import { realtimeBus } from '@/lib/realtime/event-bus';
@@ -23,9 +24,20 @@ const ELIGIBLE_BOOKING_STATUSES = new Set<BookingStatus>([
   'disputed',
 ]);
 
+const SENDABLE_BOOKING_STATUSES = new Set<BookingStatus>([
+  'confirmed',
+  'active',
+  'disputed',
+]);
+
 export function isBookingEligibleForMessaging(booking?: Booking | null): boolean {
   if (!booking) return false;
-  return ELIGIBLE_BOOKING_STATUSES.has(booking.status);
+  return isBookingPaymentConfirmed(booking) && ELIGIBLE_BOOKING_STATUSES.has(booking.status);
+}
+
+export function canSendMessageForBooking(booking?: Booking | null): boolean {
+  if (!booking) return false;
+  return isBookingEligibleForMessaging(booking) && SENDABLE_BOOKING_STATUSES.has(booking.status);
 }
 
 export interface SpaceMessagingEligibility {
@@ -334,7 +346,7 @@ class MessagingRepository {
         counterpart_public_id: counterpartPublicId,
         counterpart_role: isHostPortal ? 'customer' : 'provider',
         unread_count: unreadCount,
-        can_send: conv.status === 'active' && isBookingEligibleForMessaging(b),
+        can_send: conv.status === 'active' && canSendMessageForBooking(b),
       });
     }
 
@@ -365,6 +377,7 @@ class MessagingRepository {
     conversation?: BookingConversation;
     messages: BookingMessage[];
     booking?: Booking;
+    canSend?: boolean;
   }> {
     const booking = await repository.getBookingById(params.bookingId);
     if (!booking) {
@@ -427,6 +440,7 @@ class MessagingRepository {
       conversation,
       messages,
       booking,
+      canSend: conversation.status === 'active' && canSendMessageForBooking(booking),
     };
   }
 
@@ -532,6 +546,13 @@ class MessagingRepository {
       return {
         success: false,
         error: 'You must complete a booking for this parking space before messaging the host.',
+      };
+    }
+
+    if (!canSendMessageForBooking(booking)) {
+      return {
+        success: false,
+        error: 'This booking is closed. You can view past messages, but new messages cannot be sent.',
       };
     }
 

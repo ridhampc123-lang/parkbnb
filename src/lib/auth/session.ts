@@ -1,6 +1,7 @@
 import { cache } from 'react';
-import { cookies } from 'next/headers';
+import { cookies, headers } from 'next/headers';
 import { getSupabaseServerClient } from '../supabase/server';
+import { getSupabaseServiceRoleClient } from '../supabase/service-role';
 import { Profile, UserRole } from '@/types/database';
 import { repository } from '../db/supabase-repository';
 import { generateCustomerPublicId } from '../privacy/customer-privacy';
@@ -20,7 +21,89 @@ export interface UserSession {
   isAuthenticated: boolean;
 }
 
+async function resolveAuthenticatedUser(user: {
+  id: string;
+  email?: string | null;
+  phone?: string | null;
+  user_metadata?: Record<string, any>;
+}): Promise<UserSession> {
+  let profile = await repository.getProfileById(user.id);
+
+  if (!profile) {
+    const resolvedRole = (user.user_metadata?.role as UserRole) || 'customer';
+    const resolvedName =
+      (user.user_metadata?.full_name as string) ||
+      (user.email ? user.email.split('@')[0] : 'Valued User');
+    try {
+      profile = await repository.upsertProfile({
+        id: user.id,
+        customer_public_id: generateCustomerPublicId(),
+        full_name: resolvedName,
+        email: user.email || null,
+        phone: user.phone || null,
+        phone_verified: !!user.phone,
+        role: resolvedRole,
+        status: 'active',
+      });
+      if (resolvedRole === 'provider') {
+        await repository.upsertProviderProfile({
+          id: user.id,
+          provider_type: 'individual_residential',
+          verification_status: 'approved',
+        });
+      }
+    } catch {
+      // Non-blocking in case of momentary connection glitch
+    }
+  }
+
+  if (!profile || profile.status === 'suspended') {
+    return {
+      user: null,
+      profile: null,
+      role: 'customer',
+      isAuthenticated: false,
+    };
+  }
+
+  const effectiveRole = profile.role || (user.user_metadata?.role as UserRole) || 'customer';
+
+  return {
+    user: {
+      id: profile.id,
+      email: profile.email || user.email || '',
+      phone: profile.phone || user.phone || null,
+    },
+    profile,
+    role: effectiveRole,
+    isAuthenticated: true,
+  };
+}
+
 const getServerSessionImpl = async (): Promise<UserSession> => {
+  // 0. Mobile / API Bearer Token Auth (Supabase JWT)
+  try {
+    const headerStore = await headers();
+    const authHeader = headerStore.get('authorization') || headerStore.get('Authorization');
+    if (authHeader && authHeader.startsWith('Bearer ')) {
+      const token = authHeader.slice(7).trim();
+      if (token.length > 20) {
+        const adminClient = getSupabaseServiceRoleClient();
+        if (adminClient) {
+          const {
+            data: { user },
+            error,
+          } = await adminClient.auth.getUser(token);
+          if (!error && user) {
+            return await resolveAuthenticatedUser(user);
+          }
+        }
+      }
+    }
+  } catch {
+    // Fall through to cookie auth when headers() is unavailable
+  }
+
   let cookieStore;
   try {
     cookieStore = await cookies();

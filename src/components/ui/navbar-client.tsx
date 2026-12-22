@@ -13,7 +13,10 @@ import {
   Menu,
   X,
   ShieldCheck,
-  ChevronDown
+  ChevronDown,
+  ChevronRight,
+  Sparkles,
+  LogIn
 } from 'lucide-react';
 import { logoutAction } from '@/server/actions/auth-actions';
 import { useLocationContext } from '@/components/location/location-provider';
@@ -179,8 +182,11 @@ export function NavbarClient({ session }: NavbarClientProps) {
           {/* Mobile Menu Button */}
           <div className="flex items-center gap-2 md:hidden">
             <button
+              type="button"
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-              className="p-2 rounded-control text-muted-foreground hover:text-foreground hover:bg-surface-muted"
+              aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
+              aria-expanded={mobileMenuOpen}
+              className="touch-target inline-flex items-center justify-center p-2 rounded-control border border-border bg-surface-muted/70 text-foreground hover:text-primary hover:bg-primary-soft hover:border-primary/30 active:scale-95 transition-all"
             >
               {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
             </button>
@@ -190,81 +196,175 @@ export function NavbarClient({ session }: NavbarClientProps) {
 
       {/* Mobile Dropdown Menu */}
       {mobileMenuOpen && (
-        <div className="md:hidden border-t border-border bg-white px-4 pt-3 pb-5 space-y-3 shadow-lg">
-          <div className="space-y-1">
+        <div className="md:hidden border-t border-border bg-gradient-to-b from-white to-background/80 px-4 pt-4 pb-6 space-y-4 shadow-xl max-h-[calc(100dvh-4rem)] overflow-y-auto">
+          <div className="space-y-2.5">
             <Link
               href="/search"
               onClick={() => setMobileMenuOpen(false)}
-              className="flex items-center gap-2 px-3 py-2 text-xs font-semibold text-primary hover:bg-surface-muted rounded-control"
+              className={`group flex items-center justify-between gap-3 px-3.5 py-3 rounded-card border transition-all active:scale-[0.98] ${
+                pathname === '/search' || pathname?.startsWith('/search')
+                  ? 'bg-primary text-white border-primary shadow-md'
+                  : 'bg-primary-soft/80 hover:bg-primary-soft text-primary border-primary/25 shadow-xs'
+              }`}
             >
-              <MapPin className="w-4 h-4" />
-              <span>Find Parking</span>
+              <div className="flex items-center gap-3 min-w-0">
+                <div
+                  className={`w-9 h-9 rounded-control flex items-center justify-center shrink-0 ${
+                    pathname === '/search' || pathname?.startsWith('/search')
+                      ? 'bg-white/20 text-white'
+                      : 'bg-primary text-white shadow-xs'
+                  }`}
+                >
+                  <MapPin className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-sm font-bold leading-tight">Find Parking</div>
+                  <div
+                    className={`text-[11px] truncate ${
+                      pathname === '/search' || pathname?.startsWith('/search')
+                        ? 'text-white/85'
+                        : 'text-primary/80'
+                    }`}
+                  >
+                    Search verified spots nearby
+                  </div>
+                </div>
+              </div>
+              <ChevronRight className="w-4 h-4 shrink-0 opacity-80 group-hover:translate-x-0.5 transition-transform" />
             </Link>
-            <Link
-              href="/how-it-works"
-              onClick={() => setMobileMenuOpen(false)}
-              className="block px-3 py-2 text-xs font-medium text-foreground hover:bg-surface-muted rounded-control"
-            >
-              How It Works
-            </Link>
+
             <Link
               href="/list-your-space"
               onClick={() => setMobileMenuOpen(false)}
-              className="flex items-center gap-2 px-3 py-2 text-xs font-semibold text-primary hover:bg-surface-muted rounded-control"
+              className={`group flex items-center justify-between gap-3 px-3.5 py-3 rounded-card border transition-all active:scale-[0.98] ${
+                pathname === '/list-your-space' || pathname?.startsWith('/list-your-space')
+                  ? 'bg-primary-soft border-primary/40 text-primary shadow-xs'
+                  : 'bg-accent-soft/70 hover:bg-accent-soft border-amber-200/90 text-foreground shadow-xs'
+              }`}
             >
-              <PlusCircle className="w-4 h-4" />
-              <span>List Your Space</span>
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-control bg-accent text-white flex items-center justify-center shrink-0 shadow-xs">
+                  <PlusCircle className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-sm font-bold leading-tight text-foreground">List Your Space</div>
+                  <div className="text-[11px] text-muted-foreground truncate">
+                    Earn extra income from your spot
+                  </div>
+                </div>
+              </div>
+              <ChevronRight className="w-4 h-4 shrink-0 text-muted-foreground group-hover:translate-x-0.5 transition-transform" />
             </Link>
+
+            <Link
+              href="/how-it-works"
+              onClick={() => setMobileMenuOpen(false)}
+              className={`group flex items-center justify-between gap-3 px-3.5 py-3 rounded-card border transition-all active:scale-[0.98] ${
+                pathname === '/how-it-works'
+                  ? 'bg-primary-soft border-primary/40 text-primary shadow-xs'
+                  : 'bg-white hover:bg-surface-muted/70 border-border text-foreground shadow-xs'
+              }`}
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <div
+                  className={`w-9 h-9 rounded-control flex items-center justify-center shrink-0 ${
+                    pathname === '/how-it-works'
+                      ? 'bg-primary text-white'
+                      : 'bg-surface-muted text-primary'
+                  }`}
+                >
+                  <Sparkles className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-sm font-bold leading-tight">How It Works</div>
+                  <div className="text-[11px] text-muted-foreground truncate">
+                    Book & park in 3 simple steps
+                  </div>
+                </div>
+              </div>
+              <ChevronRight className="w-4 h-4 shrink-0 text-muted-foreground group-hover:translate-x-0.5 transition-transform" />
+            </Link>
+
             <Link
               href="/safety-and-trust"
               onClick={() => setMobileMenuOpen(false)}
-              className="block px-3 py-2 text-xs font-medium text-foreground hover:bg-surface-muted rounded-control"
+              className={`group flex items-center justify-between gap-3 px-3.5 py-3 rounded-card border transition-all active:scale-[0.98] ${
+                pathname === '/safety-and-trust'
+                  ? 'bg-primary-soft border-primary/40 text-primary shadow-xs'
+                  : 'bg-white hover:bg-surface-muted/70 border-border text-foreground shadow-xs'
+              }`}
             >
-              Safety & Trust
+              <div className="flex items-center gap-3 min-w-0">
+                <div
+                  className={`w-9 h-9 rounded-control flex items-center justify-center shrink-0 ${
+                    pathname === '/safety-and-trust'
+                      ? 'bg-primary text-white'
+                      : 'bg-surface-muted text-primary'
+                  }`}
+                >
+                  <ShieldCheck className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-sm font-bold leading-tight">Safety & Trust</div>
+                  <div className="text-[11px] text-muted-foreground truncate">
+                    Verified hosts & protected bookings
+                  </div>
+                </div>
+              </div>
+              <ChevronRight className="w-4 h-4 shrink-0 text-muted-foreground group-hover:translate-x-0.5 transition-transform" />
             </Link>
           </div>
 
-          <div className="pt-2 border-t border-border space-y-2">
+          <div className="pt-3 border-t border-border space-y-2.5">
             {isVerifiedAuth ? (
               <>
                 {isStaff && (
                   <Link
                     href="/admin"
                     onClick={() => setMobileMenuOpen(false)}
-                    className="flex items-center gap-2 px-3 py-2 text-xs font-bold text-purple-700 bg-purple-50 rounded-control"
+                    className="flex items-center justify-between gap-2 px-3.5 py-3 text-xs font-bold text-purple-800 bg-purple-50 hover:bg-purple-100/80 border border-purple-200 rounded-card shadow-xs active:scale-[0.98] transition-all"
                   >
-                    <ShieldCheck className="w-4 h-4" />
-                    <span>Admin Operations Console</span>
+                    <span className="flex items-center gap-2.5">
+                      <ShieldCheck className="w-4 h-4 text-purple-700" />
+                      <span>Admin Operations Console</span>
+                    </span>
+                    <ChevronRight className="w-4 h-4 text-purple-600" />
                   </Link>
                 )}
                 {session.role === 'provider' && (
                   <Link
                     href="/host"
                     onClick={() => setMobileMenuOpen(false)}
-                    className="flex items-center gap-2 px-3 py-2 text-xs font-bold text-accent bg-amber-50 rounded-control"
+                    className="flex items-center justify-between gap-2 px-3.5 py-3 text-xs font-bold text-amber-900 bg-accent-soft hover:bg-amber-100 border border-amber-200 rounded-card shadow-xs active:scale-[0.98] transition-all"
                   >
-                    <LayoutDashboard className="w-4 h-4" />
-                    <span>Host Portal</span>
+                    <span className="flex items-center gap-2.5">
+                      <LayoutDashboard className="w-4 h-4 text-accent" />
+                      <span>Host Portal</span>
+                    </span>
+                    <ChevronRight className="w-4 h-4 text-amber-700" />
                   </Link>
                 )}
                 <Link
                   href={profileHref}
                   onClick={() => setMobileMenuOpen(false)}
-                  className="flex items-center gap-2 px-3 py-2 text-xs font-semibold text-foreground hover:bg-surface-muted rounded-control"
+                  className="flex items-center justify-between gap-2 px-3.5 py-3 text-xs font-bold text-foreground bg-white hover:bg-surface-muted border border-border rounded-card shadow-xs active:scale-[0.98] transition-all"
                 >
-                  <User className="w-4 h-4 text-muted-foreground" />
-                  <span>
-                    {isStaff
-                      ? `Admin Profile (${profileLabel})`
-                      : session.role === 'provider'
-                        ? `Host Settings (${profileLabel})`
-                        : `My Profile (${profileLabel})`}
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    <User className="w-4 h-4 text-primary shrink-0" />
+                    <span className="truncate">
+                      {isStaff
+                        ? `Admin Profile (${profileLabel})`
+                        : session.role === 'provider'
+                          ? `Host Settings (${profileLabel})`
+                          : `My Profile (${profileLabel})`}
+                    </span>
                   </span>
+                  <ChevronRight className="w-4 h-4 text-muted-foreground shrink-0" />
                 </Link>
                 <form action={logoutAction}>
                   <button
                     type="submit"
-                    className="w-full text-left flex items-center gap-2 px-3 py-2 text-xs font-semibold text-danger hover:bg-red-50 rounded-control"
+                    className="w-full flex items-center justify-center gap-2 px-3.5 py-3 text-xs font-bold text-danger bg-red-50/80 hover:bg-red-100/80 border border-red-200 rounded-card active:scale-[0.98] transition-all"
                   >
                     <LogOut className="w-4 h-4" />
                     <span>Sign Out</span>
@@ -272,20 +372,22 @@ export function NavbarClient({ session }: NavbarClientProps) {
                 </form>
               </>
             ) : (
-              <div className="grid grid-cols-2 gap-2 pt-1">
+              <div className="grid grid-cols-2 gap-2.5 pt-1">
                 <Link
-                  href="/login"
+                  href={`/login${authRedirectQuery}`}
                   onClick={() => setMobileMenuOpen(false)}
-                  className="w-full py-2 text-center text-xs font-semibold border border-border rounded-control hover:bg-surface-muted"
+                  className="w-full py-3 px-3 inline-flex items-center justify-center gap-1.5 text-xs font-bold text-foreground bg-white border border-border rounded-control shadow-xs hover:bg-surface-muted active:scale-[0.98] transition-all"
                 >
-                  Sign In
+                  <LogIn className="w-4 h-4 text-primary" />
+                  <span>Sign In</span>
                 </Link>
                 <Link
-                  href="/register"
+                  href={`/register${authRedirectQuery}`}
                   onClick={() => setMobileMenuOpen(false)}
-                  className="w-full py-2 text-center text-xs font-bold bg-primary text-white rounded-control shadow-xs"
+                  className="w-full py-3 px-3 inline-flex items-center justify-center gap-1.5 text-xs font-bold bg-primary hover:bg-primary-hover text-white rounded-control shadow-sm active:scale-[0.98] transition-all"
                 >
-                  Get Started
+                  <Sparkles className="w-4 h-4" />
+                  <span>Get Started</span>
                 </Link>
               </div>
             )}

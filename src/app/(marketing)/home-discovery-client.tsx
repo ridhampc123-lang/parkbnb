@@ -457,7 +457,7 @@ export function HomeDiscoveryClient({ initialSpaces, initialCityName }: HomeDisc
                 <button
                   type="button"
                   onClick={() => openModal()}
-                  className="px-2.5 py-1.5 text-primary font-bold hover:underline"
+                  className="px-3 py-1.5 rounded-control min-h-[34px] inline-flex items-center gap-1 bg-primary-soft text-primary border border-primary/25 hover:bg-primary hover:text-white hover:border-primary font-semibold transition-colors cursor-pointer"
                 >
                   +{activeCities.length - 8} more
                 </button>

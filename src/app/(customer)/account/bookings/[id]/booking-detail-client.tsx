@@ -1851,6 +1851,7 @@ export function BookingDetailClient({
               spaceTitle={currentBooking.space?.title}
               spaceIdentifier={currentBooking.space?.identifier}
               bookingReference={currentBooking.booking_customer_reference || currentBooking.booking_reference}
+              canSend={currentBooking.status === 'confirmed' || currentBooking.status === 'active' || currentBooking.status === 'disputed'}
               compact
             />
           </div>

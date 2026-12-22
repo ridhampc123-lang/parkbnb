@@ -175,8 +175,14 @@ export function MessagesInboxClient({
 
                     <div className="flex items-center justify-between gap-2 text-[10px] text-muted-foreground">
                       <span className="font-mono truncate">{c.counterpart_public_id || c.booking_reference}</span>
-                      <span className="capitalize px-1.5 py-0.5 rounded bg-surface-muted border border-border">
-                        {c.booking_status.replace(/_/g, ' ')}
+                      <span
+                        className={`capitalize px-2 py-0.5 rounded-full font-semibold border ${
+                          c.can_send
+                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                            : 'bg-surface-muted text-muted-foreground border-border'
+                        }`}
+                      >
+                        {c.can_send ? c.booking_status.replace(/_/g, ' ') : 'Closed'}
                       </span>
                     </div>
 
@@ -203,16 +209,16 @@ export function MessagesInboxClient({
                   <button
                     type="button"
                     onClick={() => setMobileShowChat(false)}
-                    className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-control bg-surface border border-border hover:bg-surface-muted text-xs font-semibold text-foreground transition-colors"
                   >
                     <ArrowLeft className="w-3.5 h-3.5" />
                     <span>All Conversations</span>
                   </button>
                   <Link
                     href={isHost ? '/host/bookings' : `/account/bookings/${activeConversation.booking_id}`}
-                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary hover:underline"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-control bg-primary-soft text-primary border border-primary/25 hover:bg-primary hover:text-white text-xs font-semibold transition-colors"
                   >
-                    <Calendar className="w-3 h-3" />
+                    <Calendar className="w-3.5 h-3.5" />
                     <span>View Booking</span>
                   </Link>
                 </div>
@@ -220,12 +226,12 @@ export function MessagesInboxClient({
                 <div className="hidden lg:flex items-center justify-end">
                   <Link
                     href={isHost ? '/host/bookings' : `/account/bookings/${activeConversation.booking_id}`}
-                    className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-control bg-primary-soft text-primary border border-primary/25 hover:bg-primary hover:text-white text-xs font-semibold transition-colors"
                   >
                     <span>
                       {isHost ? 'Open in Booking Manifest' : 'Open Booking Pass'} ({activeConversation.booking_reference})
                     </span>
-                    <ExternalLink className="w-3 h-3" />
+                    <ExternalLink className="w-3.5 h-3.5" />
                   </Link>
                 </div>
 

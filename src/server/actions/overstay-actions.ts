@@ -9,6 +9,7 @@ import { getLocalStore } from '@/lib/store/marketplace-store';
 import { getRazorpayServerCredentials } from '@/lib/cancellation/razorpay-gateway';
 import { BookingStatus, CheckoutLifecycleStatus, OccupancyStatus, OwnerOverstayPolicy } from '@/types/database';
 import { ensureServiceNotInMaintenance } from '@/lib/maintenance/maintenance-service';
+import { realtimeBus } from '@/lib/realtime/event-bus';
 
 // Simple in-process rate limiter for sensitive checkout & extension mutations
 const actionRateMap = new Map<string, number[]>();
@@ -62,6 +63,19 @@ export async function customerRespondCheckoutAction(params: {
   }
 
   revalidateAllOverstayRoutes(params.bookingId);
+  realtimeBus.emit({
+    domain: 'booking',
+    action: 'CUSTOMER_CHECKOUT_RESPONSE',
+    entityId: params.bookingId,
+    bookingId: params.bookingId,
+    spaceId: res.booking?.space_id,
+    customerId: res.booking?.customer_id || null,
+    providerId: res.booking?.provider_id || null,
+    patch: {
+      response: params.response,
+      checkout_status: res.booking?.checkout_status,
+    },
+  });
   return { success: true, booking: res.booking };
 }
 
@@ -423,6 +437,20 @@ export async function adminResolveOverstayAction(params: {
   }
 
   revalidateAllOverstayRoutes(params.bookingId);
+  realtimeBus.emit({
+    domain: 'booking',
+    action: 'OVERSTAY_RESOLVED',
+    entityId: params.bookingId,
+    bookingId: params.bookingId,
+    spaceId: res.booking?.space_id,
+    customerId: res.booking?.customer_id || null,
+    providerId: res.booking?.provider_id || null,
+    patch: {
+      status: params.newStatus,
+      checkout_status: params.newCheckoutStatus,
+      occupancy_status: params.newOccupancyStatus,
+    },
+  });
   return { success: true, booking: res.booking };
 }
 

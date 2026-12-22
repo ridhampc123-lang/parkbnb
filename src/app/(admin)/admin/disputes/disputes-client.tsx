@@ -64,8 +64,8 @@ export function DisputesClient({ initialTickets }: { initialTickets: EnrichedAdm
     if (search.trim()) {
       const q = search.trim().toLowerCase();
       return (
-        t.ticket_number.toLowerCase().includes(q) ||
-        t.subject.toLowerCase().includes(q) ||
+        (t.ticket_number || '').toLowerCase().includes(q) ||
+        (t.subject || '').toLowerCase().includes(q) ||
         t.reporterName.toLowerCase().includes(q) ||
         (t.reporterEmail || '').toLowerCase().includes(q) ||
         (t.reporterPhone || '').includes(q) ||
@@ -245,6 +245,15 @@ export function DisputesClient({ initialTickets }: { initialTickets: EnrichedAdm
                     >
                       <User className="w-3.5 h-3.5 text-cyan-400" />
                       <span className="font-semibold text-white">{t.reporterName}</span>
+                      <span
+                        className={`text-[9px] font-bold uppercase px-1.5 py-0.5 rounded ${
+                          t.reporterRole === 'provider'
+                            ? 'bg-emerald-500/20 text-emerald-300'
+                            : 'bg-cyan-500/20 text-cyan-300'
+                        }`}
+                      >
+                        {t.reporterRole === 'provider' ? 'Owner / Host' : 'Customer'}
+                      </span>
                       <span className="font-mono text-[10px] text-slate-400">
                         ({[t.reporterEmail, t.reporterPhone].filter(Boolean).join(' • ') || t.user_id.slice(0, 8)})
                       </span>

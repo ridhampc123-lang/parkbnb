@@ -1,6 +1,7 @@
 'use client';
 
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
+import { subscribePortalRealtimeEvents } from '@/lib/realtime/use-portal-sync';
 import {
   Scale,
   Trash2,
@@ -80,6 +81,30 @@ export function LegalAdminClient({
   const [contacts, setContacts] = useState(initialContactSubmissions);
   const [retentionRecords, setRetentionRecords] = useState(initialRetentionRecords);
   const [auditLogs, setAuditLogs] = useState(initialAuditLogs);
+
+  useEffect(() => {
+    setBusinessSettings(initialBusinessSettings);
+    setDocuments(initialDocuments);
+    setDeletionRequests(initialDeletionRequests);
+    setAcceptances(initialAcceptances);
+    setContacts(initialContactSubmissions);
+    setRetentionRecords(initialRetentionRecords);
+    setAuditLogs(initialAuditLogs);
+  }, [
+    initialBusinessSettings,
+    initialDocuments,
+    initialDeletionRequests,
+    initialAcceptances,
+    initialContactSubmissions,
+    initialRetentionRecords,
+    initialAuditLogs,
+  ]);
+
+  useEffect(() => {
+    return subscribePortalRealtimeEvents(() => {
+      void refreshWorkspace();
+    }, ['legal']);
+  }, []);
 
   const [toast, setToast] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [busy, setBusy] = useState(false);

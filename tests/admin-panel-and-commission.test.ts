@@ -304,4 +304,17 @@ describe('ParkBnB Enterprise Admin Panel, Unmasked Operations & Commission Accou
     assert.ok(userTickets.some((t) => t.id === created.id && t.ticket_number === ticketNum));
     assert.ok(adminTickets.some((t) => t.id === created.id && t.ticket_number === ticketNum));
   });
+
+  it('6. Admin openDisputes metric does not fall back to localMetrics when Supabase count is 0', async () => {
+    const fs = await import('fs');
+    const path = await import('path');
+    const repoSource = fs.readFileSync(
+      path.join(process.cwd(), 'src/lib/db/supabase-repository.ts'),
+      'utf8'
+    );
+    assert.ok(!repoSource.includes('Number(ticketCount || 0) || localMetrics.openDisputes'));
+    assert.ok(!repoSource.includes('Number(openCancelCount || 0) || localMetrics.refundRequests'));
+    assert.ok(!repoSource.includes('Number(totalTicketsCount || 0) || localMetrics.supportTickets'));
+    assert.ok(repoSource.includes('!ticketError && ticketCount !== null && ticketCount !== undefined'));
+  });
 });

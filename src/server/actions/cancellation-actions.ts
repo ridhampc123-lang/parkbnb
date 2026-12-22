@@ -515,6 +515,16 @@ export async function adminAddNoteOrEscalateAction(params: {
   if (!res.success) return { error: res.error };
 
   revalidatePath('/admin/cancellations');
+  const bkId = res.request?.booking_id;
+  const bk = bkId ? await repository.getBookingById(bkId) : null;
+  realtimeBus.emit({
+    domain: 'cancellation',
+    action: params.action,
+    entityId: params.requestId,
+    bookingId: bkId,
+    customerId: bk?.customer_id || null,
+    providerId: bk?.provider_id || null,
+  });
   return { success: true, request: res.request };
 }
 
@@ -616,6 +626,18 @@ export async function adminRetryRefundAction(refundId: string) {
   revalidatePath('/admin/cancellations');
   revalidatePath('/admin/payments');
   revalidatePath('/account/payments');
+  if (res.success) {
+    const bkId = res.refund?.booking_id;
+    const bk = bkId ? await repository.getBookingById(bkId) : null;
+    realtimeBus.emit({
+      domain: 'cancellation',
+      action: 'refund_retried',
+      entityId: refundId,
+      bookingId: bkId,
+      customerId: bk?.customer_id || null,
+      providerId: bk?.provider_id || null,
+    });
+  }
   return {
     success: res.success,
     refund: res.refund,
@@ -637,6 +659,16 @@ export async function adminReconcileRefundAction(refundId: string) {
   revalidatePath('/admin/cancellations');
   revalidatePath('/admin/payments');
   revalidatePath('/account/payments');
+  const bkId = res.refund?.booking_id;
+  const bk = bkId ? await repository.getBookingById(bkId) : null;
+  realtimeBus.emit({
+    domain: 'cancellation',
+    action: 'refund_reconciled',
+    entityId: refundId,
+    bookingId: bkId,
+    customerId: bk?.customer_id || null,
+    providerId: bk?.provider_id || null,
+  });
   return res;
 }
 
@@ -661,6 +693,14 @@ export async function adminRestrictOrSuspendOwnerAction(params: {
   revalidatePath('/admin/cancellations');
   revalidatePath('/admin/hosts');
   revalidatePath('/host');
+  realtimeBus.emit({
+    domain: 'verification',
+    action: 'owner_restriction_updated',
+    entityId: params.ownerId,
+    providerId: params.ownerId,
+    isPublic: true,
+    patch: { restrictionStatus: params.restrictionStatus },
+  });
   return res;
 }
 
@@ -685,5 +725,11 @@ export async function adminCreatePolicyVersionAction(params: {
   revalidatePath('/admin/cancellations');
   revalidatePath('/cancellation-refund');
   revalidatePath('/cancellation-policy');
+  realtimeBus.emit({
+    domain: 'cancellation',
+    action: 'policy_version_created',
+    isPublic: true,
+    patch: { policyVersion: params.policyVersion, activateImmediately: params.activateImmediately },
+  });
   return res;
 }

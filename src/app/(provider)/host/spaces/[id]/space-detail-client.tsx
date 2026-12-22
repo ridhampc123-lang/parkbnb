@@ -59,6 +59,14 @@ export function HostSpaceDetailClient({
 }: HostSpaceDetailClientProps) {
   const router = useRouter();
   const [isActive, setIsActive] = useState(space.is_active);
+  useEffect(() => {
+    setIsActive(space.is_active);
+  }, [space.is_active]);
+  useEffect(() => {
+    setHourlyRate(String(space.hourly_rate));
+    setDailyRate(space.daily_rate ? String(space.daily_rate) : '');
+    setMonthlyRate(space.monthly_rate ? String(space.monthly_rate) : '');
+  }, [space.hourly_rate, space.daily_rate, space.monthly_rate]);
   const [isTogglingStatus, setIsTogglingStatus] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);

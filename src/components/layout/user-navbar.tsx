@@ -225,14 +225,18 @@ export function UserNavbar({ user }: UserNavbarProps) {
             )}
             <Link
               href="/search"
-              className="p-1.5 rounded-control bg-primary text-white text-xs"
+              className="touch-target inline-flex items-center justify-center p-2 rounded-control bg-primary hover:bg-primary-hover text-white shadow-xs active:scale-95 transition-all"
               title="Find Parking"
+              aria-label="Find Parking"
             >
               <Search className="w-4 h-4" />
             </Link>
             <button
+              type="button"
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-              className="p-1.5 rounded-control text-muted-foreground hover:text-foreground hover:bg-surface-muted"
+              aria-label={mobileMenuOpen ? 'Close menu' : 'Open menu'}
+              aria-expanded={mobileMenuOpen}
+              className="touch-target inline-flex items-center justify-center p-2 rounded-control border border-border bg-surface-muted/70 text-foreground hover:text-primary hover:bg-primary-soft hover:border-primary/30 active:scale-95 transition-all"
             >
               {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
             </button>
@@ -242,55 +246,89 @@ export function UserNavbar({ user }: UserNavbarProps) {
 
       {/* Mobile Dropdown Menu */}
       {mobileMenuOpen && (
-        <div className="lg:hidden border-t border-border bg-white px-4 pt-3 pb-5 space-y-3 shadow-lg">
-          <div className="flex items-center gap-2.5 pb-2 border-b border-border">
-            <div className="w-9 h-9 rounded-full bg-primary-soft text-primary font-bold text-sm flex items-center justify-center">
-              {user.fullName?.charAt(0) || 'U'}
+        <div className="lg:hidden border-t border-border bg-gradient-to-b from-white to-background/80 px-4 pt-4 pb-6 space-y-4 shadow-xl max-h-[calc(100dvh-4rem)] overflow-y-auto">
+          {/* User Profile Card */}
+          <div className="flex items-center gap-3 p-3 rounded-card bg-surface-muted/70 border border-border">
+            <div className="w-10 h-10 rounded-full bg-primary text-white font-bold text-sm flex items-center justify-center shadow-xs shrink-0">
+              {user.fullName?.charAt(0)?.toUpperCase() || 'U'}
             </div>
-            <div>
-              <div className="font-bold text-sm text-foreground">{user.fullName}</div>
-              <div className="text-xs text-muted-foreground">{user.email}</div>
+            <div className="min-w-0 flex-1">
+              <div className="font-bold text-sm text-foreground truncate">{user.fullName}</div>
+              <div className="text-xs text-muted-foreground truncate">{user.email}</div>
             </div>
+            <span className="px-2 py-0.5 rounded-full bg-primary-soft text-primary text-[10px] font-bold shrink-0">
+              Driver
+            </span>
           </div>
 
-          <div className="space-y-1">
+          {/* Primary Quick Action Buttons */}
+          <div className="grid grid-cols-2 gap-2.5">
+            <Link
+              href="/quick-book"
+              onClick={() => setMobileMenuOpen(false)}
+              className="flex items-center justify-center gap-2 py-2.5 px-3 rounded-control bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 text-xs font-bold shadow-xs active:scale-[0.98] transition-all"
+            >
+              <Zap className="w-4 h-4 text-amber-600 shrink-0" />
+              <span>Park Now</span>
+            </Link>
+            <Link
+              href="/search"
+              onClick={() => setMobileMenuOpen(false)}
+              className="flex items-center justify-center gap-2 py-2.5 px-3 rounded-control bg-primary hover:bg-primary-hover text-white text-xs font-bold shadow-sm active:scale-[0.98] transition-all"
+            >
+              <Search className="w-4 h-4 shrink-0" />
+              <span>Find Parking</span>
+            </Link>
+          </div>
+
+          {/* Navigation Button Grid */}
+          <div className="grid grid-cols-2 gap-2">
             {navLinks.map((link) => {
               const Icon = link.icon;
-              const isActive = pathname === link.href;
+              const isActive =
+                pathname === link.href || (link.href !== '/account' && pathname?.startsWith(link.href));
               return (
                 <Link
                   key={link.href}
                   href={link.href}
                   onClick={() => setMobileMenuOpen(false)}
-                  className={`flex items-center gap-2.5 px-3 py-2 rounded-control text-xs font-semibold ${
-                    isActive ? 'bg-primary-soft text-primary' : 'text-foreground hover:bg-surface-muted'
+                  className={`flex items-center gap-2.5 px-3 py-3 rounded-control border text-xs font-bold transition-all active:scale-[0.98] ${
+                    isActive
+                      ? 'bg-primary-soft text-primary border-primary/40 shadow-xs ring-1 ring-primary/15'
+                      : 'bg-white text-foreground border-border hover:bg-surface-muted/70 hover:border-primary/25 shadow-xs'
                   }`}
                 >
-                  <Icon className="w-4 h-4" />
-                  <span>{link.label}</span>
+                  <div
+                    className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
+                      isActive ? 'bg-primary text-white' : 'bg-surface-muted text-primary'
+                    }`}
+                  >
+                    <Icon className="w-3.5 h-3.5" />
+                  </div>
+                  <span className="truncate">{link.label}</span>
                 </Link>
               );
             })}
           </div>
 
-          <div className="pt-2 border-t border-border flex items-center justify-between">
+          <div className="pt-3 border-t border-border space-y-2">
             {user.role === 'provider' && (
               <Link
                 href="/host"
                 onClick={() => setMobileMenuOpen(false)}
-                className="text-xs font-semibold text-accent flex items-center gap-1"
+                className="w-full flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-control bg-accent-soft hover:bg-amber-100 border border-amber-200 text-xs font-bold text-amber-900 shadow-xs active:scale-[0.98] transition-all"
               >
-                <LayoutDashboard className="w-3.5 h-3.5" />
-                <span>Go to Host Portal</span>
+                <LayoutDashboard className="w-4 h-4 text-accent" />
+                <span>Switch to Host Portal</span>
               </Link>
             )}
 
             <form action={logoutAction}>
               <button
                 type="submit"
-                className="text-xs font-semibold text-danger hover:underline flex items-center gap-1 py-1"
+                className="w-full flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-control bg-red-50/80 hover:bg-red-100/80 border border-red-200 text-xs font-bold text-danger active:scale-[0.98] transition-all"
               >
-                <LogOut className="w-3.5 h-3.5" />
+                <LogOut className="w-4 h-4" />
                 <span>Sign Out</span>
               </button>
             </form>

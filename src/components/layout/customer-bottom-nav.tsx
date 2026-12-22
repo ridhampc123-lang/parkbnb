@@ -162,9 +162,9 @@ export function CustomerBottomNav({
   return (
     <nav
       aria-label="Mobile Bottom Navigation"
-      className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-sm border-t border-border shadow-[0_-4px_14px_rgba(0,0,0,0.05)] pb-[max(0.35rem,env(safe-area-inset-bottom))] mobile-gpu-bar"
+      className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-border shadow-[0_-6px_20px_rgba(15,23,42,0.08)] pb-[max(0.45rem,env(safe-area-inset-bottom))] pt-1.5 mobile-gpu-bar"
     >
-      <div className={`grid ${gridColsClass} h-14 max-w-lg mx-auto px-1 items-center`}>
+      <div className={`grid ${gridColsClass} gap-1.5 h-14 max-w-lg mx-auto px-2 items-center`}>
         {tabs.map((tab) => {
           const Icon = tab.icon;
           const active = tab.isActive || pendingHref === tab.href;
@@ -176,30 +176,31 @@ export function CustomerBottomNav({
               onClick={() => {
                 if (!tab.isActive) setPendingHref(tab.href);
               }}
-              className={`flex flex-col items-center justify-center h-full w-full relative transition-transform duration-100 active:scale-95 touch-target ${
-                active ? 'text-primary font-bold' : 'text-muted-foreground hover:text-foreground'
+              className={`flex flex-col items-center justify-center h-full w-full rounded-xl border px-1 transition-all duration-150 active:scale-95 touch-target ${
+                active
+                  ? 'bg-primary-soft text-primary border-primary/30 shadow-xs font-bold'
+                  : 'bg-surface-muted/50 text-muted-foreground border-border/60 hover:text-foreground hover:bg-surface-muted active:bg-surface-muted'
               }`}
             >
               <div className="relative">
                 <Icon
-                  className={`w-5 h-5 transition-transform duration-150 ${
+                  className={`w-4 h-4 transition-transform duration-150 ${
                     isPending
                       ? 'animate-pulse scale-105 stroke-[2.3]'
                       : active
-                        ? 'scale-110 stroke-[2.2]'
-                        : 'stroke-[1.7]'
+                        ? 'scale-105 stroke-[2.3]'
+                        : 'stroke-[1.8]'
                   }`}
                 />
                 {tab.badge && (
-                  <span className="absolute -top-1 -right-2 min-w-4 h-4 px-1 rounded-full bg-accent text-white font-mono text-[9px] font-black flex items-center justify-center leading-none ring-2 ring-white">
+                  <span className="absolute -top-1.5 -right-2.5 min-w-4 h-4 px-1 rounded-full bg-accent text-white font-mono text-[9px] font-black flex items-center justify-center leading-none ring-2 ring-white">
                     {tab.badge > 9 ? '9+' : tab.badge}
                   </span>
                 )}
               </div>
-              <span className={`text-[10px] tracking-tight mt-0.5 leading-none ${active ? 'font-black' : 'font-medium'}`}>
+              <span className={`text-[10px] tracking-tight mt-1 leading-none ${active ? 'font-extrabold' : 'font-semibold'}`}>
                 {tab.label}
               </span>
-              {active && <span className="w-1 h-1 rounded-full bg-primary mt-0.5" />}
             </Link>
           );
         })}

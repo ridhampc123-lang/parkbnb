@@ -169,7 +169,16 @@ export function usePortalRealtimeSync({
         return;
       }
       // Only force router.refresh for operational domains relevant to current view
-      if (role !== 'public' || evt.domain === 'space' || evt.domain === 'booking' || evt.domain === 'system') {
+      if (
+        role !== 'public' ||
+        evt.isPublic ||
+        evt.domain === 'space' ||
+        evt.domain === 'booking' ||
+        evt.domain === 'system' ||
+        evt.domain === 'guide' ||
+        evt.domain === 'legal' ||
+        evt.domain === 'location'
+      ) {
         scheduleRouterRefresh();
       }
     };
@@ -251,17 +260,33 @@ export function usePortalRealtimeSync({
           'postgres_changes',
           { event: '*', schema: 'public', table: 'platform_settings', filter: 'id=eq.default' },
           (payload: any) => {
-            const enabled = Boolean(payload?.new?.emergency_maintenance_mode);
+            const nextRow = payload?.new || {};
+            const oldRow = payload?.old || {};
+            const enabled = Boolean(nextRow.emergency_maintenance_mode);
+            const maintChanged =
+              typeof oldRow.emergency_maintenance_mode === 'boolean' &&
+              Boolean(oldRow.emergency_maintenance_mode) !== enabled;
             handleIncomingEvent({
               revision: Date.now(),
               timestamp: new Date().toISOString(),
               domain: 'system',
-              action: enabled ? 'MAINTENANCE_ENABLED' : 'MAINTENANCE_DISABLED',
+              action: maintChanged
+                ? enabled
+                  ? 'MAINTENANCE_ENABLED'
+                  : 'MAINTENANCE_DISABLED'
+                : 'PLATFORM_SETTINGS_UPDATED',
               isPublic: true,
               patch: {
                 emergencyMaintenanceMode: enabled,
-                supportHotline: payload?.new?.support_hotline,
-                supportEmail: payload?.new?.support_email,
+                platformCommissionRate:
+                  typeof nextRow.platform_commission_rate === 'number'
+                    ? nextRow.platform_commission_rate / 100
+                    : undefined,
+                gstRate: typeof nextRow.gst_rate === 'number' ? nextRow.gst_rate / 100 : undefined,
+                temporaryHoldMinutes: nextRow.temporary_hold_minutes,
+                cancellationWindowHours: nextRow.cancellation_window_hours,
+                supportHotline: nextRow.support_hotline,
+                supportEmail: nextRow.support_email,
               },
             });
           }
@@ -329,6 +354,20 @@ export function usePortalRealtimeSync({
                 patch: { message: payload?.new },
               });
             }
+          ).on(
+            'postgres_changes',
+            { event: '*', schema: 'public', table: 'profiles', filter: `id=eq.${userId}` },
+            (payload: any) => {
+              handleIncomingEvent({
+                revision: Date.now(),
+                timestamp: new Date().toISOString(),
+                domain: 'user',
+                action: 'USER_PROFILE_UPDATED',
+                entityId: userId,
+                userId,
+                patch: payload?.new,
+              });
+            }
           );
         } else if (role === 'provider' && userId) {
           ch.on(
@@ -375,6 +414,34 @@ export function usePortalRealtimeSync({
                 patch: { message: payload?.new },
               });
             }
+          ).on(
+            'postgres_changes',
+            { event: '*', schema: 'public', table: 'provider_profiles', filter: `id=eq.${userId}` },
+            (payload: any) => {
+              handleIncomingEvent({
+                revision: Date.now(),
+                timestamp: new Date().toISOString(),
+                domain: 'verification',
+                action: 'PROVIDER_PROFILE_UPDATED',
+                entityId: userId,
+                providerId: userId,
+                patch: payload?.new,
+              });
+            }
+          ).on(
+            'postgres_changes',
+            { event: '*', schema: 'public', table: 'profiles', filter: `id=eq.${userId}` },
+            (payload: any) => {
+              handleIncomingEvent({
+                revision: Date.now(),
+                timestamp: new Date().toISOString(),
+                domain: 'user',
+                action: 'USER_PROFILE_UPDATED',
+                entityId: userId,
+                userId,
+                patch: payload?.new,
+              });
+            }
           );
         } else if (role === 'admin') {
           const forwardAdmin = (domain: RealtimeDomain) => (payload: any) => {
@@ -393,7 +460,14 @@ export function usePortalRealtimeSync({
             .on('postgres_changes', { event: '*', schema: 'public', table: 'parking_spaces' }, forwardAdmin('space'))
             .on('postgres_changes', { event: '*', schema: 'public', table: 'cancellation_requests' }, forwardAdmin('cancellation'))
             .on('postgres_changes', { event: '*', schema: 'public', table: 'support_tickets' }, forwardAdmin('dispute'))
-            .on('postgres_changes', { event: '*', schema: 'public', table: 'provider_profiles' }, forwardAdmin('verification'));
+            .on('postgres_changes', { event: '*', schema: 'public', table: 'provider_profiles' }, forwardAdmin('verification'))
+            .on('postgres_changes', { event: '*', schema: 'public', table: 'profiles' }, forwardAdmin('user'))
+            .on('postgres_changes', { event: '*', schema: 'public', table: 'refund_entities' }, forwardAdmin('cancellation'))
+            .on('postgres_changes', { event: '*', schema: 'public', table: 'ledger_entries' }, forwardAdmin('payout'))
+            .on('postgres_changes', { event: '*', schema: 'public', table: 'legal_documents' }, forwardAdmin('legal'))
+            .on('postgres_changes', { event: '*', schema: 'public', table: 'account_deletion_requests' }, forwardAdmin('legal'))
+            .on('postgres_changes', { event: '*', schema: 'public', table: 'how_it_works_guides' }, forwardAdmin('guide'))
+            .on('postgres_changes', { event: '*', schema: 'public', table: 'quick_book_settings' }, forwardAdmin('system'));
         } else if (role === 'public') {
           ch.on(
             'postgres_changes',

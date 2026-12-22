@@ -14,6 +14,7 @@ import { legalRepository } from '@/lib/legal/legal-repository';
 import { executeApprovedAccountDeletion } from '@/lib/legal/deletion-service';
 import { verifyOtpAction } from './otp-actions';
 import { ensureServiceNotInMaintenance } from '@/lib/maintenance/maintenance-service';
+import { realtimeBus } from '@/lib/realtime/event-bus';
 import {
   ContactCategory,
   ContactSubmission,
@@ -382,6 +383,13 @@ export async function adminUpdateLegalBusinessSettingsAction(
   revalidatePath('/about');
   revalidatePath('/admin/legal');
 
+  realtimeBus.emit({
+    domain: 'legal',
+    action: 'LEGAL_BUSINESS_SETTINGS_UPDATED',
+    isPublic: true,
+    patch: updates as Record<string, unknown>,
+  });
+
   return { success: true, settings: res.settings };
 }
 
@@ -408,6 +416,11 @@ export async function adminCreateLegalDocumentDraftAction(params: {
   if (!res.success) return { error: res.error };
 
   revalidatePath('/admin/legal');
+  realtimeBus.emit({
+    domain: 'legal',
+    action: 'LEGAL_DOCUMENT_DRAFT_CREATED',
+    entityId: res.document?.id,
+  });
   return { success: true, document: res.document };
 }
 
@@ -432,6 +445,11 @@ export async function adminUpdateLegalDocumentDraftAction(params: {
   if (!res.success) return { error: res.error };
 
   revalidatePath('/admin/legal');
+  realtimeBus.emit({
+    domain: 'legal',
+    action: 'LEGAL_DOCUMENT_DRAFT_UPDATED',
+    entityId: params.documentId,
+  });
   return { success: true, document: res.document };
 }
 
@@ -456,6 +474,14 @@ export async function adminPublishLegalDocumentAction(documentId: string) {
   revalidatePath('/contact');
   revalidatePath('/about');
   revalidatePath('/admin/legal');
+
+  realtimeBus.emit({
+    domain: 'legal',
+    action: 'LEGAL_DOCUMENT_PUBLISHED',
+    entityId: documentId,
+    isPublic: true,
+    patch: { documentType: res.document?.document_type, version: res.document?.version },
+  });
 
   return { success: true, document: res.document };
 }
@@ -533,6 +559,13 @@ export async function adminReviewDeletionRequestAction(params: {
   revalidatePath('/admin/legal');
   revalidatePath('/account/profile');
   revalidatePath('/host/settings');
+  realtimeBus.emit({
+    domain: 'legal',
+    action: 'DELETION_REQUEST_REVIEWED',
+    entityId: params.requestId,
+    userId: res.request.user_id || null,
+    patch: { decision: params.decision },
+  });
   return { success: true, request: res.request };
 }
 
@@ -557,6 +590,13 @@ export async function adminExecuteDeletionRequestAction(requestId: string) {
   revalidatePath('/admin/hosts');
   revalidatePath('/admin/listings');
   repository.invalidateAdminMetricsCache();
+
+  realtimeBus.emit({
+    domain: 'legal',
+    action: 'DELETION_REQUEST_EXECUTED',
+    entityId: requestId,
+    userId: res.request?.user_id || null,
+  });
 
   return {
     success: true,
@@ -583,5 +623,11 @@ export async function adminUpdateContactSubmissionStatusAction(params: {
   });
 
   revalidatePath('/admin/legal');
+  realtimeBus.emit({
+    domain: 'legal',
+    action: 'CONTACT_SUBMISSION_UPDATED',
+    entityId: params.submissionId,
+    patch: { status: params.status },
+  });
   return res;
 }

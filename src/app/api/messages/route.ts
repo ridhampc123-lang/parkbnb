@@ -39,6 +39,8 @@ export async function GET(req: NextRequest) {
         success: true,
         conversation: thread.conversation,
         messages: thread.messages,
+        canSend: thread.canSend ?? true,
+        bookingStatus: thread.booking?.status ?? null,
       },
       { status: 200, headers: { 'Cache-Control': 'no-store' } }
     );

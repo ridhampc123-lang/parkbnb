@@ -269,6 +269,14 @@ export async function toggleUserStatusAction(params: {
     return { error: 'User record not found.' };
   }
 
+  realtimeBus.emit({
+    domain: 'user',
+    action: params.status === 'suspended' ? 'USER_SUSPENDED' : 'USER_ACTIVATED',
+    entityId: params.userId,
+    userId: params.userId,
+    patch: { status: updated.status },
+  });
+
   revalidatePath('/admin/users');
   revalidatePath('/admin');
   return { success: true, status: updated.status };
@@ -345,6 +353,14 @@ export async function updateUserRoleAction(params: {
   revalidatePath('/admin');
   revalidatePath('/admin/hosts');
 
+  realtimeBus.emit({
+    domain: 'user',
+    action: 'USER_ROLE_UPDATED',
+    entityId: params.userId,
+    userId: params.userId,
+    patch: { oldRole, role: params.role },
+  });
+
   return { success: true, updatedRole: params.role };
 }
 
@@ -372,6 +388,14 @@ export async function updateHostKYCAction(params: {
   if (!updated) {
     return { error: 'Host provider record not found.' };
   }
+
+  realtimeBus.emit({
+    domain: 'verification',
+    action: 'HOST_KYC_UPDATED',
+    entityId: params.hostId,
+    providerId: params.hostId,
+    patch: { verification_status: params.status },
+  });
 
   revalidatePath('/admin/hosts');
   revalidatePath('/admin/verifications');
@@ -413,6 +437,17 @@ export async function overrideHostCommissionAction(params: {
   }
 
   repository.invalidateAdminMetricsCache();
+
+  realtimeBus.emit({
+    domain: 'payout',
+    action: 'HOST_COMMISSION_OVERRIDDEN',
+    entityId: params.hostId,
+    providerId: params.hostId,
+    patch: {
+      commissionRate: rate,
+      requiresOwnerConsent: res.pendingConsent ?? false,
+    },
+  });
 
   revalidatePath('/admin/hosts');
   revalidatePath(`/admin/hosts/${params.hostId}`);
@@ -498,6 +533,14 @@ export async function disburseHostPayoutAction(params: {
     };
   }
 
+  realtimeBus.emit({
+    domain: 'payout',
+    action: 'HOST_PAYOUT_DISBURSED',
+    entityId: params.hostId,
+    providerId: params.hostId,
+    patch: { amount: releasedTotalPaise / 100, reference: releasedIds.join(', ') },
+  });
+
   revalidatePath('/admin/hosts');
   revalidatePath(`/admin/hosts/${params.hostId}`);
   revalidatePath('/admin/payments');
@@ -560,6 +603,13 @@ export async function disburseAdminCommissionAction(params: {
   });
   repository.invalidateAdminMetricsCache();
 
+  realtimeBus.emit({
+    domain: 'payout',
+    action: 'ADMIN_COMMISSION_SETTLED',
+    entityId: reference,
+    patch: { amount: cleanAmount, reference },
+  });
+
   revalidatePath('/admin/payments');
   revalidatePath('/admin');
 
@@ -619,9 +669,11 @@ export async function verifySpaceAction(params: {
   realtimeBus.emit({
     domain: 'space',
     action: params.status === 'approved' ? 'space_approved' : 'space_rejected',
+    entityId: space.id,
     spaceId: space.id,
     providerId: space.provider_id,
-    isPublic: params.status === 'approved',
+    isPublic: true,
+    patch: { status: params.status, is_active: params.status === 'approved' },
   });
 
   try {
@@ -701,6 +753,16 @@ export async function toggleSpaceActiveAction(spaceId: string) {
     details: `Staff toggled listing active status to ${newActive} (status: ${newStatus}).`,
   });
 
+  realtimeBus.emit({
+    domain: 'space',
+    action: newActive ? 'space_activated' : 'space_deactivated',
+    entityId: space.id,
+    spaceId: space.id,
+    providerId: space.provider_id,
+    isPublic: true,
+    patch: { is_active: newActive, status: newStatus },
+  });
+
   revalidatePath('/admin/listings');
   revalidatePath('/admin/verifications');
   revalidatePath('/admin');
@@ -751,6 +813,20 @@ export async function updateSpacePricingAction(params: {
     dailyRate: params.dailyRate ? Number(params.dailyRate) : null,
     monthlyRate: params.monthlyRate ? Number(params.monthlyRate) : null,
     operatorEmail: session.profile?.email || 'admin@parkbnb.in',
+  });
+
+  realtimeBus.emit({
+    domain: 'space',
+    action: 'space_pricing_updated',
+    entityId: space.id,
+    spaceId: space.id,
+    providerId: space.provider_id,
+    isPublic: true,
+    patch: {
+      hourly_rate: Number(params.hourlyRate),
+      daily_rate: params.dailyRate ? Number(params.dailyRate) : null,
+      monthly_rate: params.monthlyRate ? Number(params.monthlyRate) : null,
+    },
   });
 
   revalidatePath('/admin/listings');
@@ -806,6 +882,17 @@ export async function forceCompleteBookingAction(params: {
   await notificationService.cancelPendingJobsForBooking(params.bookingId, 'Admin force-completed booking');
   repository.invalidateAdminMetricsCache();
 
+  realtimeBus.emit({
+    domain: 'booking',
+    action: 'ADMIN_FORCE_COMPLETED',
+    entityId: params.bookingId,
+    bookingId: params.bookingId,
+    spaceId: booking.space_id,
+    customerId: booking.customer_id,
+    providerId: booking.provider_id,
+    patch: { status: 'completed' },
+  });
+
   revalidatePath('/admin/bookings');
   revalidatePath(`/admin/listings/${booking.space_id}`);
   revalidatePath(`/admin/users/${booking.customer_id}`);
@@ -840,6 +927,18 @@ export async function adminCancelBookingAction(params: {
   if (!res.success) {
     return { error: res.error || 'Booking could not be cancelled.' };
   }
+
+  const cancelledBooking = await repository.getBookingById(params.bookingId);
+  realtimeBus.emit({
+    domain: 'booking',
+    action: 'ADMIN_CANCELLED_BOOKING',
+    entityId: params.bookingId,
+    bookingId: params.bookingId,
+    spaceId: cancelledBooking?.space_id,
+    customerId: cancelledBooking?.customer_id,
+    providerId: cancelledBooking?.provider_id,
+    patch: { status: 'cancelled' },
+  });
 
   revalidatePath('/admin/bookings');
   revalidatePath('/admin/cancellations');
@@ -906,10 +1005,19 @@ export async function resolveDisputeAction(params: {
   revalidatePath('/admin/cancellations');
   revalidatePath('/admin/payments');
   revalidatePath('/admin/bookings');
+  revalidatePath('/admin', 'layout');
   revalidatePath('/admin');
   revalidatePath('/account/support');
   revalidatePath('/host/support');
   revalidatePath('/account/bookings');
+
+  realtimeBus.emit({
+    domain: 'dispute',
+    action: 'ticket_resolved',
+    entityId: ticket.id,
+    bookingId: ticket.booking_id || undefined,
+    userId: ticket.user_id,
+  });
 
   return { success: true };
 }
@@ -990,21 +1098,29 @@ export async function updatePlatformSettingsAction(newSettings: Partial<Platform
     adminId: session.user?.id,
   });
 
-  if (
+  const maintChanged =
     newSettings.emergencyMaintenanceMode !== undefined &&
-    newSettings.emergencyMaintenanceMode !== prevMaintenance
-  ) {
-    realtimeBus.emit({
-      domain: 'system',
-      action: updated.emergencyMaintenanceMode ? 'MAINTENANCE_ENABLED' : 'MAINTENANCE_DISABLED',
-      isPublic: true,
-      patch: {
-        emergencyMaintenanceMode: updated.emergencyMaintenanceMode,
-        supportHotline: updated.supportHotline,
-        supportEmail: updated.supportEmail,
-      },
-    });
-  }
+    newSettings.emergencyMaintenanceMode !== prevMaintenance;
+
+  realtimeBus.emit({
+    domain: 'system',
+    action: maintChanged
+      ? updated.emergencyMaintenanceMode
+        ? 'MAINTENANCE_ENABLED'
+        : 'MAINTENANCE_DISABLED'
+      : 'PLATFORM_SETTINGS_UPDATED',
+    isPublic: true,
+    patch: {
+      platformCommissionRate: updated.platformCommissionRate,
+      gstRate: updated.gstRate,
+      temporaryHoldMinutes: updated.temporaryHoldMinutes,
+      cancellationWindowHours: updated.cancellationWindowHours,
+      emergencyMaintenanceMode: updated.emergencyMaintenanceMode,
+      supportHotline: updated.supportHotline,
+      supportEmail: updated.supportEmail,
+      listingTitleOptions: updated.listingTitleOptions,
+    },
+  });
 
   repository.invalidateAdminMetricsCache();
 
@@ -1083,9 +1199,19 @@ export async function adminRespondToIssueAction(params: {
 
   revalidatePath('/admin/disputes');
   revalidatePath(`/admin/users/${ticket.user_id}`);
+  revalidatePath('/admin', 'layout');
   revalidatePath('/admin');
   revalidatePath('/account/support');
   revalidatePath('/host/support');
+
+  realtimeBus.emit({
+    domain: 'dispute',
+    action: 'ticket_updated',
+    entityId: ticket.id,
+    bookingId: ticket.booking_id || undefined,
+    userId: ticket.user_id,
+  });
+
   return { success: true, ticket: updated };
 }
 
@@ -1124,6 +1250,14 @@ export async function adminUpdateProfileDetailsAction(params: {
     target_id: params.userId,
     target_name: updates.full_name || profile.full_name,
     details: `Admin updated user profile fields: ${Object.keys(updates).join(', ')}.`,
+  });
+
+  realtimeBus.emit({
+    domain: 'user',
+    action: 'ADMIN_PROFILE_UPDATED',
+    entityId: params.userId,
+    userId: params.userId,
+    patch: updates,
   });
 
   revalidatePath('/admin/users');
@@ -1247,6 +1381,13 @@ export async function addListingTitleOptionAction(title: string) {
 
   const updated = store.addListingTitleOption(trimmed, session.profile?.email || 'admin@parkbnb.in');
 
+  realtimeBus.emit({
+    domain: 'system',
+    action: 'LISTING_TITLE_OPTIONS_UPDATED',
+    isPublic: true,
+    patch: { listingTitleOptions: updated },
+  });
+
   revalidatePath('/admin/settings');
   revalidatePath('/host/spaces/new');
   revalidatePath('/admin/listings');
@@ -1269,6 +1410,13 @@ export async function updateListingTitleOptionAction(oldTitle: string, newTitle:
   const store = getLocalStore();
   const updated = store.updateListingTitleOption(trimmedOld, trimmedNew, session.profile?.email || 'admin@parkbnb.in');
 
+  realtimeBus.emit({
+    domain: 'system',
+    action: 'LISTING_TITLE_OPTIONS_UPDATED',
+    isPublic: true,
+    patch: { listingTitleOptions: updated },
+  });
+
   revalidatePath('/admin/settings');
   revalidatePath('/host/spaces/new');
   revalidatePath('/admin/listings');
@@ -1290,6 +1438,13 @@ export async function removeListingTitleOptionAction(title: string) {
   }
 
   const updated = store.removeListingTitleOption(trimmed, session.profile?.email || 'admin@parkbnb.in');
+
+  realtimeBus.emit({
+    domain: 'system',
+    action: 'LISTING_TITLE_OPTIONS_UPDATED',
+    isPublic: true,
+    patch: { listingTitleOptions: updated },
+  });
 
   revalidatePath('/admin/settings');
   revalidatePath('/host/spaces/new');
@@ -1351,6 +1506,15 @@ export async function adminSuspendOwnerAction(params: {
     return { error: result.error || 'Failed to suspend parking provider' };
   }
 
+  realtimeBus.emit({
+    domain: 'verification',
+    action: 'OWNER_SUSPENDED',
+    entityId: params.providerId,
+    providerId: params.providerId,
+    isPublic: true,
+    patch: { deactivatedSpacesCount: result.deactivatedSpacesCount },
+  });
+
   revalidatePath('/admin/lookup');
   revalidatePath('/admin/hosts');
   revalidatePath('/admin/listings');
@@ -1377,6 +1541,14 @@ export async function adminReactivateOwnerAction(params: {
   if (!result.success) {
     return { error: result.error || 'Failed to reactivate parking provider' };
   }
+
+  realtimeBus.emit({
+    domain: 'verification',
+    action: 'OWNER_REACTIVATED',
+    entityId: params.providerId,
+    providerId: params.providerId,
+    isPublic: true,
+  });
 
   revalidatePath('/admin/lookup');
   revalidatePath('/admin/hosts');

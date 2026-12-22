@@ -168,7 +168,7 @@ export function BookingsClient({ initialBookings }: { initialBookings: Booking[]
         </div>
         <Link
           href="/search"
-          className="inline-flex items-center gap-1.5 px-4 py-2 bg-primary hover:bg-primary-hover text-white text-xs font-semibold rounded-control shadow transition-colors w-fit"
+          className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 min-h-[44px] bg-primary hover:bg-primary-hover text-white text-xs font-bold rounded-control shadow-sm active:scale-[0.98] transition-all w-full sm:w-fit"
         >
           <span>Book Parking Space</span>
           <ArrowRight className="w-3.5 h-3.5" />
@@ -178,13 +178,13 @@ export function BookingsClient({ initialBookings }: { initialBookings: Booking[]
       {/* Tabs & Search Filter */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-border pb-3">
         {/* Filter Tabs */}
-        <div className="flex items-center gap-1 overflow-x-auto pb-1 scrollbar-none">
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none">
           <button
             onClick={() => setActiveTab('all')}
-            className={`px-3 py-1.5 rounded-control text-xs font-semibold transition-colors flex items-center gap-1.5 shrink-0 ${
+            className={`px-3.5 py-2 min-h-[40px] sm:min-h-0 sm:py-1.5 rounded-control text-xs font-bold transition-all active:scale-[0.98] flex items-center gap-1.5 shrink-0 border ${
               activeTab === 'all'
-                ? 'bg-primary text-white shadow-sm'
-                : 'text-muted-foreground hover:text-foreground hover:bg-surface-muted'
+                ? 'bg-primary text-white border-primary shadow-sm'
+                : 'bg-surface text-foreground border-border hover:bg-surface-muted shadow-xs'
             }`}
           >
             <span>All Bookings</span>
@@ -199,10 +199,10 @@ export function BookingsClient({ initialBookings }: { initialBookings: Booking[]
 
           <button
             onClick={() => setActiveTab('active')}
-            className={`px-3 py-1.5 rounded-control text-xs font-semibold transition-colors flex items-center gap-1.5 shrink-0 ${
+            className={`px-3.5 py-2 min-h-[40px] sm:min-h-0 sm:py-1.5 rounded-control text-xs font-bold transition-all active:scale-[0.98] flex items-center gap-1.5 shrink-0 border ${
               activeTab === 'active'
-                ? 'bg-blue-600 text-white shadow-sm'
-                : 'text-muted-foreground hover:text-foreground hover:bg-surface-muted'
+                ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
+                : 'bg-surface text-foreground border-border hover:bg-surface-muted shadow-xs'
             }`}
           >
             <span>Active Now</span>
@@ -215,10 +215,10 @@ export function BookingsClient({ initialBookings }: { initialBookings: Booking[]
 
           <button
             onClick={() => setActiveTab('upcoming')}
-            className={`px-3 py-1.5 rounded-control text-xs font-semibold transition-colors flex items-center gap-1.5 shrink-0 ${
+            className={`px-3.5 py-2 min-h-[40px] sm:min-h-0 sm:py-1.5 rounded-control text-xs font-bold transition-all active:scale-[0.98] flex items-center gap-1.5 shrink-0 border ${
               activeTab === 'upcoming'
-                ? 'bg-emerald-600 text-white shadow-sm'
-                : 'text-muted-foreground hover:text-foreground hover:bg-surface-muted'
+                ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
+                : 'bg-surface text-foreground border-border hover:bg-surface-muted shadow-xs'
             }`}
           >
             <span>Upcoming</span>
@@ -231,10 +231,10 @@ export function BookingsClient({ initialBookings }: { initialBookings: Booking[]
 
           <button
             onClick={() => setActiveTab('completed')}
-            className={`px-3 py-1.5 rounded-control text-xs font-semibold transition-colors flex items-center gap-1.5 shrink-0 ${
+            className={`px-3.5 py-2 min-h-[40px] sm:min-h-0 sm:py-1.5 rounded-control text-xs font-bold transition-all active:scale-[0.98] flex items-center gap-1.5 shrink-0 border ${
               activeTab === 'completed'
-                ? 'bg-slate-700 text-white shadow-sm'
-                : 'text-muted-foreground hover:text-foreground hover:bg-surface-muted'
+                ? 'bg-slate-700 text-white border-slate-700 shadow-sm'
+                : 'bg-surface text-foreground border-border hover:bg-surface-muted shadow-xs'
             }`}
           >
             <span>Completed</span>
@@ -247,10 +247,10 @@ export function BookingsClient({ initialBookings }: { initialBookings: Booking[]
 
           <button
             onClick={() => setActiveTab('cancelled')}
-            className={`px-3 py-1.5 rounded-control text-xs font-semibold transition-colors flex items-center gap-1.5 shrink-0 ${
+            className={`px-3.5 py-2 min-h-[40px] sm:min-h-0 sm:py-1.5 rounded-control text-xs font-bold transition-all active:scale-[0.98] flex items-center gap-1.5 shrink-0 border ${
               activeTab === 'cancelled'
-                ? 'bg-red-600 text-white shadow-sm'
-                : 'text-muted-foreground hover:text-foreground hover:bg-surface-muted'
+                ? 'bg-red-600 text-white border-red-600 shadow-sm'
+                : 'bg-surface text-foreground border-border hover:bg-surface-muted shadow-xs'
             }`}
           >
             <span>Cancelled</span>

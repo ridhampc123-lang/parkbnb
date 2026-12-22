@@ -70,6 +70,7 @@ export async function createSupportTicketAction(formData: FormData) {
   revalidatePath('/account/support');
   revalidatePath('/host/support');
   revalidatePath('/admin/disputes');
+  revalidatePath('/admin', 'layout');
   revalidatePath('/admin');
 
   realtimeBus.emit({

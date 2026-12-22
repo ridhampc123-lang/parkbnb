@@ -55,9 +55,46 @@ export function SettingsClient({
   const [feedback, setFeedback] = useState<string | null>(null);
 
   useEffect(() => {
+    setSettings(initialSettings);
+    setCommissionPercent(initialSettings.platformCommissionRate * 100);
+    setGstPercent(initialSettings.gstRate * 100);
+    setHoldMinutes(initialSettings.temporaryHoldMinutes);
+    setCancellationHours(initialSettings.cancellationWindowHours);
+    setMaintenanceMode(initialSettings.emergencyMaintenanceMode);
+    setHotline(initialSettings.supportHotline);
+    setEmail(initialSettings.supportEmail);
+    if (initialSettings.listingTitleOptions && initialSettings.listingTitleOptions.length > 0) {
+      setListingTitles(initialSettings.listingTitleOptions);
+    }
+  }, [initialSettings]);
+
+  useEffect(() => {
     return subscribePortalRealtimeEvents((evt) => {
-      if (evt.domain === 'system' && typeof evt.patch?.emergencyMaintenanceMode === 'boolean') {
-        setMaintenanceMode(evt.patch.emergencyMaintenanceMode);
+      if (evt.domain !== 'system') return;
+      const patch = evt.patch || {};
+      if (typeof patch.emergencyMaintenanceMode === 'boolean') {
+        setMaintenanceMode(patch.emergencyMaintenanceMode);
+      }
+      if (typeof patch.platformCommissionRate === 'number') {
+        setCommissionPercent(patch.platformCommissionRate * 100);
+      }
+      if (typeof patch.gstRate === 'number') {
+        setGstPercent(patch.gstRate * 100);
+      }
+      if (typeof patch.temporaryHoldMinutes === 'number') {
+        setHoldMinutes(patch.temporaryHoldMinutes);
+      }
+      if (typeof patch.cancellationWindowHours === 'number') {
+        setCancellationHours(patch.cancellationWindowHours);
+      }
+      if (typeof patch.supportHotline === 'string') {
+        setHotline(patch.supportHotline);
+      }
+      if (typeof patch.supportEmail === 'string') {
+        setEmail(patch.supportEmail);
+      }
+      if (Array.isArray(patch.listingTitleOptions)) {
+        setListingTitles(patch.listingTitleOptions as string[]);
       }
     }, ['system']);
   }, []);

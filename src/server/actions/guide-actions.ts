@@ -6,6 +6,7 @@ import { getServerSession } from '@/lib/auth/session';
 import { isStaffRole } from '@/lib/auth/rbac';
 import { repository } from '@/lib/db/supabase-repository';
 import { parseGuideVideoUrl } from '@/lib/guides/video-utils';
+import { realtimeBus } from '@/lib/realtime/event-bus';
 
 const guideSchema = z.object({
   id: z.string().optional(),
@@ -89,6 +90,13 @@ export async function saveHowItWorksGuideAction(input: z.input<typeof guideSchem
     revalidatePath('/how-it-works');
     revalidatePath('/admin/guides');
 
+    realtimeBus.emit({
+      domain: 'guide',
+      action: data.id ? 'GUIDE_UPDATED' : 'GUIDE_CREATED',
+      entityId: result.guide.id,
+      isPublic: true,
+    });
+
     return {
       success: true,
       guide: result.guide,
@@ -119,6 +127,13 @@ export async function toggleHowItWorksGuideAction(id: string, isPublished: boole
 
     revalidatePath('/how-it-works');
     revalidatePath('/admin/guides');
+    realtimeBus.emit({
+      domain: 'guide',
+      action: 'GUIDE_TOGGLED',
+      entityId: id,
+      isPublic: true,
+      patch: { is_published: isPublished },
+    });
     return { success: true, guide: result.guide };
   } catch (err: any) {
     return { error: err?.message || 'Failed to update publication status.' };
@@ -148,6 +163,12 @@ export async function deleteHowItWorksGuideAction(id: string) {
 
     revalidatePath('/how-it-works');
     revalidatePath('/admin/guides');
+    realtimeBus.emit({
+      domain: 'guide',
+      action: 'GUIDE_DELETED',
+      entityId: id,
+      isPublic: true,
+    });
     return { success: true };
   } catch (err: any) {
     return { error: err?.message || 'Failed to delete guide.' };

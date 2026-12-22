@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   MapPin,
@@ -48,6 +48,16 @@ export function LocationsClient({
   const [states, setStates] = useState<StateWithStats[]>(initialStates);
   const [cities, setCities] = useState<CityWithStats[]>(initialCities);
   const [localities, setLocalities] = useState<Locality[]>(initialLocalities);
+
+  useEffect(() => {
+    setStates(initialStates);
+  }, [initialStates]);
+  useEffect(() => {
+    setCities(initialCities);
+  }, [initialCities]);
+  useEffect(() => {
+    setLocalities(initialLocalities);
+  }, [initialLocalities]);
   const [selectedLocalityCityId, setSelectedLocalityCityId] = useState<string>(initialCities[0]?.id || '');
   const [loadingLocalities, setLoadingLocalities] = useState(false);
 

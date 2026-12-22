@@ -10,7 +10,12 @@ export type RealtimeDomain =
   | 'notification'
   | 'message'
   | 'metrics'
-  | 'system';
+  | 'system'
+  | 'user'
+  | 'payout'
+  | 'legal'
+  | 'guide'
+  | 'location';
 
 export interface RealtimePortalEvent {
   revision: number;

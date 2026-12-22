@@ -5,6 +5,7 @@ import { getSupabaseConfigStatus } from '@/lib/supabase/config';
 import { getLocalStore } from '@/lib/store/marketplace-store';
 import { ensureValidUuid } from '@/lib/db/supabase-repository';
 import { calculateDistanceKm } from '@/lib/geo/distance';
+import { matchesSpaceSearch } from '@/lib/search/search-normalizer';
 import { Country, State, City, Locality, ParkingSpace, VehicleType } from '@/types/database';
 
 export interface CityWithStats extends City {
@@ -1135,6 +1136,12 @@ export class LocationRepository {
 
       if (params.vehicleType && s.vehicle_types && !s.vehicle_types.includes(params.vehicleType)) {
         return false;
+      }
+
+      if (params.locality && params.locality.trim()) {
+        if (!matchesSpaceSearch(s, params.locality)) {
+          return false;
+        }
       }
 
       return true;

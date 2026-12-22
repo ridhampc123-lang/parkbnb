@@ -115,7 +115,7 @@ export default async function HostLayout({
               className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold rounded-control bg-primary hover:bg-primary-hover text-white shadow-xs transition-colors"
             >
               <PlusCircle className="w-3.5 h-3.5" />
-              <span>+ Add Space</span>
+              <span>Add Space</span>
             </Link>
           </div>
         </div>

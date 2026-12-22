@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { getServerSession } from '@/lib/auth/session';
 import { repository } from '@/lib/db/supabase-repository';
 import { filterConfirmedBookings } from '@/lib/booking/payment-visibility';
-import { Building, DollarSign, Calendar, ShieldCheck, ArrowRight, Plus, Lock } from 'lucide-react';
+import { Building, DollarSign, Calendar, ShieldCheck, ArrowRight, Plus } from 'lucide-react';
 import { redirect } from 'next/navigation';
 
 export const dynamic = 'force-dynamic';
@@ -83,10 +83,14 @@ export default async function HostDashboardPage() {
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Your Parking Spaces */}
         <div className="bg-surface rounded-card p-6 border border-border space-y-4 shadow-sm">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <h3 className="text-sm font-bold text-foreground uppercase tracking-wider">Your Parking Slots</h3>
-            <Link href="/host/spaces/new" className="text-xs text-primary font-semibold hover:underline flex items-center gap-1">
-              <Plus className="w-3.5 h-3.5" /> Add Space
+            <Link
+              href="/host/spaces/new"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-control bg-primary-soft text-primary border border-primary/25 hover:bg-primary hover:text-white transition-colors shrink-0"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Add Space</span>
             </Link>
           </div>
 
@@ -134,15 +138,14 @@ export default async function HostDashboardPage() {
 
         {/* Upcoming Drivers / Gate Manifest */}
         <div className="bg-surface rounded-card p-6 border border-border space-y-4 shadow-sm">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <h3 className="text-sm font-bold text-foreground uppercase tracking-wider">Driver Clearance Manifest</h3>
-              <span className="text-[10px] bg-surface-muted px-2 py-0.5 rounded-full text-muted-foreground font-mono flex items-center gap-1">
-                <Lock className="w-2.5 h-2.5" /> Privacy Protected
-              </span>
-            </div>
-            <Link href="/host/bookings" className="text-xs text-primary font-semibold hover:underline">
-              View All →
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-sm font-bold text-foreground uppercase tracking-wider">Driver Clearance Manifest</h3>
+            <Link
+              href="/host/bookings"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-control bg-primary-soft text-primary border border-primary/25 hover:bg-primary hover:text-white transition-colors shrink-0"
+            >
+              <span>View All</span>
+              <ArrowRight className="w-3.5 h-3.5" />
             </Link>
           </div>
 
