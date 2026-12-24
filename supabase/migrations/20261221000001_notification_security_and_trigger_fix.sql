@@ -73,7 +73,7 @@ BEGIN
   PERFORM public.cancel_booking_notification_jobs(p_booking_id, 'Rescheduled checkout jobs');
 
   -- Only schedule for active confirmed bookings that have not checked out / cancelled
-  IF v_booking.status NOT IN ('confirmed', 'checked_in', 'active', 'in_progress') THEN
+  IF v_booking.status::text NOT IN ('confirmed', 'checked_in', 'active', 'in_progress') THEN
     RETURN 0;
   END IF;
   IF COALESCE(v_booking.checkout_status, '') IN ('completed', 'auto_completed', 'vacant_confirmed') THEN

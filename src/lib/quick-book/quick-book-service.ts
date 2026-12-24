@@ -976,7 +976,18 @@ class QuickBookService {
       updated_at: new Date().toISOString(),
     };
 
-    await repository.createBooking(booking);
+    try {
+      await repository.createBooking(booking);
+    } catch (err) {
+      await repository.releaseHold(params.spaceId, params.customerId);
+      return {
+        success: false,
+        error:
+          err instanceof Error
+            ? err.message
+            : 'Unable to persist Quick Book reservation. Please try again.',
+      };
+    }
 
     // Link booking_id onto the hold
     store.updateHoldRecord(hold.id, { booking_id: bookingId });

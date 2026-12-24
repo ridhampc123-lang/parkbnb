@@ -251,7 +251,17 @@ export async function initiateBookingHoldAction(params: {
     updated_at: new Date().toISOString(),
   };
 
-  await repository.createBooking(booking);
+  try {
+    await repository.createBooking(booking);
+  } catch (err) {
+    await repository.releaseHold(spaceId, session.user.id);
+    return {
+      error:
+        err instanceof Error
+          ? err.message
+          : 'Unable to lock booking reservation in database. Please try again.',
+    };
+  }
 
   // Link booking_id onto the hold so expiry & release keep hold + booking in sync
   store.updateHoldRecord(hold.id, { booking_id: bookingId });

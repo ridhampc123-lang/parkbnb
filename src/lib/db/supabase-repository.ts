@@ -1864,100 +1864,109 @@ export class SupabaseRepository {
     };
 
     const originalBookingId = booking.id || validBookingId;
+    const supabase = await this.getClient();
+
+    if (supabase) {
+      const payload: Record<string, unknown> = {
+        id: validBookingId,
+        booking_reference: normalizedBooking.booking_reference,
+        booking_customer_reference: normalizedBooking.booking_customer_reference,
+        customer_display_name: normalizedBooking.customer_display_name,
+        space_id: validSpaceId,
+        customer_id: validCustomerId,
+        provider_id: validProviderId,
+        vehicle_id: validVehicleId,
+        start_time: normalizedBooking.start_time,
+        end_time: normalizedBooking.end_time,
+        booking_duration_range: `[${normalizedBooking.start_time}, ${normalizedBooking.end_time}]`,
+        status: normalizedBooking.status,
+        total_hours: normalizedBooking.total_hours,
+        base_amount: normalizedBooking.base_amount,
+        platform_fee: normalizedBooking.platform_fee,
+        tax_amount: normalizedBooking.tax_amount,
+        total_amount: normalizedBooking.total_amount,
+        provider_payout_amount: normalizedBooking.provider_payout_amount,
+        gate_status: normalizedBooking.gate_status || 'booked',
+        booking_type: normalizedBooking.booking_type || 'scheduled',
+        source: normalizedBooking.source || 'scheduled',
+        hold_id: normalizedBooking.hold_id ? ensureValidUuid(normalizedBooking.hold_id) : null,
+        quote_id: normalizedBooking.quote_id ? ensureValidUuid(normalizedBooking.quote_id) : null,
+        duration_minutes: normalizedBooking.duration_minutes ?? Math.round((normalizedBooking.total_hours || 1) * 60),
+        assigned_slot_number: normalizedBooking.assigned_slot_number ?? 1,
+        pricing_snapshot_json: normalizedBooking.pricing_snapshot_json ?? null,
+        gross_amount_paise: normalizedBooking.gross_amount_paise ?? Math.round(normalizedBooking.total_amount * 100),
+        commission_percentage: normalizedBooking.commission_percentage ?? null,
+        platform_commission_paise: normalizedBooking.platform_commission_paise ?? Math.round(normalizedBooking.platform_fee * 100),
+        owner_share_paise: normalizedBooking.owner_share_paise ?? Math.round(normalizedBooking.provider_payout_amount * 100),
+        commission_source: normalizedBooking.commission_source ?? null,
+        commission_snapshot_at: normalizedBooking.commission_snapshot_at ?? null,
+        booking_state: normalizedBooking.booking_state || 'pending_payment',
+        payment_status: normalizedBooking.payment_status || 'pending',
+        captured_amount: normalizedBooking.captured_amount ?? 0,
+        checkout_status: normalizedBooking.checkout_status || 'PENDING',
+        occupancy_status: normalizedBooking.occupancy_status || 'reserved',
+        customer_response_status: normalizedBooking.customer_response_status || 'none',
+      };
+
+      const fallbackPayload = {
+        id: validBookingId,
+        booking_reference: normalizedBooking.booking_reference,
+        space_id: validSpaceId,
+        customer_id: validCustomerId,
+        provider_id: validProviderId,
+        vehicle_id: validVehicleId,
+        start_time: normalizedBooking.start_time,
+        end_time: normalizedBooking.end_time,
+        booking_duration_range: `[${normalizedBooking.start_time}, ${normalizedBooking.end_time}]`,
+        status: normalizedBooking.status,
+        total_hours: normalizedBooking.total_hours,
+        base_amount: normalizedBooking.base_amount,
+        platform_fee: normalizedBooking.platform_fee,
+        tax_amount: normalizedBooking.tax_amount,
+        total_amount: normalizedBooking.total_amount,
+        provider_payout_amount: normalizedBooking.provider_payout_amount,
+      };
+
+      const tryInsert = async (client: typeof supabase) => {
+        const { data, error } = await client.from('bookings').insert(payload).select().single();
+        if (!error && data) return { data, errorMessage: null as string | null };
+        if (error?.code === 'PGRST204') {
+          const { data: fbData, error: fbError } = await client
+            .from('bookings')
+            .insert(fallbackPayload)
+            .select()
+            .single();
+          if (!fbError && fbData) return { data: fbData, errorMessage: null as string | null };
+          return { data: null, errorMessage: fbError?.message || error.message };
+        }
+        return { data: null, errorMessage: error?.message || 'Unknown booking insert failure' };
+      };
+
+      let result = await tryInsert(supabase);
+      if (!result.data) {
+        const svc = getSupabaseServiceRoleClient();
+        if (svc) {
+          result = await tryInsert(svc);
+        }
+      }
+
+      if (!result.data) {
+        console.error('[Repository] createBooking failed:', result.errorMessage);
+        throw new Error(`Unable to create booking reservation: ${result.errorMessage}`);
+      }
+
+      const persisted = { ...normalizedBooking, ...result.data };
+      getLocalStore().createBooking({ ...persisted, id: originalBookingId });
+      if (originalBookingId !== validBookingId) {
+        getLocalStore().createBooking({ ...persisted, id: validBookingId });
+      }
+      return persisted;
+    }
+
     getLocalStore().createBooking({ ...normalizedBooking, id: originalBookingId });
     if (originalBookingId !== validBookingId) {
       getLocalStore().createBooking({ ...normalizedBooking, id: validBookingId });
     }
-
-    const supabase = await this.getClient();
-    if (supabase) {
-      try {
-        const payload: Record<string, unknown> = {
-          id: validBookingId,
-          booking_reference: normalizedBooking.booking_reference,
-          booking_customer_reference: normalizedBooking.booking_customer_reference,
-          customer_display_name: normalizedBooking.customer_display_name,
-          space_id: validSpaceId,
-          customer_id: validCustomerId,
-          provider_id: validProviderId,
-          vehicle_id: validVehicleId,
-          start_time: normalizedBooking.start_time,
-          end_time: normalizedBooking.end_time,
-          booking_duration_range: `[${normalizedBooking.start_time}, ${normalizedBooking.end_time}]`,
-          status: normalizedBooking.status,
-          total_hours: normalizedBooking.total_hours,
-          base_amount: normalizedBooking.base_amount,
-          platform_fee: normalizedBooking.platform_fee,
-          tax_amount: normalizedBooking.tax_amount,
-          total_amount: normalizedBooking.total_amount,
-          provider_payout_amount: normalizedBooking.provider_payout_amount,
-          gate_status: normalizedBooking.gate_status || 'booked',
-          booking_type: normalizedBooking.booking_type || 'scheduled',
-          source: normalizedBooking.source || 'scheduled',
-          hold_id: normalizedBooking.hold_id ? ensureValidUuid(normalizedBooking.hold_id) : null,
-          quote_id: normalizedBooking.quote_id ? ensureValidUuid(normalizedBooking.quote_id) : null,
-          duration_minutes: normalizedBooking.duration_minutes ?? Math.round((normalizedBooking.total_hours || 1) * 60),
-          assigned_slot_number: normalizedBooking.assigned_slot_number ?? 1,
-          pricing_snapshot_json: normalizedBooking.pricing_snapshot_json ?? null,
-          gross_amount_paise: normalizedBooking.gross_amount_paise ?? Math.round(normalizedBooking.total_amount * 100),
-          commission_percentage: normalizedBooking.commission_percentage ?? null,
-          platform_commission_paise: normalizedBooking.platform_commission_paise ?? Math.round(normalizedBooking.platform_fee * 100),
-          owner_share_paise: normalizedBooking.owner_share_paise ?? Math.round(normalizedBooking.provider_payout_amount * 100),
-          commission_source: normalizedBooking.commission_source ?? null,
-          commission_snapshot_at: normalizedBooking.commission_snapshot_at ?? null,
-          booking_state: normalizedBooking.booking_state || 'pending_payment',
-          payment_status: normalizedBooking.payment_status || 'pending',
-          captured_amount: normalizedBooking.captured_amount ?? 0,
-          checkout_status: normalizedBooking.checkout_status || 'PENDING',
-          occupancy_status: normalizedBooking.occupancy_status || 'reserved',
-          customer_response_status: normalizedBooking.customer_response_status || 'none',
-        };
-
-        const { data, error } = await supabase
-          .from('bookings')
-          .insert(payload)
-          .select()
-          .single();
-
-        if (error) {
-          // If post-migration columns are not yet in DB, retry with baseline schema
-          if (error.code === 'PGRST204') {
-            const fallbackPayload = {
-              id: validBookingId,
-              booking_reference: normalizedBooking.booking_reference,
-              space_id: validSpaceId,
-              customer_id: validCustomerId,
-              provider_id: validProviderId,
-              vehicle_id: validVehicleId,
-              start_time: normalizedBooking.start_time,
-              end_time: normalizedBooking.end_time,
-              booking_duration_range: `[${normalizedBooking.start_time}, ${normalizedBooking.end_time}]`,
-              status: normalizedBooking.status,
-              total_hours: normalizedBooking.total_hours,
-              base_amount: normalizedBooking.base_amount,
-              platform_fee: normalizedBooking.platform_fee,
-              tax_amount: normalizedBooking.tax_amount,
-              total_amount: normalizedBooking.total_amount,
-              provider_payout_amount: normalizedBooking.provider_payout_amount,
-            };
-
-            const { data: fbData } = await supabase.from('bookings').insert(fallbackPayload).select().single();
-            if (fbData) {
-              return { ...normalizedBooking, ...fbData };
-            }
-          } else {
-            console.warn('[Repository] createBooking error:', error.message);
-          }
-        }
-
-        if (!error && data) {
-          return { ...normalizedBooking, ...data };
-        }
-      } catch (e) {
-        console.warn('[Repository] createBooking threw:', e);
-      }
-    }
-
     return normalizedBooking;
   }
 
@@ -2573,41 +2582,58 @@ export class SupabaseRepository {
             return hold;
           }
 
-          // Fallback direct atomic table insert if RPC failed
-          let { data: inserted, error: insErr } = await supabase
-            .from('booking_holds')
-            .insert({
-              space_id: validSpaceId,
-              customer_id: validCustomerId,
-              vehicle_id: validVehicleId,
-              start_time: startTime,
-              end_time: endTime,
-              expires_at: expiresAtIso,
-              is_active: true,
-              status: 'active',
-              booking_type: opts?.bookingType || (opts?.source === 'quick_book' ? 'instant' : 'scheduled'),
-              source: opts?.source || 'scheduled',
-              idempotency_key: opts?.idempotencyKey || null,
-              quoted_pricing_json: opts?.quotedPricingJson || null,
-            })
-            .select()
-            .single();
+          // Fallback direct atomic table insert if RPC failed (try user client first, then service-role)
+          const holdInsertPayload = {
+            space_id: validSpaceId,
+            customer_id: validCustomerId,
+            vehicle_id: validVehicleId,
+            start_time: startTime,
+            end_time: endTime,
+            expires_at: expiresAtIso,
+            is_active: true,
+            status: 'active',
+            booking_type: opts?.bookingType || (opts?.source === 'quick_book' ? 'instant' : 'scheduled'),
+            source: opts?.source || 'scheduled',
+            idempotency_key: opts?.idempotencyKey || null,
+            quoted_pricing_json: opts?.quotedPricingJson || null,
+          };
 
-          if (insErr && insErr.code === 'PGRST204') {
-            const fallback = await supabase
+          const holdFallbackPayload = {
+            space_id: validSpaceId,
+            customer_id: validCustomerId,
+            start_time: startTime,
+            end_time: endTime,
+            expires_at: expiresAtIso,
+            is_active: true,
+          };
+
+          const tryInsertHold = async (client: typeof supabase) => {
+            let { data: ins, error: err } = await client
               .from('booking_holds')
-              .insert({
-                space_id: validSpaceId,
-                customer_id: validCustomerId,
-                start_time: startTime,
-                end_time: endTime,
-                expires_at: expiresAtIso,
-                is_active: true,
-              })
+              .insert(holdInsertPayload)
               .select()
               .single();
-            inserted = fallback.data;
-            insErr = fallback.error;
+
+            if (err && err.code === 'PGRST204') {
+              const fb = await client
+                .from('booking_holds')
+                .insert(holdFallbackPayload)
+                .select()
+                .single();
+              ins = fb.data;
+              err = fb.error;
+            }
+            return { ins, err };
+          };
+
+          let { ins: inserted, err: insErr } = await tryInsertHold(supabase);
+          if (insErr || !inserted) {
+            const svc = getSupabaseServiceRoleClient();
+            if (svc) {
+              const svcRes = await tryInsertHold(svc);
+              inserted = svcRes.ins;
+              insErr = svcRes.err;
+            }
           }
 
           if (!insErr && inserted) {
@@ -2630,8 +2656,12 @@ export class SupabaseRepository {
             getLocalStore().createHold(spaceId, customerId, startTime, endTime, holdMinutes, opts);
             return hold;
           }
+
+          console.error('[Repository] createHold failed in Supabase:', insErr?.message || error?.message);
+          return null;
         } catch (e) {
           console.warn('[Repository] createHold notice:', e);
+          return null;
         }
       }
       return getLocalStore().createHold(spaceId, customerId, startTime, endTime, holdMinutes, opts);
